@@ -71,20 +71,20 @@ const TROD_SINK := 0.008
 
 # ---- 独立资产 ----
 const ASSETS := {
-	"bed_a": {"path": "res://assets/quad/qt_cover_scree_bed_a.glb", "tri": 1089,
+	"bed_a": {"path": "res://assets/quad/qt_cover_scree_bed_a.glb", "tri": 1370,
 		"size": Vector2(2.20, 2.50), "kind": "bed"},
-	"bed_b": {"path": "res://assets/quad/qt_cover_scree_bed_b.glb", "tri": 1203,
+	"bed_b": {"path": "res://assets/quad/qt_cover_scree_bed_b.glb", "tri": 1368,
 		"size": Vector2(2.32, 2.50), "kind": "bed"},
-	"shard": {"path": "res://assets/quad/qt_cover_scree_shard.glb", "tri": 156,
+	"shard": {"path": "res://assets/quad/qt_cover_scree_shard.glb", "tri": 160,
 		"size": Vector2(1.16, 1.16), "kind": "shard"},
-	"chunk": {"path": "res://assets/quad/qt_cover_scree_chunk.glb", "tri": 48,
+	"chunk": {"path": "res://assets/quad/qt_cover_scree_chunk.glb", "tri": 50,
 		"size": Vector2(0.80, 0.72), "kind": "chunk"},
 	"trod": {"path": "res://assets/quad/qt_cover_scree_trod.glb", "tri": 249,
 		"size": Vector2(2.84, 1.44), "kind": "trod"},
 }
 const BED_WEIGHTS := {"bed_a": 0.55, "bed_b": 0.45}
 
-# ---- 色板（线性；与生成器 make_cover_scree.py 同源） ----
+# ---- 色板（线性；与生成器 make_cover_stone.py 同源） ----
 const PALETTE := {
 	"fines_dark": Color(0.056, 0.043, 0.030),
 	"fines_stain": Color(0.108, 0.055, 0.028),

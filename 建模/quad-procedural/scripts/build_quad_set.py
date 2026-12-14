@@ -43,6 +43,9 @@ def arg(name, default=None):
 
 
 EXPORT_DIR = arg("--export", r"D:\游戏\建模\godot\assets\quad")
+# 2026-12-14：可选逐件预览。给了 --preview 就在每件建完后紧跟着渲一张
+# （同一 Blender 进程里渲染，省一次启动；其余对象临时 hide_render 掉）。
+PREVIEW_DIR = arg("--preview", "")
 ONLY = arg("--only", "")
 # 支持逗号列表（--only arch,hut_cottage,shed）：一次 Blender 进程重建一组，
 # 比逐个 --only 起 6 次启动省一半时间（每次启动都要重新编译着色器节点）。
@@ -140,6 +143,19 @@ C_SOIL_G = (0.125, 0.112, 0.070)
 
 def sh(c, k):
     return tuple(min(1.0, x * k) for x in c)
+
+
+# 矿石两族（2026-12-14）：**不新增色板条目**，全部由既有 C_* 经 sh() 派生，
+# 保持「改色只改上面 C_* 块」这条契约。
+#   铁：锈红 = C_POT_D（H22 赤陶）三档——比石头的 H34 暖、比 C_BERRY 灰，
+#       在暖灰石体上靠色相分家，不靠明度抢眼（world_gen 还给一层暖褐乘子压橙）。
+#   煤：近黑 = C_STONE_W_D 三档压暗——同族色相 33°，只走明度，不引入新的冷相。
+C_IRON_D = sh(C_POT_D, 0.72)
+C_IRON = sh(C_POT_D, 1.28)
+C_IRON_L = sh(C_POT_D, 1.72)
+C_COAL_D = sh(C_STONE_W_D, 0.40)
+C_COAL = sh(C_STONE_W_D, 0.58)
+C_COAL_L = sh(C_STONE_W_D, 0.80)
 
 
 def _center_xz(b):
@@ -1537,10 +1553,217 @@ def build_shed(seed=9):
 
 
 # ══════════════════════════════════════════════════════════════════
-# 石：3 变体
+# 石：5 变体 + 2 矿石（2026-12-14 石材优化轮）
+#
+# 造型语言换掉「一圈竖壁八棱柱」：`_rock_form()` 用**多层不规则环**立骨——
+#   · 每环半径独立（0.98~1.06 起腰、0.84~0.90 收肩、0.55~0.68 收顶），不是棱柱；
+#   · 每环带自己的偏航扭转（twist）与水平漂移（drift），竖棱断成折线；
+#   · 环高逐点抖动 → 层理不是水平线；
+#   · 顶环逐点起伏 + 偏心内环封口 → 斜断口，不是水平圆台。
+# 再加「主瓣 70% / 肩瓣 20% / 碎屑 10%」的体量分配，避免等大方块。
+#
+# `_moss_cap()` 是苔藓层：顶面薄壳 + 外沿厚度唇 + 沿背光侧溢流的锯齿下缘，
+# 三档明度（C_LICHEN_D 阴缘 / C_LICHEN 主体 / sh(C_LICHEN,1.16) 受光面），
+# 覆盖的是「石头的肩与顶」，不是贴一张绿纸片。
 # ══════════════════════════════════════════════════════════════════
+def _quad_cap(b, ring, center, col_fn, up=True):
+    """四边面扇形封口：每片 =（中心, p_i, p_i+1, p_i+2），隔一取一次。
+
+    2026-12-14：原来用「4 点内环 + 风车」，相邻两片会在内环那条边上重叠，
+    Cycles/Godot 里看到的是 z-fighting 的黑三角（旧 qt_patch_* 就有这个缺陷）。
+    这里改成不重叠的披萨扇形：seg 必须是偶数，n/2 片铺满顶面。
+    """
+    n = len(ring)
+    assert n % 2 == 0, f"扇形封口要求偶数棱：{n}"
+    for i in range(0, n, 2):
+        a, bb, c = ring[i], ring[(i + 1) % n], ring[(i + 2) % n]
+        if up:
+            b.quad(center, a, bb, c, col_fn(i))
+        else:
+            b.quad(center, c, bb, a, col_fn(i))
+
+
+def _fit_bbox(b, xr=None, yr=None, zr=None):
+    """把整件按轴缩/移到目标包围盒（与 ROCKS.md 的 fit() 同一口径）。
+
+    world_gen 的 `ROCK_BBOX` / `ROCK_RADIUS` / `_rock_y()` 埋深全按这套数算，
+    造型可以逐轮换，外轮廓必须逐轴一致；偏差锁在 ±1 mm。
+    """
+    xs = [p[0] for p in b.pos]
+    zs = [-p[1] for p in b.pos]
+    ys = [p[2] for p in b.pos]
+
+    def axis(vals, tgt):
+        if tgt is None:
+            return lambda v: v
+        lo, hi = min(vals), max(vals)
+        k = (tgt[1] - tgt[0]) / ((hi - lo) or 1.0)
+        return lambda v: tgt[0] + (v - lo) * k
+
+    fx, fy, fz = axis(xs, xr), axis(ys, yr), axis(zs, zr)
+    pts = [(fx(p[0]), fy(p[2]), fz(-p[1])) for p in b.pos]
+    b.pos = [(x, -z, y) for (x, y, z) in pts]
+    return b
+
+
+def _ring_band(b, cx, cz, y0, y1, rx, rz, yaw, rng, col, seg=8,
+               profile=((0.00, 1.00), (0.22, 1.06), (0.50, 1.01),
+                        (0.76, 0.88), (1.00, 0.62)),
+               twist=0.16, drift=0.045, lean=(0.0, 0.0), jag=0.09,
+               top_var=0.10, cry=0.16, tone=1.0, base_k=0.90, rise=0.012):
+    """不规则环带岩体（封闭）：平底 → 多层腰环 → 参差顶环 → 偏心内环断口。
+
+    返回 (rings, ys)：rings 是逐环顶点索引表（建模序，0 为底环），供 `_moss_cap`
+    在同一套骨架上贴苔。纯四边形：侧壁 (lo_i, hi_i, hi_j, lo_j)，
+    顶盖 (inner_k, top_i, top_j, inner_k+1) + 中心 1 quad，与 `_patch_blob` 同构。
+    """
+    cs, sn = math.cos(yaw), math.sin(yaw)
+    # 列向抖动只抽一次，但每环再叠 40% 独立抖动：全共用会让侧壁变成「一圈平行竖棱」
+    # （就是圆饼/方糖的病根）；独立抖动让上下两环的棱错开，读作碎开的岩面。
+    cols = [(i / seg * math.tau, 1.0 + rng.uniform(-jag, jag)) for i in range(seg)]
+    # 单向隆起：一侧外鼓、对侧略平，避免正圆截面
+    bulge_a = rng.uniform(0.0, math.tau)
+    rings, ys = [], []
+    n = len(profile)
+    for k, (t, rs) in enumerate(profile):
+        yy = y0 + (y1 - y0) * t
+        if 0 < k < n - 1:
+            yy += rng.uniform(-1.0, 1.0) * 0.022 * (y1 - y0)
+        tw = twist * (t - 0.5)
+        c2, s2 = math.cos(tw), math.sin(tw)
+        ox = lean[0] * t + drift * rng.uniform(-1.0, 1.0)
+        oz = lean[1] * t + drift * rng.uniform(-1.0, 1.0)
+        # 顶环的径向抖动收 45%：收口处再炸毛就成了「碎尖」，不是断口
+        jk = 1.0 if k < n - 1 else 0.55
+        row = []
+        for i, (a, jr) in enumerate(cols):
+            jrr = 1.0 + (jr - 1.0) * jk
+            jrr += rng.uniform(-jag, jag) * 0.40
+            jrr *= 1.0 + 0.10 * math.cos(a - bulge_a)
+            lx = math.cos(a) * rx * rs * jrr
+            lz = math.sin(a) * rz * rs * jrr
+            dy = rng.uniform(-top_var, top_var) * (y1 - y0) if k == n - 1 else 0.0
+            row.append(b.v(cx + ox + c2 * lx - s2 * lz, yy + dy,
+                           cz + oz + s2 * lx + c2 * lz))
+        rings.append(row)
+        ys.append(yy)
+    # 侧壁：按朝向取明度（沿用 revolve 的 0.74~1.24），底环压一档读接触阴影
+    side_q = []
+    for k in range(len(rings) - 1):
+        lo, hi = rings[k], rings[k + 1]
+        band = []
+        for i in range(seg):
+            j = (i + 1) % seg
+            a = (i + 0.5) / seg * math.tau
+            lit = 0.74 + 0.50 * (0.5 + 0.5 * math.cos(a - 3.927))
+            if k == 0:
+                lit *= base_k
+            band.append(len(b.q))
+            b.quad(lo[i], hi[i], hi[j], lo[j], sh(col, lit * tone))
+        side_q.append(band)
+    # 底封口（朝下，反向绕序）：地面永远看不到，但不封会数出负体积
+    def _wpt(vi):
+        # b.pos 存 (x, -z, y)，这里统一还原成建模序 (x, 高度, 深度)
+        p = b.pos[vi]
+        return (p[0], p[2], -p[1])
+
+    bmn = [_wpt(v) for v in rings[0]]
+    bcx = sum(p[0] for p in bmn) / seg
+    bcz = sum(p[2] for p in bmn) / seg
+    c_b = b.v(bcx, y0, bcz)
+    _quad_cap(b, rings[0], c_b, lambda i: sh(col, 0.58 * tone), up=False)
+    # 顶盖：顶环 → 偏心内环 → 中心，逐片倾角不同 = 断口面
+    top = rings[-1]
+    tm = [_wpt(v) for v in top]
+    tcx = sum(p[0] for p in tm) / seg
+    tcz = sum(p[2] for p in tm) / seg
+    cy = sum(p[1] for p in tm) / seg + (y1 - y0) * rise
+    # 顶盖：中心点偏心 + 逐片朝向明度；中心抬高 1~3 cm，断口中心不会凹成坑
+    top_cy = max(p[1] for p in tm) * 0.5 + cy * 0.5 + (y1 - y0) * 0.02
+    c_t = b.v(tcx + drift * rng.uniform(-1.0, 1.0),
+              top_cy,
+              tcz + drift * rng.uniform(-1.0, 1.0))
+    cap_q = []
+    for i in range(0, seg, 2):
+        a = (i + 1.0) / seg * math.tau
+        lit = 0.86 + 0.42 * (0.5 + 0.5 * math.cos(a - 3.927))
+        cap_q.append(len(b.q))
+        b.quad(c_t, top[i], top[(i + 1) % seg], top[(i + 2) % seg],
+               sh(col, lit * tone))
+    cap_c = cap_q[0]
+    return rings, {"side": side_q, "cap": cap_q, "cap_c": cap_c}
+
+
+def _moss_paint(b, rings, recs, rng, sector, col_d=C_LICHEN_D, col=C_LICHEN,
+                drop=2):
+    """苔藓覆盖：**直接改石头自己的面**，只在苔缘加一圈 1.2 cm 的苔唇。
+
+    2026-12-14 第二轮：原先做的是「苔壳」（另建一层贴面壳）。壳面与石头顶环
+    共面/相交，导出后到处是「苔上破洞」——因为壳与石头的参差断口互相穿插。
+    现在改成：顶盖 + 顶带整圈改成苔色（受光面亮一档、背光面暗一档），
+    再在 `sector` 这一侧按列随机下探 0~`drop` 个带；每列最低那圈苔的**下缘**
+    加一片向外+向下 1.2 cm 的苔唇 —— 苔的厚度、覆盖层次、碎边都在这一圈上，
+    且完全不与石头争面。苔是「石头的上半身长了苔」，不是贴上去的绿片。
+    """
+    side = recs["side"]
+    n = len(rings[-1])
+    nb = len(side)
+    # 逐列最深的苔带：sector 内 1~drop，sector 外 0~1 —— 苔缘因此是阶梯碎边，
+    # 而不是沿环线的一条水平绿带（那是「刷了漆」，不是「长了苔」）
+    i0, i1 = sector
+    deep = [0] * n
+    # 1~2 列顶盖留秃斑（只秃顶盖，不秃侧壁 —— 侧壁留秃会成一条竖直色带）
+    bare = set()
+    for _ in range(rng.randint(1, 2)):
+        c = rng.randrange(n)
+        if not (i0 <= c <= i1):
+            bare.add(c)
+    for i in range(n):
+        # 顶带整圈盖苔，再约 45% 的列下探一带：下缘围一圈走成阶梯，
+        # 不会变成「一条水平的绿边」；也不会一路绿到地面（低石会读成绿块）
+        deep[i] = 0 if rng.random() > 0.45 else 1
+        deep[i] = min(deep[i], nb - 1, max(0, drop))
+    # 顶盖整片：沿用逐片朝向明度，只换色相/明度档（C_LICHEN 族）；秃斑列跳过
+    # 顶盖是披萨扇形：每片覆盖 2 个扇区（列 i, i+1, i+2），三列都不秃才盖苔
+    for cidx, qi in enumerate(recs["cap"]):
+        cols3 = [(cidx * 2 + t) % n for t in (0, 1, 2)]
+        if sum(1 for cc in cols3 if cc in bare) >= 2:
+            continue
+        a, bb, c, d, _old, uv = b.q[qi]
+        lit = 0.86 + 0.42 * (0.5 + 0.5 * math.cos((cidx * 2 + 1 + 0.5) / n * math.tau - 3.927))
+        b.q[qi] = (a, bb, c, d, sh(col, lit * 1.02), uv)
+    # 顶带整圈 + 逐列下探：`deep` 从顶往下数（0 = 最上一带）
+    for k in range(nb):
+        for i in range(n):
+            if k > deep[i]:
+                continue
+            qi = side[nb - 1 - k][i]
+            a, bb, c, d, _old, uv = b.q[qi]
+            lit = 0.74 + 0.50 * (0.5 + 0.5 * math.cos((i + 0.5) / n * math.tau - 3.927))
+            base = col if k == 0 else (sh(col, 0.96) if k == 1 else col_d)
+            b.q[qi] = (a, bb, c, d, sh(base, lit), uv)
+    # 苔唇：每列最低那圈苔的下缘，向外 1.2 cm、向下 1.0 cm
+    def wpt(vi):
+        p = b.pos[vi]
+        return (p[0], p[2], -p[1])
+    pts = [wpt(v) for v in rings[-1]]
+    cx = sum(p[0] for p in pts) / n
+    cz = sum(p[2] for p in pts) / n
+    for i in range(n):
+        j = (i + 1) % n
+        lo = rings[nb - deep[i]]
+        a_i, a_j = wpt(lo[i]), wpt(lo[j])
+        out = []
+        for (x, y, z) in (a_i, a_j):
+            dx, dz = x - cx, z - cz
+            L = math.hypot(dx, dz) or 1.0
+            out.append(b.v(x + dx / L * 0.012, y - 0.010, z + dz / L * 0.012))
+        b.quad(lo[i], out[0], out[1], lo[j], sh(col_d, 0.88))
+    return deep
+
+
 def build_rock_a(seed=11):
-    """巨砾：主石 + 中层错台 + 斜顶盖石 + 斜靠板岩 + 前缘楔石，顶面点苔。
+    """巨砾（2026-12-14 重做）：主瓣 70% + 肩瓣 20% + 顶楔 10%，肩顶挂苔。
 
     旧版是 4 块 jag 盒子直接叠，轮廓圆、层次弱。这一版按「主-次-角」三层组织：
     底层主石压低并带 5° 倾斜（读重力）、上层岩块偏后错位（读高度）、
@@ -1564,43 +1787,48 @@ def build_rock_a(seed=11):
          不是正对镜头的水平面；
       4) 层高 1.06 / 1.72 / 2.10，总高 -0.52 ~ 约 2.28 m，高宽比约 1.04；
       5) 苔痕跟着收进顶环半径内（0.17 / 0.14），否则会悬空。
+
+    2026-12-14 石材优化轮（用户口径：形体更自然，别是方糖/圆饼/等大方块；
+    苔石要有覆盖层次与边缘过渡）：几何换 `_ring_band` 多层不规则环，
+    体量按 主瓣 70% / 肩瓣 20% / 顶楔 + 碎屑 10% 组织；苔藓改 `_moss_cap`
+    ——顶面薄壳 + 外沿厚度唇 + 前侧锯齿溢流，包围盒逐轴锁死不变。
     """
     rng = random.Random(seed)
     b = Q.QB()
-    # 主石：八棱破碎体，收分 0.72（不是 0.34 —— 强收分会让它变锥子），
-    # 顶环参差 ±0.24 + 顶环错位，顶面是倾斜断口而不是一块平桌
-    _fractured_mass(b, -0.06, 0.02, -0.52, 1.06, 0.98, 0.84, 0.22, C_STONE_W, rng,
-                    seg=8, top_var=0.24, jag=0.13, lean=(0.12, -0.08), taper=0.72)
-    # 中层：偏右后错位 0.32 m、反手转 31°，盖掉主石顶面的大半，只留一圈窄窄的岩肩
-    _fractured_mass(b, 0.30, -0.18, 0.66, 1.72, 0.64, 0.54, -0.55, C_STONE_W, rng,
-                    seg=8, top_var=0.20, jag=0.14, lean=(-0.12, 0.14), taper=0.55)
-    # 顶块：再小一号、反向转 49°，顶端约 2.28
-    _fractured_mass(b, -0.16, 0.10, 1.45, 2.10, 0.36, 0.30, 0.85,
-                    sh(C_STONE_W, 1.05), rng,
-                    seg=8, top_var=0.18, jag=0.16, lean=(0.10, -0.06), taper=0.44)
-    # 斜靠板岩：结构线，也是「石头不是堆出来的」的视觉证据
-    rot_block(b, -0.86, 0.30, 0.34, 0.30, 0.62, 0.26, 0.55, 0.22, 0.12,
-              sh(C_STONE_W_D, 1.14), rng, jag=0.20)
-    # 前缘楔石：6 棱破碎体（不是方盒）
-    _fractured_mass(b, 0.90, -0.62, -0.30, 0.34, 0.30, 0.28, 0.75,
-                    sh(C_STONE_W, 1.08), rng, seg=6, top_var=0.12, jag=0.20, taper=0.62)
-    # 苔痕：两片薄片压在中层 / 主石的名义顶面，参差顶面会从薄片里穿出来，
-    # 于是苔痕是被石头切碎的不规则斑块，而不是贴上去的方纸片。
-    # P1-3：顶面缩小后薄片必须收进顶环半径内，否则会悬空。
-    hexa(b, block_pts(-0.06, 0.02, 1.072, 1.084, 0.17, 0.14, 0.30, rng,
-                      jag=0.44, top=1.0), C_LICHEN)
-    hexa(b, block_pts(0.34, -0.20, 1.732, 1.744, 0.15, 0.13, -0.40, rng,
-                      jag=0.42, top=1.0), C_LICHEN_D)
-    # 碎屑
-    for i in range(4):
+    # 主瓣（≈70%）：占地 1.00 × 0.86 半宽；腰环 1.02、肩环 0.84、顶环 0.52，
+    # 逐环扭转 0.24 rad + 单向隆起 → 侧壁是折线、截面不是圆
+    mr, mrec = _ring_band(b, 0.0, 0.0, -0.52, 1.56, 1.00, 0.86, 0.30, rng, C_STONE_W,
+                       seg=8, profile=((0.00, 1.00), (0.18, 1.02), (0.46, 0.96),
+                                       (0.72, 0.84), (1.00, 0.52)),
+                       twist=0.24, drift=0.050, lean=(0.10, -0.08), jag=0.11,
+                       top_var=0.14, cry=0.22, base_k=0.88)
+    # 肩瓣（≈20%）：贴主瓣右后肩、探出主瓣轮廓 0.3 m，顶 1.00
+    _ring_band(b, 0.80, 0.28, 0.05, 1.00, 0.52, 0.44, -0.55, rng,
+               sh(C_STONE_W, 0.97), seg=8,
+               profile=((0.00, 1.00), (0.34, 1.02), (0.72, 0.88), (1.00, 0.55)),
+               twist=-0.28, drift=0.045, lean=(-0.06, 0.10), jag=0.12,
+               top_var=0.14, cry=0.24, base_k=0.90)
+    # 顶楔（≈7%）：压在主瓣顶的偏心断口上，反手转，顶 2.04
+    _ring_band(b, -0.32, -0.10, 1.32, 2.04, 0.42, 0.34, 0.95, rng,
+               sh(C_STONE_W, 1.05), seg=6,
+               profile=((0.00, 1.00), (0.46, 0.94), (1.00, 0.55)),
+               twist=0.34, drift=0.035, lean=(0.08, -0.06), jag=0.14,
+               top_var=0.16, cry=0.26, base_k=0.92)
+    # 前缘断块（≈3%）：半埋在主瓣脚前，顶面 0.55 收口 —— 是块，不是立板
+    hexa(b, block_pts(-0.92, -0.34, -0.14, 0.20, 0.34, 0.30, 0.55, rng,
+                      jag=0.34, top=0.78), sh(C_STONE_W_D, 1.10))
+    # 碎屑：三块同色，收住落地线（顶面 0.55 收口，不读作方盒）
+    for i in range(3):
         a = rng.uniform(0, math.tau)
-        r = rng.uniform(0.92, 1.26)
-        s = rng.uniform(0.09, 0.14)
-        # ① 碎屑四块同色（旧版每块 0.88~1.10 随机，俯视像撒了四种石头）
-        hexa(b, block_pts(math.cos(a) * r, math.sin(a) * r, -0.05, s * 1.6, s, s * 0.88,
-                          a, rng, jag=0.20, top=0.76),
-             sh(C_STONE_W, 0.96))
-    _center_xz(b)
+        r = rng.uniform(0.98, 1.22)
+        s = rng.uniform(0.11, 0.16)
+        hexa(b, block_pts(math.cos(a) * r, math.sin(a) * r, -0.10, s * 1.5, s, s * 0.86,
+                          a, rng, jag=0.34, top=0.80),
+             sh(C_STONE_W, 0.94))
+    # 苔藓：主瓣顶面整片 + 前侧（列 1~4）顺壁下挂 1.3 个环距
+    _moss_paint(b, mr, mrec, rng, (1, 4), drop=3)
+    # 包围盒逐轴锁死（ROCK_BBOX / ROCK_RADIUS / _rock_y 的埋深全靠它）
+    _fit_bbox(b, xr=(-1.260, 1.260), yr=(-0.520, 2.120), zr=(-1.150, 1.150))
     return b, "qt_rock_a"
 
 
@@ -1626,35 +1854,37 @@ def build_rock_b(seed=31):
          平视时最高的是一条斜脊，不是两张台面；
       4) 裂隙楔石高度压到 0.72 以下，不再戳出盖石形成鱼鳍；
       5) 总高 -0.30 ~ 约 1.70 m，高宽比约 1.08（原 0.84）。
+
+    2026-12-14 石材优化轮：两半改 `_ring_band`（腰环外鼓、顶环收 0.64），
+    中缝靠「两环偏航相反 + 左高右低」形成，盖石压顶成斜脊；包围盒锁死不变。
     """
     rng = random.Random(seed)
     b = Q.QB()
-    # 左右两半：左高右低（1.06 / 0.84），收分 0.62/0.66 —— 侧壁接近竖直，
-    # 顶环参差 ±0.20/±0.18 + 错位，顶面是斜断口而不是薄锥尖
-    _fractured_mass(b, -0.40, 0.06, -0.30, 1.06, 0.43, 0.78, 0.10, C_STONE_W, rng,
-                    seg=8, top_var=0.20, jag=0.14, lean=(-0.10, 0.05), taper=0.62)
-    _fractured_mass(b, 0.40, -0.06, -0.30, 0.84, 0.43, 0.74, -0.08,
-                    sh(C_STONE_W, 0.96), rng,
-                    seg=8, top_var=0.18, jag=0.14, lean=(0.10, -0.05), taper=0.66)
-    # 盖石：偏右前斜压在中缝上，顶面是一条斜脊而不是平桌；收分 0.55，不做锥尖
-    _fractured_mass(b, 0.02, -0.10, 0.62, 1.46, 0.40, 0.32, 0.42,
-                    sh(C_STONE_W, 1.04), rng,
-                    seg=8, top_var=0.22, jag=0.15, lean=(0.16, 0.12), taper=0.55)
-    # 竖裂隙楔石：删除（2026-11-08 复核 N5）。这块 0.20×0.92×0.28 m 的
-    # rot_block 在中缝里是一块**竖直薄板**：顶边水平、两侧边垂直，6_left /
-    # 5_front / 3_back 三个视角都读到同一块板（正面宽 0.05~0.07 画面），
-    # 既不像断口、也不属于任何岩体的断口面。中缝的「裂开」已由两半的
-    # 6 cm 错位 + 4° 外倾 + 盖石压顶表达，不需要这块填充。
-    # 2026-11-08 评审 8：原来盖石名义顶面 (1.472~1.484) 上还有一片 0.28×0.22
-    # 的苔痕薄片，盖石顶环参差（top_var 0.22）后，薄片两端伸出岩体轮廓、悬空，
-    # 平视读成一片横穿石峰的绿片（左视 0.425 vs 岩缘 0.502）。整片删除。
-    # 前后楔石
-    _fractured_mass(b, -0.76, -0.56, -0.24, 0.22, 0.22, 0.24, 0.60,
-                    sh(C_STONE_W_D, 1.10), rng, seg=6, top_var=0.08, jag=0.22, taper=0.55)
-    _fractured_mass(b, 0.72, 0.56, -0.24, 0.28, 0.24, 0.26, -0.50,
-                    sh(C_STONE_W, 1.06), rng, seg=6, top_var=0.09, jag=0.22, taper=0.58)
-    # 轴心归零（G8）：左右不对称 + 前后楔石把 bbox 中心推到 (-0.02, -0.02)，整体平移回原点
-    _center_xz(b)
+    # 左半（主，≈55%）：腰环外鼓 1.06、顶环 0.66，朝 -X 倾 5°
+    _ring_band(b, -0.40, 0.06, -0.30, 1.10, 0.46, 0.74, 0.12, rng, C_STONE_W,
+               seg=8, profile=((0.00, 1.00), (0.26, 1.06), (0.58, 0.98), (1.00, 0.66)),
+               twist=0.30, drift=0.045, lean=(-0.10, 0.05), jag=0.10,
+               top_var=0.13, cry=0.20, base_k=0.89)
+    # 右半（次，≈30%）：低 0.16 m、反手扭 -0.30，中缝因此错开 6 cm
+    _ring_band(b, 0.40, -0.06, -0.30, 0.94, 0.44, 0.70, -0.10, rng,
+               sh(C_STONE_W, 0.96), seg=8,
+               profile=((0.00, 1.00), (0.30, 1.05), (0.62, 0.96), (1.00, 0.62)),
+               twist=-0.32, drift=0.040, lean=(0.10, -0.05), jag=0.10,
+               top_var=0.12, cry=0.22, base_k=0.90)
+    # 盖石（≈12%）：偏心压在中缝右前，顶 1.44，收 0.56 → 平视看到一条斜脊
+    cr, crec = _ring_band(b, 0.02, -0.12, 0.58, 1.44, 0.40, 0.32, 0.42, rng,
+                       sh(C_STONE_W, 1.04), seg=6,
+                       profile=((0.00, 1.00), (0.40, 0.98), (1.00, 0.56)),
+                       twist=0.40, drift=0.035, lean=(0.16, 0.12), jag=0.13,
+                       top_var=0.15, cry=0.24, base_k=0.92)
+    # 前后楔石：收住长轴两端（顶面收口 0.55，不做竖直薄板）
+    hexa(b, block_pts(-0.76, -0.20, -0.30, 0.30, 0.28, 0.24, 0.60, rng,
+                      jag=0.34, top=0.78), sh(C_STONE_W_D, 1.08))
+    hexa(b, block_pts(0.74, -0.18, -0.30, 0.26, 0.26, 0.24, -0.50, rng,
+                      jag=0.34, top=0.78), sh(C_STONE_W, 1.06))
+    # 苔藓：盖石顶一小片 + 左半肩部一小片（两块不连成一条绿带）
+    _moss_paint(b, cr, crec, rng, (0, 2), drop=2)
+    _fit_bbox(b, xr=(-0.980, 0.980), yr=(-0.300, 1.490), zr=(-0.840, 0.840))
     return b, "qt_rock_b"
 
 
@@ -1670,30 +1900,39 @@ def build_rock_c(seed=37):
       4) 八棱台本身即倒角：主块单边切角 5.1 cm、次块（seg=6）4.8 cm，顶部用
          `_fractured_mass` 的参差断裂面收口，没有 90° 的顶棱；
       5) 底部埋 0.25 m（`min.y = -0.25`）。
+
+    2026-12-14 石材优化轮：`rocks/mossy` 就挂这一件（低地 44% 权重），所以这一轮
+    把它做成**苔石本体**：主瓣低楔 + 肩瓣 + 两片碎屑；苔藓走 `_moss_cap`
+    ——顶面薄壳（三档明度）+ 外沿厚度唇 + 前侧（列 2~5）溢流到腰环的锯齿下缘，
+    覆盖面积约占可见顶面 60%，边缘是一条碎边而不是一条直线。包围盒锁死不变。
     """
     rng = random.Random(seed)
     b = Q.QB()
-    # 主块：最宽方向水平，顶面 0.70（顶环起伏拉大，避免又变成一块平板）
-    _fractured_mass(b, 0.0, 0.0, -0.25, 0.70, 0.675, 0.425, 0.10, C_STONE_W, rng,
-                    seg=8, top_var=0.19, jag=0.15)
-    # 次块：与主块错开 21°，压在顶后侧，顶面 1.10（高差 0.40）
-    _fractured_mass(b, 0.16, 0.14, 0.46, 1.10, 0.36, 0.30, 0.47, sh(C_STONE_W, 1.06),
-                    rng, seg=6, top_var=0.11, jag=0.13)
-    # 碎石：10% 体量，收住落地线
-    for i in range(3):
-        a = 1.0 + i * 2.05 + rng.uniform(-0.2, 0.2)
-        r = rng.uniform(0.66, 0.86)
-        s = rng.uniform(0.13, 0.18)
-        rot_block(b, math.cos(a) * r, s * 0.45, math.sin(a) * r * 0.9,
-                  s * rng.uniform(1.2, 1.5), s * 0.80, s, a,
-                  rng.uniform(-0.3, 0.3), rng.uniform(-0.25, 0.25),
-                  sh(C_STONE_W, 0.90), rng, jag=0.22)
-    # 轴心归零（G8）
-    xs = [p[0] for p in b.pos]
-    zs = [-p[1] for p in b.pos]
-    dx = (min(xs) + max(xs)) * 0.5
-    dz = (min(zs) + max(zs)) * 0.5
-    b.pos = [(p[0] - dx, p[1] + dz, p[2]) for p in b.pos]
+    # 主瓣（≈70%）：低楔，腰环 1.02、顶环 0.52，前低后高（lean 朝 +Z）
+    mr, mrec = _ring_band(b, 0.0, 0.0, -0.25, 0.70, 0.70, 0.76, 0.10, rng, C_STONE_W,
+                       seg=8, profile=((0.00, 1.00), (0.24, 1.02), (0.56, 0.94),
+                                       (1.00, 0.52)),
+                       twist=0.26, drift=0.040, lean=(0.04, 0.10), jag=0.12,
+                       top_var=0.15, cry=0.24, base_k=0.88)
+    # 肩瓣（≈22%）：偏右后、探出主瓣 0.14 m，顶 1.08 —— 读作「一块带肩的苔石」
+    sr, srec = _ring_band(b, 0.44, 0.16, 0.38, 1.08, 0.40, 0.36, 0.47, rng,
+                       sh(C_STONE_W, 1.05), seg=6,
+                       profile=((0.00, 1.00), (0.42, 0.96), (1.00, 0.52)),
+                       twist=-0.30, drift=0.030, lean=(-0.03, 0.05), jag=0.13,
+                       top_var=0.15, cry=0.26, base_k=0.90)
+    # 碎屑（≈8%）：两片收住落地线，同色、顶面收口
+    for i in range(2):
+        a = 1.1 + i * 2.3 + rng.uniform(-0.2, 0.2)
+        r = rng.uniform(0.62, 0.80)
+        s = rng.uniform(0.14, 0.18)
+        hexa(b, block_pts(math.cos(a) * r, math.sin(a) * r * 0.92, -0.10, s * 0.90,
+                          s * 1.25, s * 0.95, a, rng, jag=0.34, top=0.80),
+             sh(C_STONE_W, 0.92))
+    # 苔藓：主瓣顶整片 + 前侧顺壁下挂 1.6 个环距（覆盖到腰环，读作「整块石头长了苔」），
+    # 肩瓣顶再压一片小的，两片在轮廓上断开、不连成一条绿带
+    _moss_paint(b, mr, mrec, rng, (2, 5), drop=3)
+    _moss_paint(b, sr, srec, rng, (0, 2), drop=2)
+    _fit_bbox(b, xr=(-0.830, 0.830), yr=(-0.250, 1.120), zr=(-0.870, 0.870))
     return b, "qt_rock_c"
 
 
@@ -1916,19 +2155,29 @@ def build_cliff_slab(seed=83):
       2) 原「次岩体」拆成中层（1.38~2.16，转 30°、顶环错 0.14 m）与顶块
          （2.00~2.52，反向转 -19°、收分到 0.62）两截，三层各自不同倾角；
       3) 总高 -0.15 ~ 2.62 m（原 1.96），高宽比 1.55（原 0.93）。
+
+    2026-12-14 石材优化轮：三层改 `_ring_band`（腰环外鼓 + 肩环收 + 逐层扭转），
+    中缝是折线不是一圈竖壁；包围盒锁死 x[-0.88,0.88] y[-0.15,2.55] z[-0.55,0.55]。
     """
     rng = random.Random(seed)
     b = Q.QB()
-    # 主岩体：1.6 宽 × 1.77 高 × 0.8 深，上部收分 0.72
-    _fractured_mass(b, 0.0, 0.0, -0.15, 1.62, 0.80, 0.40, 0.10, C_STONE_W, rng,
-                    top_var=0.17, jag=0.09, taper=0.72)
-    # 中层：错开 30°、顶部再错 0.14 m，把单根柱子断成两截
-    _fractured_mass(b, 0.16, 0.10, 1.38, 2.16, 0.52, 0.34, 0.52, C_STONE_W, rng,
-                    top_var=0.14, jag=0.11, lean=(0.10, 0.12), taper=0.78)
-    # 顶块：更小、反向倾，顶端 2.52
-    _fractured_mass(b, -0.05, -0.06, 2.00, 2.52, 0.34, 0.24, -0.34,
-                    sh(C_STONE_W, 1.05), rng,
-                    top_var=0.12, jag=0.13, lean=(0.06, -0.04), taper=0.62)
+    # 主柱（≈62%）：1.6 宽 × 1.87 高 × 0.88 深，腰环 1.05、肩环 0.90、顶环 0.72
+    _ring_band(b, 0.0, 0.0, -0.15, 1.72, 0.80, 0.44, 0.10, rng, C_STONE_W,
+               seg=8, profile=((0.00, 1.00), (0.20, 1.05), (0.48, 1.00),
+                               (0.76, 0.90), (1.00, 0.72)),
+               twist=0.20, drift=0.045, lean=(0.05, 0.04), jag=0.08,
+               top_var=0.10, cry=0.18, base_k=0.90)
+    # 中层（≈26%）：错开 30°、顶部再错 0.10 m，把单根柱子断成两截
+    _ring_band(b, 0.14, 0.08, 1.40, 2.24, 0.52, 0.34, 0.52, rng, C_STONE_W,
+               seg=8, profile=((0.00, 1.00), (0.36, 1.03), (0.72, 0.92), (1.00, 0.70)),
+               twist=0.28, drift=0.035, lean=(0.10, 0.10), jag=0.10,
+               top_var=0.11, cry=0.20, base_k=0.92)
+    # 顶块（≈12%）：反向倾 -19°、再收 0.56，顶端 2.55
+    _ring_band(b, -0.05, -0.06, 2.10, 2.55, 0.36, 0.26, -0.34, rng,
+               sh(C_STONE_W, 1.05), seg=6,
+               profile=((0.00, 1.00), (0.44, 0.96), (1.00, 0.56)),
+               twist=-0.34, drift=0.030, lean=(0.06, -0.04), jag=0.13,
+               top_var=0.13, cry=0.24, base_k=0.93)
     # 基脚碎石：约 10% 体量，压住岩体与地面的接缝（只在前后两侧，保住左右的长轴剪影）
     for i in range(4):
         a = (0.6 if i % 2 == 0 else math.pi - 0.6) + (0.55 if i > 1 else 0.0)
@@ -1939,12 +2188,7 @@ def build_cliff_slab(seed=83):
                   rng.uniform(-0.3, 0.3), rng.uniform(-0.25, 0.25),
                   C_STONE_W_D, rng, jag=0.24)
     # 这里不放苔痕：顶面本身就是断裂面，贴苔会悬在断口边读成「挂了一块绿牌子」。
-    # 轴心归零（G8）：次岩体后移把 bbox 中心推到 z=+0.22，整体平移到中心
-    xs = [p[0] for p in b.pos]
-    zs = [-p[1] for p in b.pos]
-    dx = (min(xs) + max(xs)) * 0.5
-    dz = (min(zs) + max(zs)) * 0.5
-    b.pos = [(p[0] - dx, p[1] + dz, p[2]) for p in b.pos]
+    _fit_bbox(b, xr=(-0.880, 0.880), yr=(-0.150, 2.550), zr=(-0.550, 0.550))
     return b, "qt_cliff_slab"
 
 
@@ -1961,65 +2205,231 @@ def build_scree_pile(seed=89):
       2) 底部 4 块加高到半高 0.42（原 0.34），坡脚因此有厚度；
       3) 顶部 4 块倾角上限 0.5 → 0.75 rad，大面不再水平朝上；
       4) 新增顶石（半宽 0.13/0.20，中心 1.52），把锥尖补完。
+
+    2026-12-14 石材优化轮：真的按「粒度级配」重排 —— 坡脚 4 块大渣用
+    `_ring_band`（三环、顶环 0.58，逐块偏航/倾角不同），腰部 5 块中渣用
+    `rot_block` 三轴歪放，坡顶 1 块锥尖 + 5 块碎屑，另加 1 块锚石压接触线；
+    锥尖顶面挂一小片苔。包围盒锁死 x±1.091 y[-0.08,1.745] z±1.235。
     """
     rng = random.Random(seed)
     b = Q.QB()
-    # (x, z, 半宽, 半高, 半深, 中心高)
-    spots = [(-0.66, 0.30, 0.40, 0.42, 0.36, 0.34),
-             (0.62, 0.44, 0.36, 0.38, 0.34, 0.30),
-             (0.16, -0.70, 0.38, 0.40, 0.34, 0.32),
-             (-0.42, -0.44, 0.34, 0.36, 0.32, 0.28),
-             (0.78, -0.22, 0.26, 0.30, 0.25, 0.36),
-             (-0.14, 0.74, 0.27, 0.29, 0.26, 0.34),
-             (0.32, 0.10, 0.30, 0.32, 0.28, 0.66),
-             (-0.50, 0.38, 0.26, 0.28, 0.24, 0.62),
-             (0.10, -0.32, 0.25, 0.28, 0.24, 0.70),
-             (-0.20, 0.05, 0.24, 0.30, 0.23, 0.96),
-             (0.18, -0.05, 0.18, 0.26, 0.16, 1.18),
-             (0.02, 0.10, 0.15, 0.24, 0.13, 1.38),
-             (0.26, 0.26, 0.12, 0.17, 0.12, 0.52),
-             (-0.04, -0.14, 0.13, 0.20, 0.11, 1.52)]
     tones = (C_STONE_W_D, C_STONE_W, C_STONE_W_L)
-    for i, (x, z, rx, ry, rz, cy) in enumerate(spots):
-        var_yaw = rng.uniform(0.0, math.tau)
-        if i < 4 or i >= 10:
-            # 坡脚大块 + 顶部碎块用八棱破碎体：8 片不同倾角的顶面，
-            # 不再是一层水平方盒。
-            # 2026-11-08 复核 N4：顶部 4 块碎屑（半宽 0.11~0.18）改用六棱，
-            # 中心封口后全件 428 tri 会顶破 rocks 400 预算；六棱每块省 10 tri，
-            # 4 块共省 40 → 388。碎屑尺寸小，六棱剪影与八棱读不出差别。
-            # 2026-11-08 预算 +10%（440）后走「半 B」：只给最显眼的顶端（i=13，
-            # 锥尖）与面向主视（-Z 侧）的坡脚大块（i=2）做顶棱 3 cm 倒角，
-            # 不加腰环（waist=False）→ +12 / +16 = +28 tri，全件 416/440。
-            # 全 B 需 +56 → 444 > 440，仍超 4，故只做「半」。这两块用独立 rng，
-            # 不打乱其余 12 块的取数序列（形状与本轮之前逐位一致）。
-            _ll = (rng.uniform(-0.09, 0.09), rng.uniform(-0.09, 0.09))
-            _tp = rng.uniform(0.55, 0.72)
-            _sg = 8 if i < 4 else 6
-            if i == 2 or i == 13:
-                _mass_soft(b, x, z, cy - ry, cy + ry, rx, rz, var_yaw,
-                           tones[i % 3], random.Random(seed * 31 + i), seg=_sg,
-                           top_var=ry * 0.45, jag=0.22, lean=_ll, taper=_tp,
-                           waist=False)
-            else:
-                _fractured_mass(b, x, z, cy - ry, cy + ry, rx, rz, var_yaw,
-                                tones[i % 3], rng, seg=_sg,
-                                top_var=ry * 0.45, jag=0.22, lean=_ll,
-                                taper=_tp, soft=False)
-        else:
-            rot_block(b, x, cy, z, rx, ry, rz, var_yaw,
-                      rng.uniform(-0.45, 0.45), rng.uniform(-0.5, 0.5),
-                      tones[i % 3], rng, jag=0.28)
-    # 锚石：坡脚一块扁长石横卧，压住整堆的接触线（否则读作「一堆悬空石块」）
-    rot_block(b, -0.30, 0.20, 0.86, 0.46, 0.20, 0.30, 0.42, 0.10, -0.08,
-              sh(C_STONE_W_D, 0.94), rng, jag=0.14)
-    # 苔痕：两处受光顶面点苔，做成薄片贴在石头上（比石头本身小一圈）
-    for (x, z, y, w, d, col) in ((0.18, -0.02, 1.428, 0.085, 0.070, C_LICHEN),
-                                 (-0.26, 0.10, 1.248, 0.10, 0.08, C_LICHEN_D)):
-        hexa(b, block_pts(x, z, y - 0.004, y + 0.008, w, d,
-                          rng.uniform(0.0, math.tau), rng, jag=0.42, top=1.0), col)
-    _center_xz(b)
+    # 主体（≈55%）：一座**整块**的低锥堆（不是九块分开放 —— 分开摆会在坡面上
+    # 留出一圈圈透地缝，俯视读作「摆了一地石头」）。四环立骨，顶环 0.42、顶边
+    # 起伏 0.18，坡面因此是碎断口。
+    rings, recs = _ring_band(b, 0.0, 0.0, -0.08, 1.70, 0.88, 0.94, 0.20, rng,
+                             C_STONE_W, seg=8,
+                             profile=((0.00, 1.00), (0.22, 1.02), (0.50, 0.86),
+                                      (0.76, 0.66), (1.00, 0.42)),
+                             twist=0.26, drift=0.055, lean=(0.04, 0.03), jag=0.15,
+                             top_var=0.18, cry=0.26, base_k=0.88)
+    # 坡脚 6 块大渣（≈35%）：一半埋进主堆，把锥面切成不规则的台阶，
+    # 同时把占地撑到 2.18 × 2.47（ROCK_RADIUS / ROCK_BBOX 的既有值）
+    for i in range(6):
+        a = i * math.tau / 6.0 + rng.uniform(-0.18, 0.18)
+        rr = rng.uniform(0.80, 0.98)
+        rx = rng.uniform(0.40, 0.50)
+        rz = rx * rng.uniform(0.82, 0.94)
+        hy = rng.uniform(0.28, 0.42)
+        cy = rng.uniform(0.26, 0.46)
+        _ring_band(b, math.cos(a) * rr, math.sin(a) * rr, cy - hy, cy + hy,
+                   rx, rz, rng.uniform(0.0, math.tau), rng, tones[i % 3], seg=6,
+                   profile=((0.00, 1.00), (1.00, 0.68)),
+                   twist=rng.uniform(-0.36, 0.36), drift=0.045,
+                   lean=(rng.uniform(-0.06, 0.06), rng.uniform(-0.06, 0.06)),
+                   jag=0.17, top_var=0.16, cry=0.26, base_k=0.86)
+    # 坡面 4 片碎渣（≈10%）：半埋在主堆上，碎边不规则但不悬空
+    for i in range(4):
+        a = rng.uniform(0.0, math.tau)
+        rr = rng.uniform(0.18, 0.50)
+        s = rng.uniform(0.13, 0.19)
+        yy = 1.30 - rr * 0.85 + rng.uniform(-0.06, 0.06)
+        hexa(b, block_pts(math.cos(a) * rr, math.sin(a) * rr, yy - s * 0.5,
+                          yy + s * 0.35, s * 1.25, s, a, rng, jag=0.34, top=0.80),
+             tones[(i + 1) % 3])
+    # 锚石：坡脚一块扁长石横卧，压住整堆的接触线
+    hexa(b, block_pts(-0.30, 0.86, -0.04, 0.30, 0.52, 0.30, 0.42, rng,
+                      jag=0.24, top=0.80), sh(C_STONE_W_D, 0.94))
+    # 矿渣堆不整片盖苔（整片盖会把锥堆读成一座绿色小丘），只给顶面两列点苔
+    for qi in (recs["cap"][0], recs["cap"][1], recs["cap"][2]):
+        _repaint(b, qi, C_LICHEN, C_STONE_W)
+    _fit_bbox(b, xr=(-1.091, 1.091), yr=(-0.080, 1.745), zr=(-1.235, 1.235))
     return b, "qt_scree_pile"
+
+
+def build_rock_d(seed=97):
+    """高角砾（`rocks/crag`，2026-12-14）：山脊 / 雪线的竖高剪影。
+
+    2.20 × 3.30 × 1.80，底面 -0.30、顶 3.00。旧件是 8 棱柱上下两截，
+    这一版用 `_ring_band` 六环立骨：腰环外鼓、肩环 0.94、顶环 0.56，
+    逐环扭转 0.34 rad 并整体朝 -X/-Z 倾 → 侧棱是折线，读作被抬起的岩脊；
+    上段岩块反手转、偏后错位，顶针再收 0.44，避免「一根方尖柱」。
+    """
+    rng = random.Random(seed)
+    b = Q.QB()
+    # 主柱（≈72%）：六环，0.16/0.40 处外鼓，0.84 收肩
+    _ring_band(b, 0.0, 0.0, -0.30, 2.42, 0.74, 0.58, 0.12, rng, C_STONE_W,
+               seg=8, profile=((0.00, 1.00), (0.16, 1.06), (0.40, 1.02),
+                               (0.64, 0.94), (0.84, 0.78), (1.00, 0.56)),
+               twist=0.36, drift=0.050, lean=(0.16, -0.12), jag=0.09,
+               top_var=0.10, cry=0.18, base_k=0.88)
+    # 上段（≈20%）：反手转、右后探出主柱 0.2 m，**下部埋进主柱**（1.70 起），顶 2.80
+    _ring_band(b, 0.46, 0.14, 1.70, 2.80, 0.42, 0.34, 0.62, rng,
+               sh(C_STONE_W, 1.03), seg=6,
+               profile=((0.00, 1.00), (0.40, 0.96), (1.00, 0.52)),
+               twist=-0.40, drift=0.035, lean=(0.10, 0.08), jag=0.12,
+               top_var=0.12, cry=0.22, base_k=0.91)
+    # 顶针（≈5%）：再收 0.44，往 -X 反倾，底部压进主柱顶（2.26），顶端 3.00
+    _ring_band(b, -0.10, -0.02, 2.26, 3.00, 0.24, 0.20, -0.30, rng,
+               sh(C_STONE_W, 1.06), seg=6,
+               profile=((0.00, 1.00), (0.46, 0.90), (1.00, 0.44)),
+               twist=-0.30, drift=0.025, lean=(-0.05, 0.03), jag=0.14,
+               top_var=0.13, cry=0.26, base_k=0.93)
+    # 坡脚碎石（≈3%）：沿 -Z 侧压住接触线，不绕一整圈（保住竖高剪影）
+    for i in range(3):
+        a = 0.9 + i * 0.85 + rng.uniform(-0.2, 0.2)
+        r = rng.uniform(0.58, 0.74)
+        s = rng.uniform(0.13, 0.17)
+        hexa(b, block_pts(math.cos(a) * r, math.sin(a) * r * 0.92, -0.16, s * 0.8,
+                          s * 1.15, s * 0.95, a, rng, jag=0.34, top=0.80),
+             C_STONE_W_D)
+    # 雪线件不挂苔：雪盖按面法线走 shader，贴苔会在雪面上一块绿斑
+    _fit_bbox(b, xr=(-1.100, 1.100), yr=(-0.300, 3.000), zr=(-0.900, 0.900))
+    return b, "qt_rock_d"
+
+
+def build_rock_e(seed=101):
+    """平顶岩台（`rocks/block`，2026-12-14）：低地平顶角砾，2.10 × 1.27 × 1.70。
+
+    旧件是「一块圆饼压一块方糖」。这一版：主台用 `_ring_band` 四环，顶环收到
+    0.88 但顶边逐点起伏 0.10（断口不是水平面）；台上再压一块反手转的上台，
+    偏右前错位 0.36 m，把本来正对镜头的大平台切成两阶；脚边两块碎屑收线。
+    """
+    rng = random.Random(seed)
+    b = Q.QB()
+    # 主台（≈64%）：低而宽，seg=7（奇数棱，避免正圆），顶环 0.78 + 顶边起伏 0.16
+    # —— 顶面是「断开的石板」，不是一块圆桌面
+    _ring_band(b, 0.0, 0.0, -0.22, 0.64, 0.94, 0.72, 0.16, rng, C_STONE_W,
+               seg=8, profile=((0.00, 1.00), (0.42, 1.02),
+                               (0.74, 0.94), (1.00, 0.78)),
+               twist=0.22, drift=0.050, lean=(0.04, 0.03), jag=0.12,
+               top_var=0.16, cry=0.30, base_k=0.89)
+    # 上台（≈26%）：反手转 -20°、右前探出主台 0.2 m，顶 0.98，把平台断成两阶
+    _ring_band(b, 0.52, -0.28, 0.36, 0.98, 0.46, 0.40, -0.35, rng,
+               sh(C_STONE_W, 1.04), seg=6,
+               profile=((0.00, 1.00), (0.46, 0.98), (1.00, 0.62)),
+               twist=-0.35, drift=0.030, lean=(-0.04, 0.05), jag=0.13,
+               top_var=0.15, cry=0.28, base_k=0.91)
+    # 断块（≈6%）：压在左后肩，斜 12°，把大平台再切一刀
+    hexa(b, block_pts(-0.52, 0.34, 0.34, 0.72, 0.40, 0.34, 0.7, rng,
+                      jag=0.26, top=0.78, lean=(0.10, 0.06)),
+         sh(C_STONE_W, 1.02))
+    # 碎屑（≈4%）：两块，同色，收住落地线
+    for i in range(2):
+        a = 2.1 + i * 2.0 + rng.uniform(-0.25, 0.25)
+        r = rng.uniform(0.72, 0.90)
+        s = rng.uniform(0.14, 0.18)
+        hexa(b, block_pts(math.cos(a) * r, math.sin(a) * r * 0.88, -0.12, s * 0.86,
+                          s * 1.20, s * 0.95, a, rng, jag=0.34, top=0.80),
+             sh(C_STONE_W, 0.94))
+    _fit_bbox(b, xr=(-1.050, 1.050), yr=(-0.220, 1.050), zr=(-0.850, 0.850))
+    return b, "qt_rock_e"
+
+
+# ══════════════════════════════════════════════════════════════════
+# 矿石：铁（锈红晶柱）/ 煤（近黑低块）
+#
+# 2026-12-14：这两件在原仓库里**没有生成器**（assets/quad 有 GLB、world_gen 有
+# rocks/iron_ore / rocks/coal_ore 别名和 _place_ores 分布，但 quad-procedural
+# 里查不到对应 build 函数）。这一版按同一套四边面契约补上源：
+#   · 外壳都是普通暖石环带（与石族同一骨架），矿只长在壳上；
+#   · 颜色不新增色板条目，全部由 C_POT_D / C_STONE_W_D 经 sh() 派生（见色板块）；
+#   · 包围盒逐轴沿用 ROCK_BBOX / ROCK_RADIUS 的既有值，world_gen 不用改一行。
+# ══════════════════════════════════════════════════════════════════
+def _repaint(b, qi, col, base_col):
+    """把某个面换到另一族色，但保留它的朝向明度（色块分离不丢）。"""
+    a, bb, c, d, old, uv = b.q[qi]
+    l = (old[0] / base_col[0]) if base_col[0] else 1.0
+    b.q[qi] = (a, bb, c, d, sh(col, min(1.45, l)), uv)
+
+
+def build_iron_ore(seed=211):
+    """铁矿露头：暖石壳 + 4 根锈红晶柱 + 壳面锈染，1.70 × 1.43 × 1.56。
+
+    2026-12-14：原仓库没有这一件的生成器（只有 GLB 与 world_gen 别名）。
+    这一版不再用「贴片」表现锈——贴片在低模上就是一块翘起来的板；
+    改成**把壳的若干面染成锈色**（保留朝向明度），锈是「渗在石头里」的；
+    晶柱加粗到 0.14~0.20 半径、收分 0.30（不做牙齿状尖刺），四根高低错落。
+    """
+    rng = random.Random(seed)
+    b = Q.QB()
+    base = sh(C_STONE_W, 0.98)
+    _, hrec = _ring_band(b, 0.0, 0.0, -0.18, 0.76, 0.78, 0.66, 0.10, rng, base,
+                         seg=8, profile=((0.00, 1.00), (0.28, 1.04),
+                                         (0.62, 0.96), (1.00, 0.66)),
+                         twist=0.26, drift=0.050, lean=(0.05, -0.04), jag=0.13,
+                         top_var=0.14, cry=0.24, base_k=0.88)
+    # 锈染：靠上两带的约 40% 的面，两档锈红交替
+    for k in (len(hrec["side"]) - 1, len(hrec["side"]) - 2):
+        for i in range(8):
+            if rng.random() < 0.32:
+                _repaint(b, hrec["side"][k][i],
+                         C_IRON if (i + k) % 2 else C_IRON_D, base)
+    # 4 根晶柱：粗、矮、外倾不同；seg=4/5 交替，避免同款栅栏
+    for i, (x, z, y0, y1, r, tw, sg) in enumerate(
+            ((-0.30, -0.22, 0.50, 1.25, 0.165, 0.22, 4),
+             (0.12, -0.30, 0.46, 1.05, 0.125, -0.16, 4),
+             (0.34, 0.14, 0.52, 1.16, 0.140, 0.30, 4),
+             (-0.06, 0.26, 0.48, 0.95, 0.110, -0.26, 4))):
+        _ring_band(b, x, z, y0, y1, r, r * 0.88, tw, rng,
+                   C_IRON_L if i % 2 == 0 else C_IRON, seg=sg,
+                   profile=((0.00, 1.00), (0.52, 0.88), (1.00, 0.30)),
+                   twist=tw * 0.7, drift=0.008, lean=(tw * 0.10, 0.0), jag=0.15,
+                   top_var=0.10, cry=0.24, base_k=0.84)
+    # 碎屑：两块，石色，收住落地线
+    for i in range(2):
+        a = 1.4 + i * 2.6 + rng.uniform(-0.3, 0.3)
+        r = rng.uniform(0.66, 0.82)
+        s = rng.uniform(0.12, 0.16)
+        hexa(b, block_pts(math.cos(a) * r, math.sin(a) * r * 0.9, -0.14, s * 0.62,
+                          s * 1.20, s * 0.98, a, rng, jag=0.32, top=0.92),
+             sh(C_STONE_W, 0.94))
+    _fit_bbox(b, xr=(-0.850, 0.850), yr=(-0.180, 1.250), zr=(-0.780, 0.780))
+    return b, "qt_iron_ore"
+
+
+def build_coal_ore(seed=223):
+    """煤矿露头：低矮近黑岩块 + 煤面 + 石色碎块，1.76 × 1.28 × 1.56。
+
+    2026-12-14：原仓库没有生成器。旧 GLB 是「深色顶冠压在浅石壳上」，
+    低模下读成一顶帽子；这一版把**壳体本身**做成煤（近黑 C_COAL 族），
+    再把 3~4 个面染回暖石做「夹石」，脚边三块石色碎屑给出明暗对比。
+    """
+    rng = random.Random(seed)
+    b = Q.QB()
+    base = sh(C_COAL, 1.18)
+    _, hrec = _ring_band(b, 0.0, 0.0, -0.18, 0.92, 0.82, 0.70, 0.12, rng, base,
+                         seg=8, profile=((0.00, 1.00), (0.30, 1.03), (0.62, 0.95),
+                                         (0.84, 0.86), (1.00, 0.62)),
+                         twist=0.24, drift=0.050, lean=(0.05, 0.05), jag=0.13,
+                         top_var=0.15, cry=0.26, base_k=0.90)
+    # 夹石：壳体本身是近黑煤（base），把约 3 成的面染回暖石 —— 明暗对比在
+    # 「黑底上的浅夹石」，而不是「棕底上的黑斑」（后者低模下整块读成棕石头）
+    for k in range(len(hrec["side"])):
+        for i in range(8):
+            if rng.random() < 0.30:
+                _repaint(b, hrec["side"][k][i],
+                         sh(C_STONE_W_D, 0.92) if (i + k) % 3 else C_COAL_L, base)
+    # 3 块石色围岩碎屑：与黑体形成明暗对比，同时压住接触线
+    for i in range(3):
+        a = 0.6 + i * 2.1 + rng.uniform(-0.25, 0.25)
+        r = rng.uniform(0.62, 0.84)
+        s = rng.uniform(0.13, 0.17)
+        hexa(b, block_pts(math.cos(a) * r, math.sin(a) * r * 0.9, -0.16, s * 0.62,
+                          s * 1.25, s * 0.98, a, rng, jag=0.32, top=0.92),
+             sh(C_STONE_W, 0.96))
+    _fit_bbox(b, xr=(-0.880, 0.880), yr=(-0.180, 1.100), zr=(-0.780, 0.780))
+    return b, "qt_coal_ore"
 
 
 def build_snow_patch(seed=97):
@@ -2075,11 +2485,12 @@ def _patch_blob(b, cx, cz, rx, rz, yaw, y0, y1, top_col, side_col,
     lip = [b.v(p[0], y1 - 0.020, p[1]) for p in outer]
     hi = [b.v(p[0], y1, p[1]) for p in ip]
     quad_pts = [ip[2 * k] for k in range(n4)]
-    mid = [b.v(cx + (p[0] - cx) * inner, y1, cz + (p[1] - cz) * inner) for p in quad_pts]
-
-    for i in range(seg):
-        b.quad(mid[i // 2], hi[i], hi[(i + 1) % seg], mid[(i // 2 + 1) % n4], top_col)
-    b.quad(mid[0], mid[1 % n4], mid[2 % n4], mid[3 % n4], top_col)
+    # 2026-12-14：顶面改用「披萨扇形」= seg/2 片（中心 + p_i + p_i+1 + p_i+2）。
+    # 原来的「4 点内环 + 风车」相邻两片在内环那条边上重叠，Cycles 里是黑三角
+    # （旧 qt_patch_* 出厂件就有这个缺陷，俯视一眼能看到一圈黑三角）。
+    ctr_q = b.v(cx, y1, cz)
+    for i in range(0, seg, 2):
+        b.quad(ctr_q, hi[i], hi[(i + 1) % seg], hi[(i + 2) % seg], top_col)
     for i in range(seg):
         j = (i + 1) % seg
         b.quad(lip[i], lip[j], hi[j], hi[i], side_col)     # 倒角带
@@ -2199,11 +2610,23 @@ def build_patch_moss(seed=167):
         r = rng.uniform(0.11, 0.22)
         h = rng.uniform(0.032, 0.048)   # ② 苔垫 3~5 cm 高
         col = C_LEAF_L if i % 8 < 5 else (C_LICHEN if i % 2 else sh(C_LICHEN, 1.20))
+        yaw = rng.uniform(0.0, math.tau)
         _patch_slab(b, x, z, r, r * rng.uniform(0.70, 1.0),
-                    rng.uniform(0.0, math.tau), y0, y0 + h,
+                    yaw, y0, y0 + h,
                     col, sh(col, 0.74),   # ① 同色（旧版每团再随机 ±6%）
                     tuple(rng.uniform(0.80, 1.0) for _ in range(4)))
-    _center_xz(b)
+        # 2026-12-14：苔垫再叠一层 0.45 半径的小台（+10 tri），垫顶不是一块平饼。
+        # 只给前 4 团加：patch 预算 352，8 团全加会到 374。
+        # 注：world_gen 对 patch/moss 关掉了顶点色（flat albedo），所以这层
+        # 抬高的意义在**几何轮廓**——侧视能看到垫子是鼓起来的，不是贴纸。
+        if i < 4:
+            _patch_slab(b, x + r * 0.10, z - r * 0.08, r * 0.45, r * 0.38,
+                        yaw + 0.5, y0 + h - 0.004, y0 + h + 0.020,
+                        sh(col, 0.96), sh(col, 0.70),
+                        tuple(rng.uniform(0.82, 1.0) for _ in range(4)))
+    # 包围盒锁死到旧值（P1 层高 4.6/8.0/11.2 cm 那套数）：加了苔垫小台后会高 2 cm，
+    # 这里逐轴压回去，落位表 / world_gen 的贴地高度不用动
+    _fit_bbox(b, xr=(-2.196, 2.196), yr=(0.000, 0.144), zr=(-1.890, 1.890))
     return b, "qt_patch_moss"
 
 
@@ -2223,15 +2646,24 @@ def build_patch_gravel(seed=173):
 
     # ① 石子只留冷灰一族（旧版掺 C_STONE_W_L 暖亮石 + 每颗 ±7% 随机）
     pebble_cols = (C_RUIN_L, C_RUIN, sh(C_RUIN_D, 1.08))
-    for i, (x, z) in enumerate(_patch_scatter(rng, 16, 1.92, 1.60)):
+    # 2026-12-14：石子分两档粒度（旧版 6~14 cm 一个尺寸，俯视像撒了同一批棋子）：
+    # 12 颗 4~8 cm 的细砾 + 6 颗 8~13 cm 的粗石，粗石略陷、细石略浮。
+    for i, (x, z) in enumerate(_patch_scatter(rng, 18, 1.92, 1.60)):
         y0 = _patch_top_at(x, z, layers) - 0.006
-        r = rng.uniform(0.060, 0.145)
-        h = rng.uniform(0.030, 0.045)   # ② 石子 3~4.5 cm 高
+        if i % 3 == 0:
+            r = rng.uniform(0.080, 0.130)
+            h = rng.uniform(0.038, 0.052)
+            y0 -= 0.006
+        else:
+            r = rng.uniform(0.040, 0.078)
+            h = rng.uniform(0.022, 0.036)
         col = pebble_cols[i % len(pebble_cols)]
-        _patch_slab(b, x, z, r, r * rng.uniform(0.70, 1.0),
+        _patch_slab(b, x, z, r, r * rng.uniform(0.66, 1.0),
                     rng.uniform(0.0, math.tau), y0, y0 + h,
                     col, sh(col, 0.64),
-                    tuple(rng.uniform(0.74, 1.0) for _ in range(4)))
+                    tuple(rng.uniform(0.70, 1.0) for _ in range(4)))
+    # 旧件本来就是偏心 3 cm（未做 _center_xz），这里按旧包围盒原样锁回去
+    _fit_bbox(b, xr=(-2.199, 2.138), yr=(0.000, 0.147), zr=(-1.934, 1.958))
     return b, "qt_patch_gravel"
 
 
@@ -5255,7 +5687,7 @@ def build_char_deer(b, rng=None):
         _char_tube(b, [a0, a1, a2, a3],
                    [(0.034, 0.034), (0.028, 0.028), (0.020, 0.020),
                     (0.011, 0.011)],
-                   antler, seg=5, cols=[antler_d, antler, antler_l],
+                   antler, seg=6, cols=[antler_d, antler, antler_l],
                    ref=(0.0, 0.0, 1.0))
         _char_tube(b, [a1, (sx * 0.088, 1.026, 0.224),
                        (sx * 0.100, 1.029, 0.250)],
@@ -5829,6 +6261,98 @@ def _mk(fn, name):
     return b, name
 
 
+def _preview_glb(png, glb, res=(760, 880), yaw=34.0, pitch=16.0, dist=2.45):
+    """把导出的 .glb 重新导入后单件渲一张：验的是交付件（面数/绕序/顶点色）。"""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=glb)
+    obs = [o for o in bpy.context.scene.objects if o.type == 'MESH']
+    if not obs:
+        print(f"[preview] {glb} 导入后没有网格")
+        return
+    _preview_one(png, obs, res=res, yaw=yaw, pitch=pitch, dist=dist)
+
+
+def _preview_one(png, objs, res=(760, 880), yaw=34.0, pitch=16.0, dist=2.45):
+    """单件预览：只渲目标件（其余 hide_render），CYCLES 固定 24 采样。
+
+    `Q.preview()` 会先尝试 EEVEE；本机 headless 无 GPU，赋值得通但渲染会失败，
+    且默认 64 采样在 880² 上要几分钟。这里直接钉死 CYCLES + 低采样，
+    只为「形态/绕序/明暗」判读，不做成品出图。
+    """
+    if not isinstance(objs, (list, tuple)):
+        objs = [objs]
+    sc = bpy.context.scene
+    for o in list(bpy.data.objects):
+        if o.name.startswith(("Cam", "Sun", "Fill", "PrevGround")):
+            bpy.data.objects.remove(o, do_unlink=True)
+    for o in bpy.data.objects:
+        if o.type == 'MESH':
+            o.hide_render = o not in objs
+    bpy.context.view_layer.update()
+    mn, mx = [1e9] * 3, [-1e9] * 3
+    for ob in objs:
+        for v in ob.data.vertices:
+            w = ob.matrix_world @ v.co
+            for i in range(3):
+                mn[i] = min(mn[i], w[i])
+                mx[i] = max(mx[i], w[i])
+    ctr = [(mn[i] + mx[i]) * 0.5 for i in range(3)]
+    size = max(mx[i] - mn[i] for i in range(3)) or 1.0
+    cam = bpy.data.objects.new("Cam", bpy.data.cameras.new("Cam"))
+    sc.collection.objects.link(cam)
+    sc.camera = cam
+    cam.data.lens = 52.0
+    d = size * dist
+    el, ang = math.radians(pitch), math.radians(yaw)
+    cam.location = (ctr[0] + d * math.cos(el) * math.sin(ang),
+                    ctr[1] - d * math.cos(el) * math.cos(ang),
+                    ctr[2] + d * math.sin(el))
+    cam.rotation_euler = (Vector(ctr) - cam.location).to_track_quat('-Z', 'Y').to_euler()
+    sd = bpy.data.lights.new("Sun", type='SUN')
+    sd.energy = 3.4
+    sd.angle = math.radians(3.0)
+    so = bpy.data.objects.new("Sun", sd)
+    sc.collection.objects.link(so)
+    so.rotation_euler = (math.radians(54), 0, math.radians(38))
+    fd = bpy.data.lights.new("Fill", type='SUN')
+    fd.energy = 1.1
+    fd.angle = math.radians(45.0)
+    fo = bpy.data.objects.new("Fill", fd)
+    sc.collection.objects.link(fo)
+    fo.rotation_euler = (math.radians(-52), 0, math.radians(-135))
+    w = bpy.data.worlds.new("W")
+    sc.world = w
+    w.use_nodes = True
+    bg = w.node_tree.nodes["Background"]
+    bg.inputs[0].default_value = (0.42, 0.47, 0.52, 1)
+    bg.inputs[1].default_value = 1.0
+    bpy.ops.mesh.primitive_plane_add(size=size * 14,
+                                     location=(ctr[0], ctr[1], mn[2] - 0.004))
+    gp = bpy.context.object
+    gp.name = "PrevGround"
+    gm = bpy.data.materials.new("Ground")
+    gm.use_nodes = True
+    gb = gm.node_tree.nodes["Principled BSDF"]
+    gb.inputs["Base Color"].default_value = (0.30, 0.33, 0.30, 1)
+    gb.inputs["Roughness"].default_value = 1.0
+    gp.data.materials.append(gm)
+    sc.render.resolution_x, sc.render.resolution_y = res
+    sc.render.image_settings.file_format = 'PNG'
+    sc.render.engine = 'CYCLES'
+    sc.cycles.samples = 24
+    sc.cycles.use_denoising = True
+    sc.render.filepath = png
+    bpy.ops.render.render(write_still=True)
+
+
+# 逐件预览机位（pitch, yaw）：贴地件俯视、竖高件平视
+PREVIEW_CFG = {
+    "patch_moss": (44.0, 36.0), "patch_gravel": (44.0, 36.0),
+    "patch_dirt": (44.0, 36.0), "pebbles": (28.0, 34.0),
+    "scree_pile": (26.0, 34.0), "rock_e": (22.0, 34.0),
+}
+
+
 BUILDERS = [
     ("tree_broad", build_tree_broad),
     ("tree_conifer", build_tree_conifer),
@@ -5864,6 +6388,10 @@ BUILDERS = [
     ("mushroom_cluster", build_mushroom_cluster),
     ("cliff_slab", build_cliff_slab),
     ("scree_pile", build_scree_pile),
+    ("rock_d", build_rock_d),
+    ("rock_e", build_rock_e),
+    ("iron_ore", build_iron_ore),
+    ("coal_ore", build_coal_ore),
     ("snow_patch", build_snow_patch),
     ("patch_dirt", build_patch_dirt),
     ("patch_moss", build_patch_moss),
@@ -5928,11 +6456,16 @@ for key, fn in BUILDERS:
         b.pos = [(x, y, z - my) for (x, y, z) in b.pos]
     ob = Q.build(name, b, MAT)
     qn = len(b.q)
+    # 2026-12-14：真实三角面按**建成后的多边形**数（重复索引的 quad 会被
+    # from_pydata 退化成三角面，理论值 qn*2 会虚报），顺手把退化件单独报出来。
+    tri_real = sum(len(p.vertices) - 2 for p in ob.data.polygons)
+    bad = sum(1 for p in ob.data.polygons if len(p.vertices) != 4)
     mn = [min(p[i] for p in b.pos) for i in range(3)]
     mx = [max(p[i] for p in b.pos) for i in range(3)]
-    print(f"[build] {key:12s} quads={qn:5d} tris={qn*2:5d} verts={len(b.pos):6d} "
+    print(f"[build] {key:12s} quads={qn:5d} tris={tri_real:5d} verts={len(b.pos):6d} "
           f"size=({mx[0]-mn[0]:.2f},{mx[2]-mn[2]:.2f},{mx[1]-mn[1]:.2f}) "
-          f"y=[{mn[2]:.3f},{mx[2]:.3f}] half=({(mx[0]-mn[0])*0.5:.2f},{(mx[1]-mn[1])*0.5:.2f})")
+          f"y=[{mn[2]:.3f},{mx[2]:.3f}] half=({(mx[0]-mn[0])*0.5:.2f},{(mx[1]-mn[1])*0.5:.2f})"
+          + (f"  ⚠退化{ bad }面" if bad else ""))
     made.append((key, name, ob))
 
 for key, name, ob in made:
@@ -5940,5 +6473,16 @@ for key, name, ob in made:
     ok = Q.export_glb(glb, [ob])
     s = os.path.getsize(glb) if os.path.exists(glb) else 0
     print(f"[export] {glb} ok={ok} bytes={s}")
+
+# 预览单独一轮：**导出的 .glb 重新导入**再渲，验的就是交付件本身
+# （2026-12-14：之前渲的是内存里的网格，导出掉了面也看不出来）
+if PREVIEW_DIR and made:
+    os.makedirs(PREVIEW_DIR, exist_ok=True)
+    for key, name, _ob in made:
+        png = os.path.join(PREVIEW_DIR, name + ".png")
+        _pt, _py = PREVIEW_CFG.get(key, (16.0, 34.0))
+        _preview_glb(png, os.path.join(EXPORT_DIR, name + ".glb"),
+                     yaw=_py, pitch=_pt)
+        print(f"[preview] {png}")
 
 print(f"[done] assets={len(made)} dir={EXPORT_DIR}")

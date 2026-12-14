@@ -49,18 +49,18 @@ const BOULDER_SINK := 0.030
 
 # ---- 独立资产 ----
 const ASSETS := {
-	"bed_a": {"path": "res://assets/quad/qt_cover_gravel_bed_a.glb", "tri": 422,
+	"bed_a": {"path": "res://assets/quad/qt_cover_gravel_bed_a.glb", "tri": 480,
 		"size": Vector2(2.36, 2.36), "kind": "bed"},
-	"bed_b": {"path": "res://assets/quad/qt_cover_gravel_bed_b.glb", "tri": 475,
+	"bed_b": {"path": "res://assets/quad/qt_cover_gravel_bed_b.glb", "tri": 482,
 		"size": Vector2(2.36, 2.36), "kind": "bed"},
-	"scatter": {"path": "res://assets/quad/qt_cover_gravel_scatter.glb", "tri": 159,
+	"scatter": {"path": "res://assets/quad/qt_cover_gravel_scatter.glb", "tri": 160,
 		"size": Vector2(1.24, 1.24), "kind": "scatter"},
-	"boulder": {"path": "res://assets/quad/qt_cover_gravel_boulder.glb", "tri": 57,
+	"boulder": {"path": "res://assets/quad/qt_cover_gravel_boulder.glb", "tri": 48,
 		"size": Vector2(0.68, 0.62), "kind": "boulder"},
 }
 const BED_WEIGHTS := {"bed_a": 0.55, "bed_b": 0.45}
 
-# ---- 色板（线性；与生成器 make_cover_gravel.py 同源） ----
+# ---- 色板（线性；与生成器 make_cover_stone.py 同源） ----
 const PALETTE := {
 	"crevice": Color(0.058, 0.050, 0.042),
 	"mid": Color(0.205, 0.196, 0.180),
