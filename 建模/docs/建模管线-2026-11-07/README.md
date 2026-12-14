@@ -6,7 +6,7 @@
 > 本文所有数字均为 2026-11-07 现场实测（`assets/quad/*.glb` 目录枚举 + `build_quad_set.py` 源码静态解析），
 > 不再引用任何历史文档里的旧计数。
 >
-> **2026-11-24 补记**：`assets/quad` 现为 56 件；下方 54 是 11-07 快照。
+> **2026-12-14 按仓库复核**：`assets/quad` 现为 **80 件**（19 件覆盖 + 61 件主体）；`build_quad_set.py` 的 `BUILDERS` 为 **65 条**，其中 12 条没有对应 GLB（退役件），另有 27 个 GLB 不在该脚本内。下方 54 是 11-07 快照。
 
 ---
 
@@ -14,12 +14,11 @@
 
 | 项 | 实测值 |
 |---|---|
-| `godot/assets/quad/` GLB 数量 | **54** |
-| 总体积 | **2.10 MB**（2,150.1 KB） |
-| 有生成器的资产 | **54（全部）** |
-| 无源 GLB（只能手工维护） | **0** |
-| `BUILDERS` 中有定义但未导出到 quad 的条目 | **0**（P6 已删 10 项孤儿 + 孤儿文件 `qt_bridge`） |
-| 当前渲染验收方式 | Godot **有窗口**运行 `tools_scratch/model_sheet.gd`（headless 会永久挂起，见 02 文档） |
+| `godot/assets/quad/` GLB 数量 | **80**（19 件覆盖 + 61 件主体；11-07 快照为 54） |
+| 总体积 | 11-07 快照 2.10 MB；当前未复测 |
+| `build_quad_set.py` 的 `BUILDERS` | **65 条**；其中 12 条无对应 GLB（`tree_spruce` / `tree_young` / `tree_snowpine` / `tree_cypress` / `hut_cottage` / `hut_long` / `shed` / `ruin_floor` / `arch` / `obelisk` / `pillar` / `hero`） |
+| 不在 `build_quad_set.py` 内的 GLB | **27 个**：19 件覆盖由 `cover-procedural/scripts/build_cover_assets.py` 产出；`rock_d/e`、`iron_ore`、`coal_ore`、`cactus`、3 个 `*_v2` 的生成脚本不在仓库 |
+| 当前渲染验收方式 | Godot **有窗口**运行 `tools_scratch/model_sheet.gd`（headless 会永久挂起，见 02 文档）；该脚本不在仓库 |
 
 ---
 
@@ -29,7 +28,7 @@
 |---|---|---|---|---|
 | 01 | 风格与几何契约 | 🟢 已定稿 | 纯四边、逐面顶点色、三档明度、曲线语言（revolve / arch_ring / beam / bin）已用进 45 件 | [01-风格与几何契约.md](01-风格与几何契约.md) |
 | 02 | 构建与验证流程 | 🟢 可用 | Blender 无头构建 + Godot 重导入 + 有窗口六张一览图；三角数/包围盒以 `[build]` 行为准；P6 后的固定四步流程见 §8；孤立件检查见 §3.1 | [02-构建与验证流程.md](02-构建与验证流程.md) |
-| 03 | 资产状态与优先级 | ✅ 已完成 | 54 件全部有源；P0~P6 全部收官（P6 清掉 10 项孤儿 builder + `qt_bridge`） | [03-资产状态与优先级.md](03-资产状态与优先级.md) |
+| 03 | 资产状态与优先级 | ✅ 已完成 | 11-07 快照 54 件；2026-12-14 复核为 80 件 GLB / 65 条 builder，12 条 builder 无文件、27 个 GLB 不在 `build_quad_set.py` 内 | [03-资产状态与优先级.md](03-资产状态与优先级.md) |
 | 04 | 世界生成集成 | 🟢 可用 | 12 件资产的 `min.y == 0` 烘焙约定已在构建脚本里显式落实，`PIVOT_OFFSET` 补偿方向正确 | [04-世界生成集成.md](04-世界生成集成.md) |
 | 05 | 已知问题与待办 | 🟢 已清空 | P-01~P-09、Q-01、A-01、B-01 全部关闭（§7 口径统一、§8 灌木返工、§9 P6 孤儿清理、§10 P-06 死键 + Q-01 绕序、§11 屋面改暖 + 底部涂黑、§12 五件返工、§13 审计 FAIL 清理、§14 三条共性返工）；只剩 P-10 待拍板 | [05-已知问题与待办.md](05-已知问题与待办.md) |
 | 06 | 文档清理记录 | 🟢 已清理 | 6 份指导文件判定为过期/与实际代码不符，已归档并写明理由 | [06-文档清理记录.md](06-文档清理记录.md) |
@@ -48,8 +47,8 @@
 | 2 | `qt_fall` | ✅ 完成 | P1 新写 builder：288 tri / `y=[-0.288,2.440]` 与旧件完全一致；旧件已备份 |
 | 3 | `qt_reeds_green` / `qt_reeds_dry` | ✅ 完成 | P4 新写 builder：156 / 300 tri，`min.y=0`，叶按三圈径向外倾散开 |
 | 4 | `qt_lily_pad` / `qt_lily_flower` | ✅ 完成 | P5 新写 builder：102 / 170 tri，`y=[0.004,…]` 水面漂浮、不烘零 |
-| 5 | `qt_tree_snowpine`（雪松） | ✅ 完成 | 八棱分层盘冠 + 3~4 段不等长雪弧 + 3 cm 下垂雪檐 |
-| 6 | `qt_tree_young`（樱花） | ✅ 完成 | 花团按朝上/侧/下三档着色，团间基准明度 0.84~0.96 错开 |
+| 5 | `qt_tree_snowpine`（雪松） | ⬜ 已退役 | `assets/quad` 内没有该 GLB；`world_gen.QUAD_ALIAS` 把 `trees/snowpine` 指向 `qt_tree_conifer`。`BUILDERS` 里仍留着 `tree_snowpine`，属有定义无文件 |
+| 6 | `qt_tree_young`（樱花） | ⬜ 已退役 | `assets/quad` 内没有该 GLB；builder 仍在 `BUILDERS` 中 |
 | 7 | `qt_mushroom_cluster`（菇丛满） | ✅ 完成 | **删除绿色叶冠**，改 4 朵群生蘑菇 + 1.8 cm 苔藓基座 |
 | 8 | `qt_shrub_conifer`（针叶灌木） | ✅ 完成 | P-15 返工：6 个交叠叶团，312 tri / 0.87×0.72×0.91 / `min.y=0` |
 | 9 | `qt_grass` / `qt_grass_dry` | ✅ 完成 | 15 片独立弯叶、按半径排高、叶长 0.80/1.00/1.10 渐变 |
