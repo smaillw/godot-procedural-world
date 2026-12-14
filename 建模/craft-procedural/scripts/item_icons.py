@@ -54,6 +54,15 @@ def build_wood(b):
     # 树皮裂纹：两道深色窄条，避免读成两根光棍
     boxc(b, -0.06, 0.148, 0.02, 0.40, 0.012, 0.020, CM.C_WOOD_D)
     boxc(b, 0.07, 0.262, -0.03, 0.32, 0.010, 0.018, CM.C_WOOD_D)
+    # 第二轮：一小片苔藓（2 quad）+ 一道新裂口
+    for rot in (0.0, math.pi * 0.5):
+        dx, dz = math.cos(rot), math.sin(rot)
+        b.quad(b.v(0.055 - dx * 0.040, 0.155, 0.04 - dz * 0.040),
+               b.v(0.055 - dz * 0.018, 0.159, 0.04 + dx * 0.018),
+               b.v(0.055 + dx * 0.040, 0.155, 0.04 + dz * 0.040),
+               b.v(0.055 + dz * 0.018, 0.159, 0.04 - dx * 0.018),
+               CM.C_LEAF if rot == 0.0 else CM.C_MUSH_D)
+    boxc(b, -0.11, 0.076, 0.065, 0.14, 0.010, 0.012, CM.C_WOOD_D)
 
 
 def _crescent(b, cy, Ro, d, A, n, zt, col, ang=0.0):
@@ -134,6 +143,11 @@ def build_clay(b):
            amp=0.20, col_top=CM.C_CLAY_L, col_bot=CM.C_CLAY)
     # 泥饼上压一道手指刮痕（落在泥饼轮廓之内，不改剪影）
     boxc(b, 0.020, 0.078, -0.040, 0.150, 0.008, 0.014, CM.C_CLAY_D)
+    # 第二轮：两个拇指压坑（1 quad/个）
+    for (dx, dz, s) in ((-0.030, 0.100, 0.030), (0.135, -0.040, 0.022)):
+        b.quad(b.v(dx - s, 0.083, dz - s * 0.6), b.v(dx + s, 0.083, dz - s * 0.6),
+               b.v(dx + s * 0.7, 0.089, dz + s * 0.6),
+               b.v(dx - s * 0.7, 0.089, dz + s * 0.6), CM.C_CLAY_D)
 
 
 def build_hide(b):
@@ -154,6 +168,13 @@ def build_hide(b):
     boxc(b, 0.0, 0.115, 0.0, 0.16, 0.025, 0.30, CM.C_HIDE_L)
     boxc(b, -0.14, 0.10, 0.0, 0.05, 0.02, 0.28, CM.C_HIDE_D)
     boxc(b, 0.15, 0.10, 0.0, 0.05, 0.02, 0.28, CM.C_HIDE_D)
+    # 第二轮：三簇翘起的鬃毛（1 quad/簇），只加边缘层次
+    for (fx, fz, s) in ((-0.19, 0.05, 0.035), (0.18, -0.04, 0.030),
+                        (0.02, 0.16, 0.026)):
+        b.quad(b.v(fx - s, 0.108, fz - s * 0.5),
+               b.v(fx + s, 0.104, fz - s * 0.5),
+               b.v(fx + s * 0.4, 0.120, fz + s * 0.4),
+               b.v(fx - s * 0.4, 0.116, fz + s * 0.4), CM.C_HIDE_L)
 
 
 def build_snow(b):
@@ -322,8 +343,23 @@ def build_berries(b):
         ngon_frustum(b, x, z, y + r * 0.2, y + r, r, r * 0.35, CM.C_BERRY, 8)
         boxc(b, x - r * 0.35, y + r * 0.45, z - r * 0.6, r * 0.4, r * 0.3, 0.012,
              CM.C_BERRY_L)
-    boxc(b, 0.10, 0.26, 0.02, 0.14, 0.014, 0.07, CM.C_LEAF)
+    # 2026-12-14：原箱式大叶在 45° 下与果柄脱开，读成悬空绿板，删除；
+    # 叶面改由果顶两片交叉萼片承担。
     boxc(b, 0.02, 0.28, 0.02, 0.02, 0.05, 0.02, CM.C_MUSH_D)
+    # 第二轮：中间那颗的交叉萼片（2 quad）+ 一片小托叶（1 quad）
+    for rot in (0.0, math.pi * 0.5):
+        dx, dz = math.cos(rot), math.sin(rot)
+        b.quad(b.v(0.0 - dx * 0.045, 0.272, 0.03 - dz * 0.045),
+               b.v(0.0 - dz * 0.020, 0.286, 0.03 + dx * 0.020),
+               b.v(0.0 + dx * 0.045, 0.272, 0.03 + dz * 0.045),
+               b.v(0.0 + dz * 0.020, 0.286, 0.03 - dx * 0.020),
+               CM.C_LEAF if rot == 0.0 else CM.C_MUSH_D)
+    # 2026-12-14：原箱式大叶悬空，撤掉；改从果柄基部伸出一片 2-quad 小托叶。
+    b.quad(b.v(0.010, 0.266, 0.018), b.v(0.028, 0.272, 0.028),
+           b.v(0.078, 0.248, 0.040), b.v(0.058, 0.244, 0.030), CM.C_LEAF)
+    b.quad(b.v(0.010, 0.266, 0.018), b.v(0.058, 0.244, 0.030),
+           b.v(0.064, 0.240, 0.018), b.v(0.020, 0.260, 0.010), CM.C_LEAF)
+
 
 
 def build_mushrooms(b):
@@ -380,6 +416,8 @@ def _mush_pair(b, cap, cap_d, stem, cooked=False):
         return
     for x, z, s in ((-0.08, 0.02, 1.0), (0.09, -0.03, 0.78)):
         ngon_frustum(b, x, z, 0.0, 0.14 * s, 0.036 * s, 0.026 * s, stem, 6)
+        # 第二轮：盖下菌环，六棱薄圈（6 quad / 12 tri / 朵）
+        ngon_frustum(b, x, z, 0.116 * s, 0.130 * s, 0.052 * s, 0.042 * s, stem, 6)
         ngon_frustum(b, x, z, 0.13 * s, 0.20 * s, 0.13 * s, 0.115 * s, cap_d, 8)
         ngon_frustum(b, x, z, 0.20 * s, 0.26 * s, 0.115 * s, 0.045 * s, cap, 8)
         boxc(b, x - 0.04 * s, 0.235 * s, z - 0.05 * s, 0.035 * s, 0.012, 0.02,
@@ -405,6 +443,9 @@ def build_meat(b):
            col_top=CM.C_BONE, col_bot=CM.C_BONE)
     # 肉团上一道肥膘（压在肉团内，不改剪影）
     boxc(b, -0.030, 0.150, -0.050, 0.130, 0.022, 0.030, CM.C_BONE)
+    # 第二轮：第二道细膘 + 一处筋膜凹口（都压在肉团表面内）
+    boxc(b, 0.032, 0.112, 0.055, 0.095, 0.014, 0.022, CM.C_BONE)
+    boxc(b, 0.070, 0.080, -0.080, 0.040, 0.012, 0.018, CM.C_MEAT_D)
 
 
 def build_cooked_meat(b):
