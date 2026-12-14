@@ -10,6 +10,11 @@
 遗迹叙事：完整遗迹（拱门/石圈）在绯樱古谷地；残破遗迹散布高台           石墙石阶守高台坡顶"""
 extends Node3D
 
+## 调参 setter / CLI 覆盖实现已外迁（2026-12-14）：见 scripts/world_tuning.gd。
+## 字段仍留在本脚本（autoload 按字符串成员名读取），这里只保留同签名入口。
+const WORLD_TUNING := preload("res://scripts/world_tuning.gd")
+var _tune := WORLD_TUNING.new()
+
 const SIZE := 240.0          # 整图模式（--no-stream / --selftest）的世界边长（米）
 # 无限世界（默认流式）下不再有「世界边长」：地形/水/散布全部按区块在世界坐标上
 # 现场求值，可以一直往任何方向走。SIZE 只剩下两个用途——
@@ -5347,350 +5352,7 @@ var _table_issues := 0
 
 # 诊断/实验用环境变量开关（perf_probe.gd 会拒绝未知命令行参数，故实验走环境变量）
 func _apply_env_overrides() -> void:
-	var b := OS.get_environment("WORLD_BATCH")
-	if b == "off":
-		_b_enabled = false
-	elif b != "":
-		# 显式给了类别白名启用批量通道（默认关闭时靠这里开启做对照
-		_b_enabled = true
-		_b_only.clear()
-		for k in b.split(",", false):
-			_b_only.append(k.strip_edges())
-	if OS.get_environment("WORLD_MM_CHUNK") != "":
-		mm_chunk = float(OS.get_environment("WORLD_MM_CHUNK"))
-	if OS.get_environment("WORLD_MM_MIN") != "":
-		mm_min = int(OS.get_environment("WORLD_MM_MIN"))
-	if OS.get_environment("WORLD_DETAIL_RADIUS") != "":
-		_detail_r = clampi(int(OS.get_environment("WORLD_DETAIL_RADIUS")), 0, CHUNK_RADIUS)
-	if OS.get_environment("WORLD_NO_WIND") == "1":
-		_wind_mul = 0.0
-	if OS.get_environment("WORLD_MM_MI_GI") == "1":
-		_b_mi_gi = true
-	if OS.get_environment("WORLD_MM_NONAME") == "1":
-		_b_no_mmi_name = true
-	if OS.get_environment("WORLD_NO_VCOLFIX") == "1":
-		_b_no_vcolfix = true
-	if OS.get_environment("WORLD_NO_DETAIL_TEX") == "1" \
-			or "--no-detail-tex" in OS.get_cmdline_user_args():
-		_no_detail_tex = true
-	_no_patches = "--no-patches" in OS.get_cmdline_user_args()
-	_no_ground_noise = "--no-ground-noise" in OS.get_cmdline_user_args()
-	for _a in OS.get_cmdline_user_args():
-		if _a.begins_with("--ground-detail="):
-			_ground_detail_mode = clampi(_a.trim_prefix("--ground-detail=").to_int(), 0, 2)
-		elif _a.begins_with("--contact-shadow="):
-			_contact_shadow = _a.trim_prefix("--contact-shadow=").to_int() != 0
-		elif _a.begins_with("--contact-strength="):
-			_contact_shadow_strength = clampf(
-					_a.trim_prefix("--contact-strength=").to_float(), 0.0, 2.5)
-		elif _a.begins_with("--snow-soft="):
-			_snow_soft_r = clampf(_a.trim_prefix("--snow-soft=").to_float(), 0.0, 12.0)
-		elif _a.begins_with("--ground-layers="):
-			_ground_layers = _a.trim_prefix("--ground-layers=").to_int() != 0
-			_aux_on = _ground_layers
-		elif _a.begins_with("--ground-layer-bits="):
-			_ground_layer_bits = clampi(
-					_a.trim_prefix("--ground-layer-bits=").to_int(), 0, 31)
-		elif _a.begins_with("--ground-gain="):
-			_ground_gain = clampf(_a.trim_prefix("--ground-gain=").to_float(), 0.2, 2.5)
-		elif _a.begins_with("--ground-quant="):
-			_ground_quant = 0 if _a.trim_prefix("--ground-quant=").to_int() <= 0 \
-					else clampi(_a.trim_prefix("--ground-quant=").to_int(), 2, 16)
-		elif _a.begins_with("--quant-range="):
-			var qr := _a.trim_prefix("--quant-range=").split(",")
-			if qr.size() == 2:
-				_quant_lo = clampf(qr[0].to_float(), 0.0, 0.98)
-				_quant_hi = clampf(qr[1].to_float(), _quant_lo + 0.01, 1.0)
-		elif _a.begins_with("--bnd-warp="):
-			_bnd_warp = _a.trim_prefix("--bnd-warp=").to_int() != 0
-		elif _a.begins_with("--pal-warmc="):
-			_pal_warmc = _a.trim_prefix("--pal-warmc=").to_int() != 0
-		elif _a.begins_with("--ground-style="):
-			_ground_style = clampi(_a.trim_prefix("--ground-style=").to_int(), 0, 1)
-		elif _a.begins_with("--gstyle-bands="):
-			_ground_style_bands = clampf(
-					_a.trim_prefix("--gstyle-bands=").to_float(), 2.0, 8.0)
-		elif _a.begins_with("--gstyle-far="):
-			_ground_style_far = clampi(
-					_a.trim_prefix("--gstyle-far=").to_int(), 0, 1)
-		elif _a.begins_with("--gstyle-seam="):
-			_ground_style_seam = clampf(
-					_a.trim_prefix("--gstyle-seam=").to_float(), 0.0, 1.0)
-		elif _a.begins_with("--gstyle-seam-w="):
-			_ground_style_seam_w = clampf(
-					_a.trim_prefix("--gstyle-seam-w=").to_float(), 0.4, 4.0)
-		elif _a.begins_with("--shore="):
-			_shore_band = _a.trim_prefix("--shore=").to_int()
-		elif _a.begins_with("--char-pal="):
-			_char_pal = clampi(_a.trim_prefix("--char-pal=").to_int(), 0, 1)
-		elif _a.begins_with("--char-outline="):
-			_char_outline = clampi(_a.trim_prefix("--char-outline=").to_int(), 0, 1)
-		elif _a.begins_with("--canopy-lum="):
-			_canopy_lum = clampf(_a.trim_prefix("--canopy-lum=").to_float(), 0.5, 1.5)
-		elif _a.begins_with("--gstyle-step="):
-			_ground_style_step = clampf(
-					_a.trim_prefix("--gstyle-step=").to_float(), 0.005, 0.20)
-		elif _a.begins_with("--gstyle-l0="):
-			_ground_style_l0 = clampf(
-					_a.trim_prefix("--gstyle-l0=").to_float(), 0.0, 0.90)
-		elif _a.begins_with("--gstyle-wob="):
-			_ground_style_wob = clampf(
-					_a.trim_prefix("--gstyle-wob=").to_float(), 0.0, 2.0)
-		elif _a.begins_with("--gstyle-mix="):
-			_ground_style_mix = clampf(
-					_a.trim_prefix("--gstyle-mix=").to_float(), 0.0, 1.0)
-		elif _a.begins_with("--gstyle-tex="):
-			_ground_style_tex = clampf(
-					_a.trim_prefix("--gstyle-tex=").to_float(), 0.0, 2.0)
-		elif _a.begins_with("--gstyle-pal="):
-			_ground_style_pal = clampi(
-					_a.trim_prefix("--gstyle-pal=").to_int(), 0, 2)
-		elif _a.begins_with("--gstyle-deco="):
-			_ground_style_deco = clampf(
-					_a.trim_prefix("--gstyle-deco=").to_float(), 0.0, 2.0)
-		elif _a.begins_with("--dbg-tex-fade="):
-			_dbg_tex_fade = clampi(
-					_a.trim_prefix("--dbg-tex-fade=").to_int(), 0, 15)
-		elif _a.begins_with("--ground-legacy="):
-			_ground_legacy = 1 if _a.trim_prefix("--ground-legacy=").to_int() != 0 else 0
-		elif _a.begins_with("--flat-ground-style="):
-			_flat_ground_style = 1 if _a.trim_prefix("--flat-ground-style=").to_int() != 0 else 0
-		elif _a.begins_with("--ground-flatcolor="):
-			set_ground_flatcolor(_a.trim_prefix("--ground-flatcolor=").to_int())
-		elif _a.begins_with("--patch="):
-			_patch_on = 1 if _a.trim_prefix("--patch=").to_int() != 0 else 0
-			_apply_ground_zone()
-		elif _a.begins_with("--blockjit="):
-			_block_jit_on = 1 if _a.trim_prefix("--blockjit=").to_int() != 0 else 0
-			_apply_ground_zone()
-		elif _a.begins_with("--ground-noise="):
-			_ground_noise = 1 if _a.trim_prefix("--ground-noise=").to_int() != 0 else 0
-			_apply_ground_zone()
-		elif _a.begins_with("--gn-mid-lam="):
-			_gn_mid_lam = clampf(_a.trim_prefix("--gn-mid-lam=").to_float(), 0.0, 400.0)
-			_apply_ground_zone()
-		elif _a.begins_with("--gn-mid-w="):
-			_gn_mid_w = clampf(_a.trim_prefix("--gn-mid-w=").to_float(), 0.0, 8.0)
-			_apply_ground_zone()
-		elif _a.begins_with("--gn-mid-mode="):
-			_gn_mid_mode = 1 if _a.trim_prefix("--gn-mid-mode=") == "raw" else 0
-			_apply_ground_zone()
-		elif _a.begins_with("--ground-curv="):
-			_ground_curv = 1 if _a.trim_prefix("--ground-curv=").to_int() != 0 else 0
-			_apply_ground_zone()
-		elif _a.begins_with("--ground-elev="):
-			_ground_elev = 1 if _a.trim_prefix("--ground-elev=").to_int() != 0 else 0
-			_apply_ground_zone()
-		elif _a.begins_with("--curv-dump="):
-			_flat_keep_centers = _a.trim_prefix("--curv-dump=").to_int() != 0
-		elif _a.begins_with("--flat-core="):
-			_fc_mode = 0 if _a.trim_prefix("--flat-core=") == "v7" else 1
-			_fc_setup()
-		elif _a.begins_with("--fc-ratio="):
-			_fc_ratio1 = clampf(_a.trim_prefix("--fc-ratio=").to_float(), 0.05, 0.95)
-			_fc_setup()
-		elif _a.begins_with("--fc-deep="):
-			_fc_ratio2 = clampf(_a.trim_prefix("--fc-deep=").to_float(), 0.05, 1.0)
-			_fc_setup()
-		elif _a.begins_with("--fc-n="):
-			_fc_n = clampi(_a.trim_prefix("--fc-n=").to_int(), 2, 4)
-			_fc_setup()
-		elif _a.begins_with("--fc-amp="):
-			_fc_amp = clampf(_a.trim_prefix("--fc-amp=").to_float(), 0.0, 0.3)
-			_fc_setup()
-		elif _a.begins_with("--fc-k="):
-			_fc_k = clampi(_a.trim_prefix("--fc-k=").to_int(), 2, 3)
-			_fc_setup()
-		elif _a.begins_with("--fc-guard="):
-			_fc_guard = 1 if _a.trim_prefix("--fc-guard=").to_int() != 0 else 0
-		elif _a.begins_with("--fc-jit="):
-			_fc_jit = clampi(_a.trim_prefix("--fc-jit=").to_int(), 0, 2)
-		elif _a.begins_with("--fc-jit-cell="):
-			_fc_jit_cell = maxf(1.0, _a.trim_prefix("--fc-jit-cell=").to_float())
-		elif _a.begins_with("--fc-jit-clamp="):
-			_fc_jit_clamp = 1 if _a.trim_prefix("--fc-jit-clamp=").to_int() != 0 else 0
-		elif _a.begins_with("--fc-jit-mode="):
-			# 0=不抖 1=逐块（默认）2=平滑格 3=格间限步
-			var _jm := clampi(_a.trim_prefix("--fc-jit-mode=").to_int(), 0, 3)
-			_fc_jit = 0 if _jm == 0 else (1 if _jm == 1 else 2)
-			_fc_jit_smooth = 1 if _jm == 2 else 0
-			_fc_jit_step = 1 if _jm == 3 else 0
-		elif _a.begins_with("--flat-serial="):
-			_flat_serial = _a.trim_prefix("--flat-serial=").to_int() != 0
-		elif _a.begins_with("--mfar="):
-			_ground_mfar = clampf(_a.trim_prefix("--mfar=").to_float(), 0.0, 1.0)
-		elif _a.begins_with("--mfar-mode="):
-			var mm := int(_a.trim_prefix("--mfar-mode="))
-			_ground_mfar_mode = 3.0 if mm == 3 else 1.0
-		elif _a.begins_with("--flat="):
-			_ground_flat = _a.trim_prefix("--flat=").to_int() != 0
-		elif _a.begins_with("--ground-zone="):
-			_ground_zone = 1 if _a.trim_prefix("--ground-zone=").to_int() != 0 else 0
-		elif _a.begins_with("--zone-ink="):
-			_zone_ink = 1 if _a.trim_prefix("--zone-ink=").to_int() != 0 else 0
-		elif _a.begins_with("--zone-cell="):
-			_zone_cell = clampf(_a.trim_prefix("--zone-cell=").to_float(), 1.5, 24.0)
-		elif _a.begins_with("--zone-warp="):
-			_zone_warp = clampf(_a.trim_prefix("--zone-warp=").to_float(), 0.0, 1.5)
-		elif _a.begins_with("--grass-thin="):
-			_grass_thin = _a.trim_prefix("--grass-thin=").to_int() != 0
-		elif _a.begins_with("--grass-thin-mul="):
-			_grass_thin_mul = clampf(_a.trim_prefix("--grass-thin-mul=").to_float(), 0.0, 1.5)
-		elif _a.begins_with("--grass-tuft-mul="):
-			_grass_tuft_mul = clampf(_a.trim_prefix("--grass-tuft-mul=").to_float(), 0.0, 2.0)
-		elif _a.begins_with("--grass-uniform="):
-			_grass_uniform = _a.trim_prefix("--grass-uniform=").to_int() != 0
-		elif _a.begins_with("--grass-cnt="):
-			_grass_cnt = clampi(_a.trim_prefix("--grass-cnt=").to_int(), 1, 40)
-		elif _a.begins_with("--grass-sparse="):
-			_grass_sparse = clampf(_a.trim_prefix("--grass-sparse=").to_float(), 0.0, 1.0)
-		elif _a.begins_with("--grass-spread="):
-			_grass_spread = clampf(_a.trim_prefix("--grass-spread=").to_float(), 0.05, 2.5)
-		elif _a.begins_with("--grass-sc="):
-			var _scs := _a.trim_prefix("--grass-sc=").split(",")
-			if _scs.size() >= 2:
-				_grass_sc_lo = clampf(_scs[0].to_float(), 0.05, 4.0)
-				_grass_sc_hi = clampf(_scs[1].to_float(), 0.05, 4.0)
-		elif _a.begins_with("--grass-look="):
-			_grass_look = _a.trim_prefix("--grass-look=").to_int() != 0
-		elif _a.begins_with("--grass-lum="):
-			_grass_look_lum = clampf(_a.trim_prefix("--grass-lum=").to_float(), 0.05, 1.30)
-		elif _a.begins_with("--grass-sat="):
-			_grass_look_sat = clampf(_a.trim_prefix("--grass-sat=").to_float(), 0.0, 0.60)
-		elif _a.begins_with("--ground-lum="):
-			_ground_lum = clampf(_a.trim_prefix("--ground-lum=").to_float(), 0.50, 3.00)
-		elif _a.begins_with("--ground-sat="):
-			_ground_sat = clampf(_a.trim_prefix("--ground-sat=").to_float(), 0.30, 1.20)
-		elif _a.begins_with("--palette-snap="):
-			_palette_snap = clampf(_a.trim_prefix("--palette-snap=").to_float(), 0.0, 1.0)
-		elif _a.begins_with("--pattern="):
-			_pattern_on = 1 if _a.trim_prefix("--pattern=").to_int() != 0 else 0
-		elif _a.begins_with("--cover-tex="):
-			_cover_tex = _a.trim_prefix("--cover-tex=").to_int() != 0
-		elif _a.begins_with("--grass-low="):
-			_grass_low_frac = clampf(_a.trim_prefix("--grass-low=").to_float(), 0.0, 1.0)
-		elif _a.begins_with("--lawn="):
-			_lawn_on = _a.trim_prefix("--lawn=").to_int() != 0
-		elif _a.begins_with("--grass-cards="):
-			_grass_cards = _a.trim_prefix("--grass-cards=").to_int() != 0
-			_grass_sdf = false
-			_grass_carpet = false  # 兼容旧参数：只开 16 株/格贴图卡，P1.5
-		elif _a.begins_with("--grass-mode="):
-			var gm := _a.trim_prefix("--grass-mode=")
-			if gm == "p1_6":
-				# P1.7：贴合地形的草地层 + 贴图立叶卡（8 株/格）。
-				_grass_sdf = false
-				_sdf_tex = false
-				_grass_cards = true
-				_grass_carpet = true
-			elif gm == "p1":
-				_grass_sdf = true
-				_sdf_tex = false
-				_grass_cards = false
-				_grass_carpet = false
-			elif gm == "p1_5":
-				_grass_sdf = false
-				_sdf_tex = false
-				_grass_cards = true
-				_grass_carpet = false
-			elif gm == "off":
-				_grass_sdf = false
-				_grass_cards = false
-				_grass_carpet = false
-		elif _a.begins_with("--clean-ground="):
-			_clean_ground = _a.trim_prefix("--clean-ground=").to_int() != 0
-		elif _a.begins_with("--grass-pal="):
-			_grass_pal = _a.trim_prefix("--grass-pal=").to_int() != 0
-		elif _a.begins_with("--grass-color="):
-			_grass_color = _a.trim_prefix("--grass-color=").to_int() != 0
-		elif _a.begins_with("--grass-root-ink="):
-			_grass_root_ink = clampf(_a.trim_prefix("--grass-root-ink=").to_float(), 0.0, 1.0)
-		elif _a.begins_with("--grass-tuft-v2="):
-			_grass_tuft_v2 = _a.trim_prefix("--grass-tuft-v2=").to_int() != 0
-		elif _a.begins_with("--birch-lowpoly="):
-			_birch_lowpoly = _a.trim_prefix("--birch-lowpoly=").to_int() != 0
-		elif _a.begins_with("--birch-prune="):
-			_birch_prune = _a.trim_prefix("--birch-prune=").to_int() != 0
-		elif _a.begins_with("--birch-unify="):
-			_birch_unify = _a.trim_prefix("--birch-unify=").to_int() != 0
-		elif _a.begins_with("--grass-ink="):
-			if _a.trim_prefix("--grass-ink=").to_int() == 0:
-				_grass_ink_px = 0.0
-		elif _a.begins_with("--grass-ink-px="):
-			_grass_ink_px = clampf(_a.trim_prefix("--grass-ink-px=").to_float(), 0.0, 6.0)
-		elif _a.begins_with("--grass-ink-str="):
-			_grass_ink_str = clampf(_a.trim_prefix("--grass-ink-str=").to_float(), 0.0, 1.0)
-		elif _a.begins_with("--grass-ink-cap="):
-			_grass_ink_cap = clampf(_a.trim_prefix("--grass-ink-cap=").to_float(), 0.0, 0.5)
-		elif _a.begins_with("--grass-root-h="):
-			_grass_root_h = clampf(_a.trim_prefix("--grass-root-h=").to_float(), 0.02, 1.60)
-		elif _a.begins_with("--grass-root-hard="):
-			_grass_root_hard = clampf(_a.trim_prefix("--grass-root-hard=").to_float(), 0.0, 1.0)
-		elif _a.begins_with("--grass-root-mul="):
-			_grass_root_mul = clampf(_a.trim_prefix("--grass-root-mul=").to_float(), 0.0, 1.0)
-		elif _a.begins_with("--grass-shadow="):
-			_grass_shadow = _a.trim_prefix("--grass-shadow=").to_int() != 0
-		elif _a.begins_with("--grass-shadow-grow="):
-			_grass_shadow_grow = clampf(_a.trim_prefix("--grass-shadow-grow=").to_float(), 0.5, 2.5)
-		elif _a.begins_with("--grass-shadow-opacity="):
-			_grass_shadow_opacity = clampf(_a.trim_prefix("--grass-shadow-opacity=").to_float(), 0.0, 1.0)
-		elif _a.begins_with("--grass-shadow-core="):
-			_grass_shadow_core = clampf(_a.trim_prefix("--grass-shadow-core=").to_float(), 0.0, 1.0)
-		elif _a.begins_with("--grass-seam="):
-			_grass_seam = _a.trim_prefix("--grass-seam=").to_int() != 0
-		elif _a.begins_with("--grass-seam-px="):
-			_grass_seam_px = clampf(_a.trim_prefix("--grass-seam-px=").to_float(), 0.5, 5.0)
-		elif _a.begins_with("--grass-seam-grow="):
-			_grass_seam_grow = clampf(_a.trim_prefix("--grass-seam-grow=").to_float(), 0.2, 1.5)
-		elif _a.begins_with("--grass-seam-r="):
-			_grass_seam_r = clampf(_a.trim_prefix("--grass-seam-r=").to_float(), 0.03, 0.60)
-		elif _a.begins_with("--grass-seam-arc="):
-			_grass_seam_arc = clampf(_a.trim_prefix("--grass-seam-arc=").to_float(), 0.0, 0.95)
-		elif _a.begins_with("--seam-grass="):
-			_seam_grass = clampi(_a.trim_prefix("--seam-grass=").to_int(), 0, 2)
-		elif _a.begins_with("--seam-step="):
-			_seam_step = clampf(_a.trim_prefix("--seam-step=").to_float(), 0.10, 2.0)
-		elif _a.begins_with("--seam-dark="):
-			_seam_dark = clampf(_a.trim_prefix("--seam-dark=").to_float(), 0.10, 1.0)
-		elif _a.begins_with("--seam-scale="):
-			_seam_scale = clampf(_a.trim_prefix("--seam-scale=").to_float(), 0.3, 2.5)
-		elif _a.begins_with("--seam-pink="):
-			_seam_dbg_pink = _a.trim_prefix("--seam-pink=").to_int() != 0
-	for _a in OS.get_cmdline_user_args():
-		if _a.begins_with("--dbg-mfor="):
-			_dbg_mfor_mul = clampf(_a.trim_prefix("--dbg-mfor=").to_float(), 0.0, 2.0)
-		elif _a.begins_with("--dbg-fk="):
-			_dbg_fk_mul = clampf(_a.trim_prefix("--dbg-fk=").to_float(), 0.0, 2.0)
-		elif _a.begins_with("--dbg-altk="):
-			_dbg_altk_tint = clampf(_a.trim_prefix("--dbg-altk=").to_float(), 0.0, 1.0)
-		elif _a.begins_with("--dbg-wet="):
-			_dbg_wet_tint = clampf(_a.trim_prefix("--dbg-wet=").to_float(), 0.0, 1.0)
-		elif _a.begins_with("--dbg-s1="):
-			_dbg_s1_mul = clampf(_a.trim_prefix("--dbg-s1=").to_float(), 0.0, 2.0)
-		elif _a.begins_with("--dbg-rock="):
-			_dbg_rock_mul = clampf(_a.trim_prefix("--dbg-rock=").to_float(), 0.0, 2.0)
-		elif _a.begins_with("--grass-cover="):
-			_grass_cover_mul = clampf(_a.trim_prefix("--grass-cover=").to_float(), 0.0, 1.0)
-		elif _a.begins_with("--dbg-smax="):
-			_dbg_smax = clampf(_a.trim_prefix("--dbg-smax=").to_float(), 0.0, 0.2)
-		elif _a.begins_with("--mottle="):
-			_dbg_mottle = clampi(_a.trim_prefix("--mottle=").to_int(), 0, 3)
-		elif _a.begins_with("--dbg-mfor-band="):
-			var _b := _a.trim_prefix("--dbg-mfor-band=").split(",")
-			if _b.size() >= 2:
-				_mfor_lo = _b[0].to_float()
-				_mfor_hi = _b[1].to_float()
-		elif _a.begins_with("--dbg-mfor-spine="):
-			_mfor_spine_w = clampf(_a.trim_prefix("--dbg-mfor-spine=").to_float(), 0.0, 1.0)
-	if OS.get_environment("WORLD_SYNC_GEN") == "1":
-		_gen_async = false
-	if OS.get_environment("WORLD_BUDGET_US") != "":
-		_budget_us = maxi(200, int(OS.get_environment("WORLD_BUDGET_US")))
-	if OS.get_environment("WORLD_SPIKE_MS") != "":
-		_spike_ms = maxi(0, int(OS.get_environment("WORLD_SPIKE_MS")))
-	# 2026-11-17 生产默认转平色：CLI 全部解析完后按 _zone_flat_color 落一次终态。
-	# --ground-flatcolor=0 时走 on=0 回退分支（只恢复 _zone_pal_n=10）。
-	set_ground_flatcolor(_zone_flat_color)
+	_tune._apply_env_overrides()
 
 func _assert_tables() -> void:
 	# 岩石族（自然 + 悬崖/碎石/石墙/台阶 + 遗迹）必须同时有半径与包围盒。
@@ -6109,6 +5771,7 @@ func _place_stream_cells(rect: Rect2) -> void:
 				_place_cell(x, z, r)
 
 func _init() -> void:
+	_tune.w = self
 	# T-023 第 1 步开关：语义窗尺寸（默认常量 1024 m / 512 px）。
 	# 放在 _init 而不是 _ready：探针会 load().new() 后直接调 _bake_zone_sem，不走 _ready。
 	_setup_dir_tables()
@@ -8320,34 +7983,28 @@ func _make_ground_material() -> Material:
 
 ## 一键切换地面细节贴图三档（0 旧行为 / 1 贴图+噪声 / 2 贴图+撤细噪声）。
 func set_ground_detail_mode(m: int) -> void:
-	_ground_detail_mode = clampi(m, 0, 2)
-	_apply_ground_detail()
+	_tune.set_ground_detail_mode(m)
 
 
 ## 法线细节档位已从 shader 摘除（detail_nrm* 三件套均无接收方）。空壳仅为兼容旧调用。
 func set_ground_normal(on: bool) -> void:
-	pass
+	_tune.set_ground_normal(on)
 
 
 ## 手绘颗粒档位已收敛为单一生产档（6 = y3 细点密 混合档）；
 ## 传 0 只用于「块内零调制」的平色调试，其它值一律按 6 处理。
 func set_ground_paint(tier: int) -> void:
-	_ground_paint = 0 if tier <= 0 else 6
-	_apply_ground_paint()
-	_apply_ground_detail()
+	_tune.set_ground_paint(tier)
 
 
 ## 反照率色阶量化档位（0 关 / 4 / 6 / 8 档明度）。只改 uniform，不重建材质、不重烘区块，
 ## 同一冻结帧内可切档 A/B。
 func set_ground_quant(n: int) -> void:
-	_ground_quant = 0 if n <= 0 else clampi(n, 2, 16)
-	_apply_ground_quant()
+	_tune.set_ground_quant(n)
 
 
 func set_ground_quant_range(lo: float, hi: float) -> void:
-	_quant_lo = clampf(lo, 0.0, 0.98)
-	_quant_hi = clampf(hi, _quant_lo + 0.01, 1.0)
-	_apply_ground_quant()
+	_tune.set_ground_quant_range(lo, hi)
 
 
 func _apply_ground_quant() -> void:
@@ -8360,85 +8017,71 @@ func _apply_ground_quant() -> void:
 
 ## 反照率直视（只用于量反照率明度分布，默认关）。
 func set_albedo_debug(on: bool) -> void:
-	_albedo_debug = on
-	_apply_ground_quant()
+	_tune.set_albedo_debug(on)
 
 
 ## T-004 调试位掩码（默认 0 = 生产）：1=sfa 2=sbf 4=gcf 8=farw，置位 = 该因子不衰减。
 func set_dbg_tex_fade(n: int) -> void:
-	_dbg_tex_fade = clampi(n, 0, 15)
-	if _ground_mat != null:
-		_ground_mat.set_shader_parameter("dbg_tex_fade", float(_dbg_tex_fade))
+	_tune.set_dbg_tex_fade(n)
 
 
 ## Toon 平涂（2026-11-12 风格化实验，生产默认 0）：0 = 现状（田块），1 = Toon 平涂。
 func set_ground_style(v: int) -> void:
-	_ground_style = clampi(v, 0, 1)
-	_apply_ground_zone()
+	_tune.set_ground_style(v)
 
 
 func set_ground_style_bands(v: float) -> void:
-	_ground_style_bands = clampf(v, 2.0, 8.0)
-	_apply_ground_zone()
+	_tune.set_ground_style_bands(v)
 
 
 ## 档宽与档位原点（sRGB 明度）：档格从 l0 起按 step 等距铺开，一档 ≈ step 的亮度差。
 func set_ground_style_step(v: float) -> void:
-	_ground_style_step = clampf(v, 0.005, 0.20)
-	_apply_ground_zone()
+	_tune.set_ground_style_step(v)
 
 
 func set_ground_style_l0(v: float) -> void:
-	_ground_style_l0 = clampf(v, 0.0, 0.90)
-	_apply_ground_zone()
+	_tune.set_ground_style_l0(v)
 
 
 func set_ground_style_wob(v: float) -> void:
-	_ground_style_wob = clampf(v, 0.0, 2.0)
-	_apply_ground_zone()
+	_tune.set_ground_style_wob(v)
 
 
 func set_ground_style_mix(v: float) -> void:
-	_ground_style_mix = clampf(v, 0.0, 1.0)
-	_apply_ground_zone()
+	_tune.set_ground_style_mix(v)
 
 
 ## 近景手绘颗粒强度（gstyle=1 时才有意义）：0 = 档内纯色，1 = 满额。
 func set_ground_style_tex(v: float) -> void:
-	_ground_style_tex = clampf(v, 0.0, 2.0)
-	_apply_ground_zone()
+	_tune.set_ground_style_tex(v)
 
 
 ## 近景三层总开关（2026-11-13 T-007）：0 = 生产默认（A/B/C 不执行），
 ## 1 = 三层原样执行（画面回到改动前，逐像素一致）。只作回退演示，不许当生产值。
 func set_ground_legacy(v: int) -> void:
-	_ground_legacy = 1 if v != 0 else 0
-	_apply_ground_zone()
+	_tune.set_ground_legacy(v)
 
 
 ## Toon 平涂配色（gstyle=1 时才有意义）：0 = 关（亮度缩放原样），
 ## 1 = 绿调强化分族色调，2 = 温和绿移分族色调（系数见 GSTYLE_TINT_A/B）。
 func set_ground_style_pal(v: int) -> void:
-	_ground_style_pal = clampi(v, 0, 2)
-	_apply_ground_zone()
+	_tune.set_ground_style_pal(v)
 
 
 ## 场景装饰强度（gstyle=1 时才有意义）：0 = 关，1 = 满额，2 = 过密上限。
 func set_ground_style_deco(v: float) -> void:
-	_ground_style_deco = clampf(v, 0.0, 2.0)
-	_apply_ground_zone()
+	_tune.set_ground_style_deco(v)
 
 
 ## 远景纯档色（0 = 保留原色相，会读成迷彩斑；1 = 收进单色系只留档阶，默认）。
 func set_ground_style_far(v: int) -> void:
-	_ground_style_far = clampi(v, 0, 1)
-	_apply_ground_zone()
+	_tune.set_ground_style_far(v)
 
 
 ## 角色色板（0 = 关，角色回到纯白 V0.90；1 = 默认，乘 CHAR_ALBEDO_TINT）。
 ## 只影响之后挂上的角色模型（玩家），已在场的实例需重新 attach。
 func set_char_pal(v: int) -> void:
-	_char_pal = clampi(v, 0, 1)
+	_tune.set_char_pal(v)
 
 
 ## 中远景皱褶强度（0 = 关，默认；0.2~0.4 是验收区间）。同帧可切，不重建地形。
@@ -8446,8 +8089,7 @@ func set_char_pal(v: int) -> void:
 ## ShaderMaterial 实例（material_override），不存在每块副本，所以只写这一份即可。
 ## 2026-11-13 复核：--selftest 里统计同一 shader 的材质实例 distinct=1（ground_mi=1/copies=0）。
 func set_ground_mfar(v: float) -> void:
-	_ground_mfar = clampf(v, 0.0, 1.0)
-	_ground_mat.set_shader_parameter("mfar_mul", _ground_mfar)
+	_tune.set_ground_mfar(v)
 
 
 ## 2026-11-13 删除 _sync_ground_mats()：它原本假设「远景地面区块各自持有材质副本」，
@@ -8458,147 +8100,75 @@ func set_ground_mfar(v: float) -> void:
 
 ## 角色反壳（0 = 关，只剩世界 pass；1 = 默认 2.2 px）。同帧可切，不重建模型。
 func set_char_outline(on: bool) -> void:
-	_char_outline = 1 if on else 0
-	if _player_outline != null and is_instance_valid(_player_outline) \
-			and _player_outline.has_method("set_enabled"):
-		_player_outline.call("set_enabled", on)
-	# 新素体（cartoon_survivor）自带反壳，没有外部 CharOutline，
-	# 开关直接转给 PlayerModel；否则 --char-outline 之后运行时切换会是空操作。
-	var pm := get_node_or_null("Player/PlayerModel")
-	if pm != null and pm.has_method("set_outline_enabled"):
-		pm.call("set_outline_enabled", on)
+	_tune.set_char_outline(on)
 
 
 ## 分区纯色（0 关 / 1 开）。只改 uniform，同一冻结帧内可切档 A/B。
 func set_ground_zone(on: bool) -> void:
-	_ground_zone = 1 if on else 0
-	_apply_ground_zone()
+	_tune.set_ground_zone(on)
 
 
 func set_ground_zone_ink(on: bool) -> void:
-	_zone_ink = 1 if on else 0
-	_apply_ground_zone()
+	_tune.set_ground_zone_ink(on)
 
 
 func set_ground_zone_cell(m: float) -> void:
-	_zone_cell = clampf(m, 1.5, 24.0)
-	_apply_ground_zone()
+	_tune.set_ground_zone_cell(m)
 
 
 func set_ground_zone_id_debug(level: int) -> void:
-	_zone_id_debug = clampi(level, 0, 6)
-	_apply_ground_zone()
+	_tune.set_ground_zone_id_debug(level)
 
 
 # ---- 光栅网点 + 叠层纹理：档位已废弃（shader 侧的 ht_* uniform 与采样代码早已摘除） ----
 ## 保留名字与签名只为既有探针不报错；调用不产生任何着色后果。
 func set_ground_halftone(on: bool) -> void:
-	pass
+	_tune.set_ground_halftone(on)
 
 
 # ---- K6/K7 项：直角递归拼块 + 坐标揉弯（全部默认关） ----
 func set_ground_zone_rect(on: bool) -> void:
-	_zone_rect_on = 1 if on else 0
-	_apply_ground_zone()
+	_tune.set_ground_zone_rect(on)
 
 
 func set_ground_zone_rect_params(cell_m: float, split2: float) -> void:
-	_zone_rect_cell = clampf(cell_m, 2.0, 24.0)
-	_zone_rect_split2 = clampf(split2, 0.0, 1.0)
-	_apply_ground_zone()
+	_tune.set_ground_zone_rect_params(cell_m, split2)
 
 
 # 揉弯幅度（米）。0 = 纯直线块界；0.10~0.20 是「手绘」区间。
 func set_ground_zone_rect_warp(warp_m: float) -> void:
-	_zone_rect_warp = clampf(warp_m, 0.0, 0.60)
-	_apply_ground_zone()
+	_tune.set_ground_zone_rect_warp(warp_m)
 
 
 # 台阶步长（米）+ 淡出中点（像素）。step=0 关闭；0.02/0.04/0.06 是「像素锯齿」三档。
 func set_ground_zone_rect_step(step_m: float, px: float = 2.0) -> void:
-	_zone_rect_step = clampf(step_m, 0.0, 0.50)
-	_zone_rect_step_px = clampf(px, 0.5, 12.0)
-	_apply_ground_zone()
+	_tune.set_ground_zone_rect_step(step_m, px)
 
 
 # 块场整体旋转（角度制，正值 = 逆时针）。刚体旋转，不是揉弯：只改块界走向。
 func set_ground_zone_rect_rot(deg: float) -> void:
-	_zone_rect_rot = clampf(deg, -45.0, 45.0) * PI / 180.0
-	_apply_ground_zone()
+	_tune.set_ground_zone_rect_rot(deg)
 
 
 ## T-008 几何级纯色块：一条命令把 §1 终态开关表整组设好（只设参数，不改着色逻辑）。
 ## 2026-11-27 起生产默认为 0（连续色场，_zone_flat_color 初值 0）；on=1 是回退平色块，
 ## on=0 只把色数恢复成 T-007 的 10 色，其余参数保持默认值不动。
 func set_ground_flatcolor(on: int) -> void:
-	_zone_flat_color = 1 if on != 0 else 0
-	if _zone_flat_color == 0:
-		_zone_pal_n = 10         # 回 T-007 生产色数（平色用的是 13/39 槽，不能留在 13）
-		_apply_ground_zone()
-		return
-	_ground_style = 0            # gstyle=1 会把 zone_rect_on 强制置 0，平色必须走 gstyle=0
-	_ground_zone = 0             # Voronoi 关
-	_zone_rect_on = 1
-	_zone_rect_cell = 6.0
-	_zone_rect_split2 = 1.00      # v5.1：每个一级半区必切第二刀（取消未切长条）
-	_zone_rect_warp = 0.0
-	_zone_rect_step = 0.0        # 唯一会把 fp 带回生产路径的项，必须关
-	_zone_rect_step_px = 2.0
-	_zone_rect_rot = deg_to_rad(14.0)
-	_zone_rect_avoid = 0
-	_zone_size = 0.0
-	_zone_elong = 1.0
-	_zone_pnorm = 0.0
-	_zone_jit = 0.0              # 站点 = 大块中心（§2.2），不沿用 Voronoi 抖动站点
-	_zone_cell = 6.0
-	_zone_sem = 1                # 族判定要用语义场
-	_zone_pal_n = 13             # §2.1：13 个阶梯色（族身份走 H/S，槽位 = 族×13 + k）
-	_zone_pal_kind = 0
-	_zone_soil = 0               # f=3 不参与：裸土/旱共用 f=2 段
-	_zone_rad = 0.0              # 块内纯色
-	_zone_ink = 0
-	_zone_bleed = 0
-	_zone_slab = 0
-	# 新手排平涂色图：色块不来自块 id，块界倒角/羽化一律关掉，避免 6 m 网格在
-	# 法线或亮度上留下痕迹。旧块色平涂（--flat-ground-style=0）保留 20 cm 倒角。
-	if _flat_ground_style != 0:
-		_zone_bevel_w = 0.0
-		_zone_bevel_deg = 0.0
-		_zone_bevel_amt = 0.0
-	else:
-		_zone_bevel_w = 0.20        # 成熟版：块界留一圈 20 cm 倒角，让硬边吃到侧光而不是像素台阶
-		_zone_bevel_deg = 32.0
-		_zone_bevel_amt = 1.0
-	_ground_style_seam = 0.0
-	_ground_paint = 0            # 只记录档位；paint 层已从 shader 摘除
-	_ground_detail_mode = 1      # 平涂也需要一层极细颗粒，否则像塑料板
-	_dbg_zone_flat = 0.0         # 否则色板会被 lerp 到均值（9 色全灰）
-	# T-008 v5：清空烘焙表（区块装载时会逐块烘进来）
-	_flat_tbl_chunk.clear()
-	_tbl_reset()
-	_flat_tbl_dirty = false
-	_flat_tbl_upload_queued = false
-	_flat_anchor_ready = false
-	_apply_ground_zone()
-	_apply_ground_paint()
-	_apply_ground_detail()
+	_tune.set_ground_flatcolor(on)
 
 
 # ---- K9：接缝倒角（只掰法线）与近景干刷笔触 ----
 func set_ground_zone_bevel(w_m: float, deg: float, amt: float = 1.0) -> void:
-	_zone_bevel_w = clampf(w_m, 0.0, 0.25)
-	_zone_bevel_deg = clampf(deg, 0.0, 60.0)
-	_zone_bevel_amt = clampf(amt, 0.0, 1.0)
-	_apply_ground_zone()
+	_tune.set_ground_zone_bevel(w_m, deg, amt)
 
 
 ## 近景干刷笔触层已从 shader 摘除（brush_* 全部无接收方）。两个入口保留为空壳。
 func set_ground_brush(mul: float, tile: float = 1.35, amt: float = 0.45) -> void:
-	pass
+	_tune.set_ground_brush(mul, tile, amt)
 
 
 func set_ground_brush_fade(a: float, b: float) -> void:
-	pass
+	_tune.set_ground_brush_fade(a, b)
 
 
 # ---- K11：缝渗染带（只改片元反照率，同一冻结帧可切档 A/B） ----
@@ -8606,12 +8176,7 @@ func set_ground_brush_fade(a: float, b: float) -> void:
 # w_m:  总带宽（米），0.5 / 0.9；dbg: 0 = 正常，1 = 带 mask，2/3 = 单侧（测量口径）
 func set_ground_zone_bleed(mode: int, w_m: float = 0.5, dbg: int = 0,
 		var_m: float = 0.40, amt: float = 0.85) -> void:
-	_zone_bleed = clampi(mode, 0, 2)
-	_zone_bleed_w = clampf(w_m, 0.1, 2.0)
-	_zone_bleed_dbg = clampi(dbg, 0, 3)
-	_zone_bleed_var = clampf(var_m, 0.0, 0.9)
-	_zone_bleed_amt = clampf(amt, 0.0, 1.0)
-	_apply_ground_zone()
+	_tune.set_ground_zone_bleed(mode, w_m, dbg, var_m, amt)
 
 
 # ---- K12：缝层叠板（只掰法线，同一冻结帧可切档 A/B） ----
@@ -8619,11 +8184,7 @@ func set_ground_zone_bleed(mode: int, w_m: float = 0.5, dbg: int = 0,
 # w_m: 总带宽（米，与渗染带同宽）；deg: 坡面倾角（度，试 10 / 16）；dbg: 1 = 带 mask
 # 太阳衰减 zone_slab_sun 由 _update_contact_shadow_light() 每帧写，这里不重置。
 func set_ground_zone_slab(on: int, w_m: float = 0.5, deg: float = 10.0, dbg: int = 0) -> void:
-	_zone_slab = clampi(on, 0, 1)
-	_zone_slab_w = clampf(w_m, 0.1, 2.0)
-	_zone_slab_deg = clampf(deg, 0.0, 60.0)
-	_zone_slab_dbg = clampi(dbg, 0, 1)
-	_apply_ground_zone()
+	_tune.set_ground_zone_slab(on, w_m, deg, dbg)
 
 
 ## 近景干刷笔触层已从 shader 整个摘除（brush_* 的 uniform 与采样代码都不存在）。
@@ -8634,63 +8195,48 @@ func _apply_ground_brush() -> void:
 
 # ---- J 项：块分布 / 色板组合的实验开关（默认值 = 生产不变） ----
 func set_ground_zone_size(v: float) -> void:
-	_zone_size = clampf(v, 0.0, 1.0)
-	_apply_ground_zone()
+	_tune.set_ground_zone_size(v)
 
 
 func set_ground_zone_jitter(v: float) -> void:
-	# K 项修正：原来下限锁 0.5，导致 jit=0.18 与 0.40 都落成 0.5（出图逐像素相同）。
-	# 抖动是「块形是否轴对齐」的主控参数，必须能调到 0（= 站点落在格心，块是正方格）。
-	# 上限 2.0 不变：>1.01 时搜索窗自动扩到 5×5（见 shader 的 zR）。
-	_zone_jit = clampf(v, 0.0, 2.0)
-	_apply_ground_zone()
+	_tune.set_ground_zone_jitter(v)
 
 
 func set_ground_zone_elong(v: float) -> void:
-	_zone_elong = clampf(v, 1.0, 4.0)
-	_apply_ground_zone()
+	_tune.set_ground_zone_elong(v)
 
 
 func set_ground_zone_semantic(on: bool) -> void:
-	_zone_sem = 1 if on else 0
-	_apply_ground_zone()
+	_tune.set_ground_zone_semantic(on)
 
 
 func set_ground_zone_palette(n: int) -> void:
-	_zone_pal_n = 10 if n >= 10 else (6 if n <= 6 else 8)
-	_apply_ground_zone()
+	_tune.set_ground_zone_palette(n)
 
 
 func set_ground_zone_warp(v: float) -> void:
-	_zone_warp = clampf(v, 0.0, 1.5)
-	_apply_ground_zone()
+	_tune.set_ground_zone_warp(v)
 
 
 func set_ground_zone_cmode(v: int) -> void:
-	_zone_cmode = clampi(v, 0, 2)
-	_apply_ground_zone()
+	_tune.set_ground_zone_cmode(v)
 
 
 # ---- K 项：田块拼贴（对齐参考图）的实验开关，默认全部关 ----
 func set_ground_zone_pnorm(v: float) -> void:
-	# 0 / 2 = 欧氏（旧行为逐位不变）；>2 才是 p-范数。
-	_zone_pnorm = 0.0 if v <= 2.001 else clampf(v, 3.0, 12.0)
-	_apply_ground_zone()
+	_tune.set_ground_zone_pnorm(v)
 
 
 func set_ground_zone_radial(v: float) -> void:
-	_zone_rad = clampf(v, 0.0, 0.25)
-	_apply_ground_zone()
+	_tune.set_ground_zone_radial(v)
 
 
 func set_ground_zone_soil(on: bool) -> void:
-	_zone_soil = 1 if on else 0
-	_apply_ground_zone()
+	_tune.set_ground_zone_soil(on)
 
 
 func set_ground_zone_palette_kind(k: int) -> void:
-	_zone_pal_kind = 1 if k == 1 else 0
-	_apply_ground_zone()
+	_tune.set_ground_zone_palette_kind(k)
 
 
 ## 语义场烘焙（只在 zone_sem 打开时执行一次）。T-023 第 1 步：1024 m / 512 px（2 m/px）。
@@ -10126,41 +9672,19 @@ func _build_grass_seam(xfs: Array, cols: Array, root: Node3D) -> void:
 ## A/B 开关：草根墨化强度（0 = 关）。
 func set_grass_root_ink(v: float, h: float = -1.0, hard: float = -1.0,
 		mul: float = -1.0) -> void:
-	_grass_root_ink = clampf(v, 0.0, 1.0)
-	if h >= 0.0:
-		_grass_root_h = clampf(h, 0.02, 1.60)
-	if hard >= 0.0:
-		_grass_root_hard = clampf(hard, 0.0, 1.0)
-	if mul >= 0.0:
-		_grass_root_mul = clampf(mul, 0.0, 1.0)
-	for m in _grass_mats:
-		if m != null:
-			(m as ShaderMaterial).set_shader_parameter("root_ink", _grass_root_ink)
-			(m as ShaderMaterial).set_shader_parameter("root_h", _grass_root_h)
-			(m as ShaderMaterial).set_shader_parameter("root_hard", _grass_root_hard)
-			(m as ShaderMaterial).set_shader_parameter("root_mul", _grass_root_mul)
+	_tune.set_grass_root_ink(v, h, hard, mul)
 
 
 ## A/B 开关：断弧比例（0 = 闭合圆环；0.45 = 不规则弧）。纯材质参数，不用重建区块。
 func set_grass_seam_arc(v: float) -> void:
-	_grass_seam_arc = clampf(v, 0.0, 0.95)
-	_apply_grass_seam_params()
+	_tune.set_grass_seam_arc(v)
 
 
 ## A/B 开关：地面侧根部楔。和 _contour_ink 完全独立。
 ## mode/alpha 只为旧探针签名兼容保留，楔恒为不透明块色（无 alpha、无距离项）。
 func set_grass_seam(on: bool, mode: float = -1.0, alpha: float = -1.0,
 		px: float = -1.0) -> void:
-	_grass_seam = on
-	if px > 0.0:
-		_grass_seam_px = clampf(px, 0.5, 5.0)
-	_apply_grass_seam_params()
-	var alive: Array = []
-	for n in _grass_seam_nodes:
-		if is_instance_valid(n):
-			(n as MultiMeshInstance3D).visible = on
-			alive.append(n)
-	_grass_seam_nodes = alive
+	_tune.set_grass_seam(on, mode, alpha, px)
 
 
 
@@ -10270,79 +9794,54 @@ func _update_contact_shadow_light() -> void:
 
 ## A/B 开关：接触阴影（关 = 一键回退，节点只是隐藏，不再新建）
 func set_contact_shadow(on: bool) -> void:
-	_contact_shadow = on
-	var alive: Array = []
-	for n in _shadow_nodes:
-		if is_instance_valid(n):
-			(n as Node3D).visible = on
-			alive.append(n)
-	_shadow_nodes = alive
+	_tune.set_contact_shadow(on)
 
 
 ## 实验档（接触线方案 3）：把同一批软圆盘改成贴地墨环。
 ## 只改着色，不新建几何；shrink 用来把树冠尺度的圆盘收回到树干附近。
 func set_contact_shadow_ring(on: bool, shrink: float = 0.28) -> void:
-	var m := _make_contact_shadow_material()
-	m.set_shader_parameter("ring_on", 1.0 if on else 0.0)
-	m.set_shader_parameter("ring_shrink", clampf(shrink, 0.05, 1.0))
+	_tune.set_contact_shadow_ring(on, shrink)
 
 
 ## 地形轮廓线档位已彻底移除：shader 侧的曲率代理线与 ink_* uniform 全部删除。
 ## 入口留空壳，只为旧探针 call() 时不报「方法不存在」。
 func set_contour_ink(on: bool) -> void:
-	pass
+	_tune.set_contour_ink(on)
 
 
 ## A/B 开关：地表四层（关 = 回到「8 m 颗粒 + 两层法线」旧画面）。
 ## 注意：逐顶点辅助场只在区块烘焙时写，运行期改这个开关只影响之后新装的区块；
 ## 已装区块的 UV/UV2 仍在，但 ground_layers=0 时整段权重归零，所以画面立即回退。
 func set_ground_layers(on: bool) -> void:
-	_ground_layers = on
-	_aux_on = on
-	if _ground_mat != null:
-		_ground_mat.set_shader_parameter("ground_layers", 1.0 if on else 0.0)
+	_tune.set_ground_layers(on)
 
 
 ## 出图用：四层逐项单选（位掩码 1/4/8/16，29 = 全开；bit 2 落叶已退役）
 func set_ground_layer_bits(bits: int) -> void:
-	_ground_layer_bits = clampi(bits, 0, 31)
-	if _ground_mat != null:
-		_ground_mat.set_shader_parameter("layer_bits", float(_ground_layer_bits))
+	_tune.set_ground_layer_bits(bits)
 
 
 ## 地面三层（苔藓 / 坑洼压痕 / 草皮块）统一强度。1.0 = 收一档后的默认；
 ## 1.45 ≈ 收档前的旧强度（--ground-gain=1.45 一键回退）。泥地权重不受影响。
 func set_ground_gain(v: float) -> void:
-	_ground_gain = clampf(v, 0.2, 2.5)
-	if _ground_mat != null:
-		_ground_mat.set_shader_parameter("layer_gain", _ground_gain)
+	_tune.set_ground_gain(v)
 
 
 ## A/B 开关：草的配色（反照率 -12% + 饱和度封顶 0.32）
 func set_grass_look(on: bool) -> void:
-	_grass_look = on
-	var lum := _grass_look_lum if on else 1.0
-	var sat := _grass_look_sat if on else -1.0
-	for m in _grass_mats:
-		var mm := m as ShaderMaterial
-		if is_instance_valid(mm):
-			mm.set_shader_parameter("grass_lum", lum)
-			mm.set_shader_parameter("grass_sat", sat)
+	_tune.set_grass_look(on)
 
 
 ## A/B 开关：草减密（只影响之后新装的区块；已撒的草不会重撒）。
 ## 一键回退：--grass-thin=0 或调 set_grass_thin(false) 后重开。
 func set_grass_thin(on: bool) -> void:
-	_grass_thin = on
+	_tune.set_grass_thin(on)
 
 
 ## 草的季节色 + 逐实例色相开关（2026-11-10 E 项）。--grass-color=0 一键回退。
 ## 回退后回到旧观感：干草常驻金色、没有逐株色相抖动（season_f 仍会写，但 shader 不看）。
 func set_grass_color(on: bool) -> void:
-	_grass_color = on
-	for m in _grass_mats:
-		if m != null:
-			m.set_shader_parameter("grass_hue", 1.0 if on else 0.0)
+	_tune.set_grass_color(on)
 
 var _water_mat: ShaderMaterial = null
 var _water_fixed_mat: ShaderMaterial = null
@@ -10711,15 +10210,7 @@ func _snow_shader() -> Shader:
 
 
 func set_season_f(v: float) -> void:
-	season_f = fmod(fmod(v, 4.0) + 4.0, 4.0)
-	# 地形是共用 ShaderMaterial：季节写 uniform 即全场生效，
-	# 已建好的区块也会立刻换季（顶点色烘焙期不再固化季节）。
-	if _ground_mat != null:
-		_ground_mat.set_shader_parameter("season_f", season_f)
-	# 草的季节色（E 项）：草材质是每档一份，逐份写 uniform。已建好的草丛当帧换季。
-	for m in _grass_mats:
-		if m != null:
-			m.set_shader_parameter("season_f", season_f)
+	_tune.set_season_f(v)
 
 
 func season_name() -> String:
