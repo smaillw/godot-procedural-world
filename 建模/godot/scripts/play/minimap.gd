@@ -59,6 +59,8 @@ const C_STEEP := Color(0.085, 0.100, 0.072)
 
 const C_PLAYER := Color(0.965, 0.945, 0.885)
 const C_CAMP := Color(1.00, 0.55, 0.18)
+## 草原切片地标「风语石环」：青绿菱形，和篝火的橙点、建筑灰点区分开。
+const C_SLICE := Color(0.42, 0.86, 0.74)
 const C_DEER := Color(0.545, 0.520, 0.400)
 const C_BOAR := Color(0.52, 0.38, 0.24)
 const C_WOLF := Color(0.85, 0.24, 0.22)
@@ -573,6 +575,26 @@ func _draw_blips(c: Control, ctr: Vector2, rad: float) -> void:
 		if p == null or (p as Vector2).distance_to(ctr) > rad - 3.0:
 			continue
 		c.draw_circle(p as Vector2, 2.5, C_CAMP)
+
+	# ---- 草原切片地标（风语石环）：菱形，远近都能认出「那里有个地方」
+	for n in get_tree().get_nodes_in_group(&"slice_shrine"):
+		if not (n is Node3D):
+			continue
+		var sp: Variant = _to_map((n as Node3D).global_position, base, ctr, ppm)
+		if sp == null or (sp as Vector2).distance_to(ctr) > rad - 3.0:
+			continue
+		var sc := sp as Vector2
+		var arm := 4.2
+		var ol := PackedVector2Array([
+			sc + Vector2(0, -arm - 1.4), sc + Vector2(arm + 1.4, 0),
+			sc + Vector2(0, arm + 1.4), sc + Vector2(-arm - 1.4, 0),
+		])
+		var dia := PackedVector2Array([
+			sc + Vector2(0, -arm), sc + Vector2(arm, 0),
+			sc + Vector2(0, arm), sc + Vector2(-arm, 0),
+		])
+		c.draw_colored_polygon(ol, C_OUTLINE)
+		c.draw_colored_polygon(dia, C_SLICE)
 
 	# ---- 建筑
 	for n in get_tree().get_nodes_in_group(&"structure"):

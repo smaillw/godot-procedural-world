@@ -342,7 +342,10 @@ func _tick_warmth(delta: float) -> void:
 	source_gain = maxf(source_gain, stone_gain)
 
 	# 棚屋保温：削弱环境温差对平衡体温的影响；不改变当前体温。
+	# 草原切片完成后，风语石环环内也提供同一档保温（只有 done=true 才生效）。
 	var insulation := SHELTER_INSULATION if _shelter_near() else 0.0
+	if _slice_shrine_near():
+		insulation = maxf(insulation, SHELTER_INSULATION)
 	var target := BODY_NORMAL
 	if amb < COMFORT_LO:
 		target -= (COMFORT_LO - amb) * COLD_SLOPE * (1.0 - insulation)
@@ -380,6 +383,25 @@ func _mark_spring() -> void:
 	var ws := get_tree().get_first_node_in_group(&"world_state")
 	if ws != null and ws.has_method("mark_evidence"):
 		ws.call("mark_evidence", "hot_spring")
+
+## 草原切片完成后，风语石环环内给棚屋级保温。
+## 只认 done=true 的地标；旧存档没有这个 meta 时不会白拿收益。
+func _slice_shrine_near() -> bool:
+	var p := _player_node
+	if p == null:
+		return false
+	for s in get_tree().get_nodes_in_group(&"slice_shrine"):
+		var n3 := s as Node3D
+		if n3 == null or not is_instance_valid(n3):
+			continue
+		if not bool(n3.get_meta(&"done", false)):
+			continue
+		var r := 10.0
+		if n3.get_meta(&"radius", null) != null:
+			r = float(n3.get_meta(&"radius"))
+		if p.global_position.distance_to(n3.global_position) <= r:
+			return true
+	return false
 
 ## 玩家附近是否有玩家自建的棚屋。棚屋是 building.gd 生成的 structure；
 ## 用组而不是类型，避免生存系统反向依赖建筑脚本。

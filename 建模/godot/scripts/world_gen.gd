@@ -32,6 +32,24 @@ var _spawn_picked := false
 # 否则候选集与高度/坡度一变，spawn 就会从 1846,1312 挪走（实测挪了 76 m）。
 var _spawn_picking := false
 const SPAWN_HALF := 112.0             # 出生区一次性内容（倒木/纤维/黏土/生物）的散布半径
+
+# ---------------------------------------------------------------- 草原垂直切片
+# 只在「出生群落最终判定 = plain」时铺这一片，其他群落的生成结果与行为不变。
+# 石环是群落内的地标、保底食物点和过夜目标；守环野猪是这一片唯一的专属威胁。
+const PLAINS_SLICE_NAME := "风语石环"
+const PLAINS_SLICE_MIN_DIST := 44.0
+const PLAINS_SLICE_MAX_DIST := 86.0
+const PLAINS_SLICE_TARGET_DIST := 62.0
+const PLAINS_SLICE_RING_R := 6.5
+const PLAINS_SLICE_CLEAR_R := 11.0
+## 完成后「风语庇护」的作用半径（米）。与 survival 的棚屋保温同口径。
+const PLAINS_SLICE_SHRINE_R := 10.0
+var spawn_biome_id := ""
+var _spawn_biome_ready := false
+var _plains_slice_on := false
+var _plains_slice_built := false
+var _plains_slice_finished := false
+var _plains_site := Vector2.ZERO
 # 角色色板（2026-11-12 色板校准，饥荒规格第 3 章）：角色必须比环境亮，但不能是纯白。
 # 实测现状角色渲染 V=0.90 / S=0.03（纯白），草地中位 V=0.48 —— 差 7 档，
 # 读作「贴纸贴在画上」而不是「奶油色角色 + 墨线」。乘这个暖色把 Albedo 拉到
@@ -3624,6 +3642,103 @@ func _sync_village_to_spawn() -> void:
 	VILLAGE_CX = SPAWN_XZ.x + VILLAGE_OFF.x
 	VILLAGE_CZ = SPAWN_XZ.y + VILLAGE_OFF.y
 
+## 出生群落最终判定：必须在矿区/水源/冷地/玻璃原都选完之后再算一次。
+## _pick_spawn 期间走的是第三轮简化口径（_spawn_picking），矿区也还没登记，
+## 直接拿当时的 id 会把「出生点附近有矿」误判成矿区。切片只认这一次结果。
+func _refresh_spawn_biome() -> void:
+	spawn_biome_id = _biome_classify(SPAWN_XZ.x, SPAWN_XZ.y)
+	print("[world][spawn] 出生群落最终判定=%s" % spawn_biome_id)
+
+## 草原石环选址：只看地形，不改地形。要求整片环带都在草原、无水、缓坡，
+## 并且与矿区/冷地/玻璃原错开。选不到就关掉切片，不阻塞世界生成。
+func _pick_plains_slice_site() -> void:
+	if _spawn_biome_ready:
+		return
+	if spawn_biome_id != "plain":
+		_plains_slice_on = false
+		_spawn_biome_ready = true
+		print("[world][slice] 出生群落=%s，草原切片关闭" % spawn_biome_id)
+		return
+	var srng := RandomNumberGenerator.new()
+	srng.seed = seed_value * 613 + 41
+	var best := {}
+	var best_score := -1e9
+	for i in range(1800):
+		if (_stream_on or _in_async) and i % 64 == 0:
+			await get_tree().process_frame
+		var ang := srng.randf() * TAU
+		var rad := sqrt(srng.randf()) * (PLAINS_SLICE_MAX_DIST - PLAINS_SLICE_MIN_DIST) \
+			+ PLAINS_SLICE_MIN_DIST
+		var p := SPAWN_XZ + Vector2(cos(ang), sin(ang)) * rad
+		if _is_water(p.x, p.y) or _water_within(p.x, p.y, 10.0):
+			continue
+		if _in_poi(p.x, p.y, 10.0) or _in_settlement(p.x, p.y, 8.0) or _in_plaza(p.x, p.y):
+			continue
+		if _trail_dist(p.x, p.y) < 2.0:
+			continue
+		if _cold_site != Vector2.ZERO and p.distance_to(_cold_site) < 90.0:
+			continue
+		if _glass_site != Vector2.ZERO and p.distance_to(_glass_site) < 90.0:
+			continue
+		var near_mine := false
+		for m in _mine_zones:
+			if p.distance_to(m["p"]) < float(m["r"]) + 40.0:
+				near_mine = true
+				break
+		if near_mine:
+			continue
+		var h := ground_h(p.x, p.y)
+		if h < WATER_Y + 1.5 or h > 30.0:
+			continue
+		var sl := _slope_deg(p.x, p.y)
+		if sl > 7.0:
+			continue
+		if _biome_classify_hs(p.x, p.y, h, sl) != "plain":
+			continue
+		if _grove_mask(p.x, p.y) > 0.55 or _rock_mask(p.x, p.y) > 0.55:
+			continue
+		# 环缘必须也站得住：石环有一半落在水里/陡坡上，就失去了「一块营地」的读感。
+		var ring_ok := true
+		var lo := 1e9
+		var hi := -1e9
+		for k in range(8):
+			var a := TAU * float(k) / 8.0 + 0.37
+			var q := p + Vector2(cos(a), sin(a)) * PLAINS_SLICE_CLEAR_R
+			if _is_water(q.x, q.y) or _water_within(q.x, q.y, 4.0):
+				ring_ok = false
+				break
+			var qh := ground_h(q.x, q.y)
+			var qs := _slope_deg(q.x, q.y)
+			if qh < WATER_Y + 1.2 or qs > 14.0:
+				ring_ok = false
+				break
+			var qb := _biome_classify_hs(q.x, q.y, qh, qs)
+			if qb == "snow" or qb == "desert" or qb == "mine":
+				ring_ok = false
+				break
+			lo = minf(lo, qh)
+			hi = maxf(hi, qh)
+		if not ring_ok or hi - lo > 2.6:
+			continue
+		var score := -absf(p.distance_to(SPAWN_XZ) - PLAINS_SLICE_TARGET_DIST) * 0.04 \
+			- sl * 0.25 - (hi - lo) * 0.45 \
+			- _grove_mask(p.x, p.y) * 0.6 - _rock_mask(p.x, p.y) * 0.6 \
+			+ srng.randf() * 0.5
+		if score > best_score:
+			best_score = score
+			best = {"p": p, "h": h, "slope": sl, "relief": hi - lo}
+	if best.is_empty():
+		_plains_slice_on = false
+		_spawn_biome_ready = true
+		push_warning("[world][slice] 草原出生点 44~86 m 内没有合格石环场地，切片不生成")
+		return
+	_plains_site = best["p"] as Vector2
+	_plains_slice_on = true
+	_spawn_biome_ready = true
+	print("[world][slice] 风语石环 c=(%.0f,%.0f) h=%.1f slope=%.1f relief=%.2f dist=%.0f"
+		% [_plains_site.x, _plains_site.y, float(best["h"]), float(best["slope"]),
+			float(best["relief"]), _plains_site.distance_to(SPAWN_XZ)])
+
 ## 矿区选址（2026-11-23）：普通地面不再撒石头；岩石和矿石只落在两处解析圆内。
 ## 铁矿产在高处裸岩坡，煤矿产在低处林缘；两处相距 ≥ 2R+120，避免矿脉糊成一片。
 func _pick_mine_zones() -> void:
@@ -5883,6 +5998,11 @@ func _phase_layers() -> void:
 	await _phase_yield()
 	_set_gen_stage("选址 · 玻璃原", 0.28)
 	await _pick_glass_site()
+	await _phase_yield()
+	# 出生群落必须等矿区/水源/冷地/玻璃原都登记完再判；切片只认这一次结果。
+	_set_gen_stage("选址 · 草原石环", 0.30)
+	_refresh_spawn_biome()
+	await _pick_plains_slice_site()
 	_mark("noise")
 	await _phase_yield()
 	await _load_scenes()
@@ -5955,6 +6075,8 @@ func _phase_region_content() -> void:
 	_mark("tinders")
 	await _spawn_creatures()
 	_mark("creatures")
+	# 切片内容放在生物之后：守环野猪要复用 _creature_root，石环清场要能删掉已铺的树/植被。
+	_build_plains_slice()
 	await _flush_batches()
 	_mark("batch_flush")
 
@@ -21180,6 +21302,9 @@ func _init_trails() -> void:
 		targets.append(z[0])
 	for mz in _mine_zones:
 		targets.append(mz["p"])
+	# 草原切片：营地到石环踩出一条低阻力土带。玩家「去哪」不靠猜方向。
+	if _plains_slice_on:
+		targets.append(_plains_site)
 	# 只连 480 m 内最近的几条：太远的兽径在雾里也看不见，只会拖慢启动。
 	var near: Array = []
 	for t in targets:
@@ -21187,8 +21312,18 @@ func _init_trails() -> void:
 		if dd > 22.0 and dd < 480.0:
 			near.append({"p": t, "d": dd})
 	near.sort_custom(func(a, b): return float(a["d"]) < float(b["d"]))
-	for i in range(mini(4, near.size())):
-		var t: Vector2 = near[i]["p"]
+	var chosen: Array = near.slice(0, mini(4, near.size()))
+	# 石环的兽径是切片引导的一部分：就算 4 条水/矿兽径都比它近，也补进来。
+	if _plains_slice_on:
+		var has_slice := false
+		for e in chosen:
+			if Vector2(e["p"]).distance_to(_plains_site) < 1.0:
+				has_slice = true
+				break
+		if not has_slice:
+			chosen.append({"p": _plains_site, "d": camp.distance_to(_plains_site)})
+	for e in chosen:
+		var t: Vector2 = e["p"]
 		var pts := _low_cost_path(camp, t)
 		if pts.size() < 3:
 			continue
@@ -24841,6 +24976,178 @@ func _nearest_wolf_dist(root: Node) -> float:
 ## 随机出生时会被扔到几百米外的旧点位。这里统一从世界自己的出生点取。
 func spawn_point() -> Vector3:
 	return Vector3(SPAWN_XZ.x, ground_h(SPAWN_XZ.x, SPAWN_XZ.y) + 1.2, SPAWN_XZ.y)
+
+# ================================================================ 草原垂直切片
+## 出生群落最终 id（plain / lake / forest ...）。quest 用它决定是否插入石环两步。
+## 在 _phase_layers 里矿区/水源/冷地/玻璃原都选完之后才写，避免把「附近有矿」
+## 误判成矿区。
+func spawn_biome() -> String:
+	return spawn_biome_id
+
+## 出生群落是否已经判定完（切片是否插入任务链的唯一闸门）。
+func spawn_ready() -> bool:
+	return _spawn_biome_ready
+
+func plains_slice_active() -> bool:
+	return _spawn_biome_ready and _plains_slice_on
+
+func plains_slice_site() -> Vector3:
+	if not plains_slice_active():
+		return Vector3(1e20, 0.0, 0.0)
+	return Vector3(_plains_site.x, ground_h(_plains_site.x, _plains_site.y), _plains_site.y)
+
+## 石环完成后由 quest 调用：给地标打 done，survival 据此提供环内保温。
+## 旧存档读档时 quest 也会再调一次，所以这里必须可重复调用。
+func set_plains_slice_done() -> void:
+	_plains_slice_finished = true
+	for n in get_tree().get_nodes_in_group(&"slice_shrine"):
+		if n != null and is_instance_valid(n):
+			n.set_meta(&"done", true)
+
+func plains_slice_done() -> bool:
+	return _plains_slice_finished
+
+## 把某个 GLB 从生成器默认父级挪到常驻的切片根下。
+## 切片根带世界坐标，所以要先把 _spawn_model 算完 pivot/贴地后的世界位置记下来，
+## 再换算成局部坐标；直接按入参 y 写会在一半带 pivot 的资产上错位。
+func _slice_model(root: Node3D, res: String, x: float, y: float, z: float,
+		s: float, collide: bool, col_r: float, yaw: float,
+		allow_batch: bool = true) -> Node3D:
+	var inst := _spawn_model(res, x, y, z, s, collide, col_r, {}, allow_batch,
+		Color(0, 0, 0, 0), 1.0, yaw)
+	if inst == null:
+		return null
+	var wp := inst.position
+	var old := inst.get_parent()
+	if old != null and old != root:
+		old.remove_child(inst)
+	root.add_child(inst)
+	inst.position = wp - root.position
+	return inst
+
+## 清掉石环占地内已经铺好的树与群落植被：树会挡住环心，
+## 植被会在火塘上长草。只删 tree / biome_veg 两组，不碰地形与建筑。
+func _clear_slice_area(c: Vector2, r: float) -> void:
+	for g in [&"tree", &"biome_veg"]:
+		for n in get_tree().get_nodes_in_group(g):
+			var n3 := n as Node3D
+			if n3 == null or not is_instance_valid(n3):
+				continue
+			var dx := n3.global_position.x - c.x
+			var dz := n3.global_position.z - c.y
+			if dx * dx + dz * dz <= r * r:
+				n3.queue_free()
+
+## 守环野猪：唯一一只带领地行为的野猪。数值在 creature.setup_guard 里按
+## 0.62 HP / 0.60 伤害缩一档——石斧能打，空手会被顶死。
+func _create_guard_boar(x: float, z: float) -> void:
+	if _creature_root == null or not is_instance_valid(_creature_root):
+		return
+	var y := _min_ground(x, z, 0.5) + 0.05
+	var inst = CREATURE.new()
+	inst.setup("boar")
+	if inst.has_method("setup_guard"):
+		inst.call("setup_guard", Vector3(x, y, z), 0.62, 0.60)
+	inst.name = "boar_guard"
+	inst.position = Vector3(x, y, z)
+	inst.set_meta(&"slice_guard", true)
+	_creature_root.add_child(inst)
+
+## 铺「风语石环」：7 立石 + 北侧界石 + 环心火塘 + 5 丛浆果 + 1 头守环野猪。
+## 全部复用现有 GLB（rocks/stone_circle / props/totem / harvest/berry_full），
+## 不新增资产键，也不改地形。
+func _build_plains_slice() -> void:
+	if _plains_slice_built:
+		return
+	_plains_slice_built = true
+	if not _plains_slice_on:
+		return
+	var root := Node3D.new()
+	root.name = "PlainsSlice"
+	var cy := ground_h(_plains_site.x, _plains_site.y)
+	root.position = Vector3(_plains_site.x, cy, _plains_site.y)
+	root.add_to_group(&"slice_shrine")
+	root.set_meta(&"radius", PLAINS_SLICE_SHRINE_R)
+	root.set_meta(&"done", false)
+	add_child(root)
+	_clear_slice_area(_plains_site, PLAINS_SLICE_CLEAR_R + 1.0)
+
+	# 环心火塘：一块压实的深色石台。它不是建筑，只是告诉玩家「火放这里」。
+	var pad := MeshInstance3D.new()
+	pad.name = "FirePad"
+	var cm := CylinderMesh.new()
+	cm.top_radius = 1.35
+	cm.bottom_radius = 1.55
+	cm.height = 0.06
+	cm.radial_segments = 14
+	pad.mesh = cm
+	var pm := StandardMaterial3D.new()
+	pm.albedo_color = Color(0.30, 0.28, 0.24)
+	pm.roughness = 1.0
+	pad.material_override = pm
+	pad.position = Vector3(0.0, 0.04, 0.0)
+	root.add_child(pad)
+
+	# 7 块立石：半径略微错落，避免读成一圈等距栅栏。
+	for i in range(7):
+		var a := TAU * float(i) / 7.0 + 0.22
+		var rr := PLAINS_SLICE_RING_R + (0.35 if i % 2 == 0 else -0.25)
+		var wx := _plains_site.x + cos(a) * rr
+		var wz := _plains_site.y + sin(a) * rr
+		var s := 0.95 + 0.18 * float(i % 3)
+		var y := _rock_y("stone_circle", wx, wz, s)
+		var inst := _slice_model(root, "rocks/stone_circle", wx, y, wz, s,
+			true, float(ROCK_RADIUS.get("stone_circle", 0.93)) * s, a + PI * 0.5)
+		if inst != null:
+			inst.name = "RingStone%d" % i
+
+	# 界石：环北侧一件竖向图腾，远近都能认出「这里不是随机石堆」。
+	var tx := _plains_site.x
+	var tz := _plains_site.y - PLAINS_SLICE_RING_R - 1.8
+	var ty := ground_h(tx, tz) - 0.02
+	var totem := _slice_model(root, "props/totem", tx, ty, tz, 1.15,
+		true, 0.45, 0.0)
+	if totem != null:
+		totem.name = "WindTotem"
+
+	# 浆果：t3 的食物保底，也是玩家愿意再回石环的理由。
+	var berry_offsets := [
+		Vector2(9.5, 1.5), Vector2(-8.6, 4.2), Vector2(-7.8, -6.1),
+		Vector2(4.0, -9.2), Vector2(10.4, -4.6),
+	]
+	var made_berry := 0
+	for bi in range(berry_offsets.size()):
+		var off := berry_offsets[bi] as Vector2
+		var bx := _plains_site.x + off.x
+		var bz := _plains_site.y + off.y
+		if _is_water(bx, bz) or _slope_deg(bx, bz) > 18.0:
+			continue
+		var bs := 1.0 + 0.06 * float(bi % 3)
+		var by := _min_ground(bx, bz, 0.4) - 0.03
+		var berry := _slice_model(root, "harvest/berry_full", bx, by, bz, bs,
+			false, 0.0, float(bi) * 1.7, false)
+		if berry == null:
+			continue
+		berry.name = "RingBerry%d" % bi
+		_attach_harvestable(berry, {"res": "harvest/berry_full", "kind": "harvest",
+			"yield": "berries", "yield_amount": 2, "respawn_time": 90.0},
+			"harvest/berry_full", bs)
+		made_berry += 1
+
+	# 守环野猪：放在环外 11.5 m，玩家进环心才触发领地反击。
+	# 环带只保证 11 m 内无水，11.5 m 可能贴到岸边，所以四向各试一次。
+	var guard_made := false
+	for k in range(4):
+		var ga := 1.35 + TAU * float(k) / 4.0
+		var gx := _plains_site.x + cos(ga) * 11.5
+		var gz := _plains_site.y + sin(ga) * 11.5
+		if _is_water(gx, gz) or _slope_deg(gx, gz) > 18.0:
+			continue
+		_create_guard_boar(gx, gz)
+		guard_made = true
+		break
+	print("[world][slice] %s 已铺：7 立石 + 界石 + %d 浆果 + 守环野猪=%s"
+		% [PLAINS_SLICE_NAME, made_berry, "1" if guard_made else "0"])
 
 ## 存活生物数（尸体 is_dead() 立刻为真，不等它 2.2 s 后 queue_free）。
 func _alive_creature_count() -> int:

@@ -31,7 +31,13 @@ const DAY_T := 0.30
 
 ## 任务表。need 是完成所需计数，event 是触发它的契约事件名（§5）。
 ## text/tip 直接进 HUD，写好读的中文比写代码重要。
-const STEPS := [
+const RING_STAY_R := 12.0
+const RING_FIRE_R := 7.5
+const RING_HINT_R := 20.0
+
+## 基础链（t1–t9）保持不变。草原切片只在 spawn_biome == plain 时，
+## 在 t6 之后插入 SLICE_STEPS 两步；其他群落看到的就是原样 t1–t9。
+const BASE_STEPS := [
 	{"id": "t1", "text": "收集 4 块木头", "tip": "地上的木堆点一下就能捡（造火 3 + 点火 1）",
 		"event": "wood_got", "need": 4},
 	{"id": "t2", "text": "点燃一堆篝火", "tip": "按 B 造篝火（3 木），再靠近按 E 点燃（1 木）",
@@ -55,7 +61,19 @@ const STEPS := [
 		"event": "iron_axe_crafted", "need": 1},
 ]
 
-## 当前步索引（== STEPS.size() 表示全部完成）
+## 草原垂直切片：只在 plain 出生时插到 t6 与 t7 之间。
+## 目标不是另起一套任务，而是把「过夜」之后空出来的那一段补上：
+## 去石环 → 点火 → 守夜 → 拿回环内保温，再接回原有冶炼线。
+const SLICE_STEPS := [
+	{"id": "t6a", "text": "在风语石环点燃一堆篝火",
+		"tip": "石环在营地附近：沿踩实的兽径走到环心，按 B 建篝火再按 E 点燃",
+		"event": "ring_fire_lit", "need": 1},
+	{"id": "t6b", "text": "守住石环的火，熬到天亮",
+		"tip": "留在环内 12 m；火灭了补一堆，天亮时火要亮着",
+		"event": "ring_kept", "need": 1},
+]
+
+## 当前步索引（== _steps.size() 表示全部完成）
 var _step := 0
 ## 当前步的累计计数
 var _count := 0
@@ -79,6 +97,25 @@ var _dn: Node = null
 var _sv: Node = null
 var _inv_retry := 0.0
 
+## 本次实际跑的步表：BASE_STEPS + 可能的 SLICE_STEPS。
+## 之所以等到 world_gen 给出 spawn_ready 才装配，是因为出生群落要生成后才确定。
+var _steps: Array = []
+var _steps_ready := false
+## 读档早于步表装配时先存这里，装配完再套。
+var _pending_load: Dictionary = {}
+## 本次出生是否落在草原（只有 true 才插入石环两步）
+var _slice_active := false
+## 石环中心（Vector3(1e20,0,0) = 未取到）
+var _ring_site := Vector3(1e20, 0.0, 0.0)
+## t6a 是否已经报过「环心火点着了」（每步只报一次）
+var _ring_lit_reported := false
+## 今夜是否在石环附近待过（t6b 的「先黑过」）
+var _ring_night_seen := false
+## 是否已经弹过首次靠近石环的引导
+var _ring_visited := false
+## 是否已经把完成态写回地标（避免每帧重复调）
+var _slice_done_applied := false
+
 func _ready() -> void:
 	add_to_group(&"quest")
 	_dn = get_tree().get_first_node_in_group(&"day_night")
@@ -93,6 +130,8 @@ func _ready() -> void:
 	call_deferred(&"_flush_objective")
 
 func _process(delta: float) -> void:
+	# 出生群落没判定完之前，_finished() 恒为 false，不会把本节点提前关掉。
+	_ensure_steps()
 	# 任务全完成之后就只剩「保持状态」这一件事，不再扫世界
 	if _finished():
 		set_process(false)
@@ -102,6 +141,8 @@ func _process(delta: float) -> void:
 	if _sv == null:
 		_sv = get_tree().get_first_node_in_group(&"survival")
 	_track_night()
+	_track_ring_night()
+	_tick_ring_hint()
 	_poll_t -= delta
 	if _poll_t > 0.0:
 		return
@@ -116,9 +157,12 @@ func _process(delta: float) -> void:
 # ---------------------------------------------------------------- 契约 API
 ## 事件入口。名字与 §5 一致；不认识的 event 直接忽略（别的系统将来加事件不会炸这里）。
 func notify(event: String, data: Dictionary = {}) -> void:
-	if _finished() or _step < 0 or _step >= STEPS.size():
+	_ensure_steps()
+	if not _steps_ready:
 		return
-	var s: Dictionary = STEPS[_step]
+	if _finished() or _step < 0 or _step >= _steps.size():
+		return
+	var s: Dictionary = _steps[_step]
 	# 不是当前步的事件：不计算。任务链的关键就是「顺手的不能抢跑」。
 	if String(s["event"]) != event:
 		return
@@ -131,22 +175,29 @@ func notify(event: String, data: Dictionary = {}) -> void:
 		return
 	_advance()
 
-## 当前目标一行，空串表示无（全部完成）
+## 当前目标一行，空串表示无（全部完成 / 出生群落尚未判定）
 func current_text() -> String:
-	if _finished():
+	_ensure_steps()
+	if not _steps_ready or _finished():
 		return ""
-	return String(STEPS[_step]["text"])
+	return String(_steps[_step]["text"])
 
 func current_tip() -> String:
-	if _finished():
+	_ensure_steps()
+	if not _steps_ready or _finished():
 		return ""
-	return String(STEPS[_step]["tip"])
+	if String(_steps[_step]["id"]) == "t6a":
+		var hint := _ring_hint()
+		if hint != "":
+			return "石环在%s：沿兽径走到环心" % hint
+	return String(_steps[_step]["tip"])
 
 ## 当前步 id（存档 / 调试用；不在契约里但不会和任何人冲突）
 func current_id() -> String:
-	if _finished():
+	_ensure_steps()
+	if not _steps_ready or _finished():
 		return ""
-	return String(STEPS[_step]["id"])
+	return String(_steps[_step]["id"])
 
 func current_count() -> int:
 	return _count
@@ -156,8 +207,20 @@ func is_finished() -> bool:
 
 # ---------------------------------------------------------------- 推进
 func _advance() -> void:
+	var done_id := ""
+	if _steps_ready and _step >= 0 and _step < _steps.size():
+		done_id = String(_steps[_step]["id"])
 	_step += 1
 	_count = 0
+	_ring_lit_reported = false
+	if done_id == "t6a":
+		# 从「点着火」这一刻重新计夜：不然白天先点火的玩家可能在下一个黎明
+		# 直接复用点火前的 _ring_night_seen 秒过 t6b。
+		_ring_night_seen = false
+		_notice("石环的火点起来了。守住一夜到天亮。")
+	if done_id == "t6b":
+		_mark_slice_done()
+		_notice("风语石环亮起：环内夜里更暖。你在这里站稳了脚。")
 	if _finished():
 		_flush_objective()
 		quest_completed.emit(CHAIN_ID)
@@ -167,7 +230,9 @@ func _advance() -> void:
 	_sfx("quest")
 
 func _finished() -> bool:
-	return _step >= STEPS.size()
+	if not _steps_ready:
+		return false
+	return _step >= _steps.size()
 
 ## 文本真的变了才 emit。HUD 收到 objective_changed 会重排一次面板，
 ## 每帧无脑发的话会把它拖成每帧一次布局。
@@ -177,6 +242,61 @@ func _flush_objective() -> void:
 		return
 	_last_text = txt
 	objective_changed.emit(txt, current_tip())
+
+## 装配本次步表。world_gen 的 spawn_ready() 一旦为真就不再变，
+## 所以这里只会真正装配一次；出生群落不是 plain 时 _steps 就是原样 t1–t9。
+func _ensure_steps() -> void:
+	if _steps_ready:
+		return
+	var sc := get_tree().current_scene
+	if sc == null or not sc.has_method("spawn_ready") or not bool(sc.call("spawn_ready")):
+		return
+	_slice_active = sc.has_method("plains_slice_active") and bool(sc.call("plains_slice_active"))
+	_steps.clear()
+	for s in BASE_STEPS:
+		_steps.append(s)
+		if _slice_active and String(s["id"]) == "t6":
+			for q in SLICE_STEPS:
+				_steps.append(q)
+	_steps_ready = true
+	if not _pending_load.is_empty():
+		var d := _pending_load
+		_pending_load = {}
+		_apply_load(d)
+	_apply_slice_done_if_needed()
+	_last_text = UNSET
+	_flush_objective()
+
+## 读档/完成态回写：只要 world_state 里记过 plains_ring_done，
+## 就把地标的 done 打开（survival 靠它给环内保温）。
+func _apply_slice_done_if_needed() -> void:
+	if not _slice_active or _slice_done_applied:
+		return
+	# 只认 world_state 的计数：旧存档（没有这个 key）不会被白送环内保温。
+	var ws := get_tree().get_first_node_in_group(&"world_state")
+	if ws == null or not ws.has_method("count"):
+		return
+	if int(ws.call("count", "plains_ring_done")) <= 0:
+		return
+	_slice_done_applied = true
+	var sc := get_tree().current_scene
+	if sc != null and sc.has_method("set_plains_slice_done"):
+		sc.call("set_plains_slice_done")
+
+func _mark_slice_done() -> void:
+	var ws := get_tree().get_first_node_in_group(&"world_state")
+	if ws != null and ws.has_method("bump"):
+		ws.call("bump", "plains_ring_done", 1)
+	var sc := get_tree().current_scene
+	if sc != null and sc.has_method("set_plains_slice_done"):
+		sc.call("set_plains_slice_done")
+	_slice_done_applied = true
+
+func _notice(text: String) -> void:
+	var hud := get_tree().get_first_node_in_group(&"hud")
+	if hud == null or not hud.has_method("notice"):
+		return
+	hud.call("notice", text)
 
 # ---------------------------------------------------------------- 世界观察
 ## 连背包的 added 信号。用 Callable 而不是字符串，Godot 4 里字符串连接迟早出错。
@@ -212,6 +332,12 @@ func _scan_campfires() -> void:
 			lit = v != null and bool(v)
 		if not lit:
 			continue
+		# 石环的火单独判：它可能早于 t6a 就点着（提前踩点），所以不能只靠
+		# 「第一次看到这堆火」的 _lit_seen；按当前步 t6a + 位置来报一次。
+		if _slice_active and not _ring_lit_reported and current_id() == "t6a":
+			if _campfire_near_ring(c):
+				_ring_lit_reported = true
+				notify("ring_fire_lit", {})
 		var id := int(c.get_instance_id())
 		if _lit_seen.has(id):
 			continue
@@ -260,6 +386,106 @@ func _in_shelter() -> bool:
 			return true
 	return false
 
+## 石环的位置只在第一次需要时向 world_gen 要；world_gen 没这个方法
+## （别的群落 / 旧世界）就返回哨兵，所有石环判定自然跳过。
+func _ring_pos() -> Vector3:
+	if _ring_site.x > 1e19:
+		var sc := get_tree().current_scene
+		if sc != null and sc.has_method("plains_slice_site"):
+			_ring_site = sc.call("plains_slice_site")
+	return _ring_site
+
+func _player_node() -> Node3D:
+	var p := get_tree().get_first_node_in_group(&"player")
+	if p == null:
+		var sc := get_tree().current_scene
+		if sc != null:
+			p = sc.get_node_or_null("Player")
+	if p == null or not (p is Node3D):
+		return null
+	return p as Node3D
+
+func _campfire_near_ring(c: Node) -> bool:
+	var rp := _ring_pos()
+	if rp.x > 1e19:
+		return false
+	var n3 := c as Node3D
+	if n3 == null:
+		return false
+	return Vector2(n3.global_position.x - rp.x,
+		n3.global_position.z - rp.z).length() <= RING_FIRE_R
+
+func _ring_fire_lit_now() -> bool:
+	for c in get_tree().get_nodes_in_group(&"campfire"):
+		var lit := false
+		if c.has_method("is_lit"):
+			lit = bool(c.call("is_lit"))
+		else:
+			var v = c.get("_lit")
+			lit = v != null and bool(v)
+		if lit and _campfire_near_ring(c):
+			return true
+	return false
+
+## t6b：夜里在石环 12 m 内待过，天亮时人还在环内、且环内有一堆点着的火。
+## 不要求「同一堆火一直没灭」——火只烧 240 s，而夜约 370 s，补一堆本来就是设计。
+func _track_ring_night() -> void:
+	if not _slice_active or _dn == null:
+		return
+	var rp := _ring_pos()
+	if rp.x > 1e19:
+		return
+	var pp := _player_node()
+	if pp == null:
+		return
+	var t := clampf(float(_dn.get("t")), 0.0, 1.0)
+	var near := Vector2(pp.global_position.x - rp.x,
+		pp.global_position.z - rp.z).length() <= RING_STAY_R
+	if t > NIGHT_T and near:
+		_ring_night_seen = true
+		return
+	if not _ring_night_seen or t >= DAY_T:
+		return
+	if _sv != null and _sv.has_method("is_dead") and bool(_sv.call("is_dead")):
+		return
+	if not near or not _ring_fire_lit_now():
+		return
+	_ring_night_seen = false
+	notify("ring_kept", {})
+
+## 首次靠近石环的中文引导。只弹一次；之后靠任务提示和兽径。
+func _tick_ring_hint() -> void:
+	if not _slice_active or _ring_visited:
+		return
+	var rp := _ring_pos()
+	if rp.x > 1e19:
+		return
+	var pp := _player_node()
+	if pp == null:
+		return
+	if Vector2(pp.global_position.x - rp.x,
+			pp.global_position.z - rp.z).length() <= RING_HINT_R:
+		_ring_visited = true
+		_notice("风语石环：旧牧道的界标。按 B 在环心建篝火，守住一夜。")
+
+## 方向提示：只给四向 + 距离，够玩家抬脚就走，不引入指南针 UI。
+func _ring_hint() -> String:
+	var rp := _ring_pos()
+	if rp.x > 1e19:
+		return ""
+	var pp := _player_node()
+	if pp == null:
+		return ""
+	var dx := rp.x - pp.global_position.x
+	var dz := rp.z - pp.global_position.z
+	var dist := int(round(sqrt(dx * dx + dz * dz)))
+	var dir := "北"
+	if absf(dx) > absf(dz):
+		dir = "东" if dx > 0.0 else "西"
+	elif dz > 0.0:
+		dir = "南"
+	return "%s %d m" % [dir, dist]
+
 func _sfx(id: String) -> void:
 	var a := get_tree().get_first_node_in_group(&"audio")
 	if a != null and a.has_method("play"):
@@ -267,6 +493,7 @@ func _sfx(id: String) -> void:
 
 # ---------------------------------------------------------------- 存档
 func save_state() -> Dictionary:
+	_ensure_steps()
 	return {
 		"id": current_id(),
 		"step": _step,
@@ -278,23 +505,37 @@ func save_state() -> Dictionary:
 func load_state(d: Dictionary) -> void:
 	if d == null or d.is_empty():
 		return
-	# 优先按 id 定位：以后在链中间插入一步时，纯下标恢复会把玩家弹回错的步
+	_ensure_steps()
+	if not _steps_ready:
+		# 读档理论上发生在 generation_done 之后；这里仍留一条兜底，
+		# 避免步表还没装配时把旧存档丢掉。
+		_pending_load = d.duplicate(true)
+		return
+	_apply_load(d)
+
+func _apply_load(d: Dictionary) -> void:
+	# 优先按 id 定位：以后在链中间插入一步时，纯下标恢复会把玩家弹回错的步。
+	# 旧存档（没有 t6a/t6b）读到 t7 时仍按 id 找到 t7，不会卡在切片步上。
 	var id := String(d.get("id", ""))
 	var idx := -1
 	if id != "":
-		for i in range(STEPS.size()):
-			if String(STEPS[i]["id"]) == id:
+		for i in range(_steps.size()):
+			if String(_steps[i]["id"]) == id:
 				idx = i
 				break
 	if idx < 0:
-		idx = clampi(int(d.get("step", 0)), 0, STEPS.size())
+		idx = clampi(int(d.get("step", 0)), 0, _steps.size())
 	_step = idx
 	_count = maxi(0, int(d.get("count", 0)))
 	_night_seen = bool(d.get("night_seen", false))
 	_roof_seen = bool(d.get("roof_seen", false))
+	# 石环的当夜状态不存：读档后重新等一次入夜，避免「读档即完成」。
+	_ring_lit_reported = false
+	_ring_night_seen = false
 	# 读档可能把「本局已完成」改回「还没做完」（重开一局 / 读旧档），
 	# 所以这里必须把 _process 重新打开，而不只是关。
 	set_process(not _finished())
+	_apply_slice_done_if_needed()
 	# 强制重发一次：读档后 HUD 显示的是旧目标
 	_last_text = UNSET
 	_flush_objective()
