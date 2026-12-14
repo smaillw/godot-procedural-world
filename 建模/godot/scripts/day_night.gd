@@ -380,6 +380,43 @@ func apply_now() -> void:
 	_apply()
 
 
+## 从现在到 `target` 还要多少游戏秒（已过点则算到次日）。只读，不改时间轴。
+## 睡觉用它先拿到时长去结算生存/腐坏，再调 skip_to() 真正推进——两处共用 _skip_span，
+## 不会出现「结算用 300 s、跳时走 310 s」这种对不上的账。
+func seconds_until(target: float) -> float:
+	return float(_skip_span(target)[1]) * DAY_LENGTH
+
+
+## 跳时：把时间轴直接推进到 `target`（0..1，按当天；已过点则顺延到次日），
+## 返回**跳过的游戏秒数**，供调用方结算生存与腐坏。
+##
+## 只推进时间轴，不碰 survival/inventory：day_night 不应该知道谁在消耗饥饿、
+## 谁的背包会烂。睡觉的结算是 shelter.gd 用返回值去调各系统自己的批量接口，
+## 这样「实时 tick」和「跳时结算」永远共用同一组速率常量，不会出现两套口径。
+func skip_to(target: float) -> float:
+	var span := _skip_span(target)
+	var to := float(span[0])
+	var d := float(span[1])
+	var secs := d * DAY_LENGTH
+	t = to
+	days += d
+	_season_f = fmod(days / SEASON_DURATION_DAYS, 4.0)
+	_push_season()
+	# _ready 里缺 Sun/Environment 时本系统会停用；此时只推进时间，不做光照重算。
+	if _env != null and _sun != null:
+		apply_now()
+	return secs
+
+
+## [目标 t, 需要前进的天数比例]。target 已过（含相等）就顺延一天。
+func _skip_span(target: float) -> Array:
+	var to := clampf(target, 0.0, 0.999)
+	var d := to - t
+	if d <= 0.0:
+		d += 1.0
+	return [to, d]
+
+
 ## 画质档位设置体积雾开关意图（high/mid=true，low=false）。
 ## 本函数是 quality 侧唯一入口：不直接写 Environment，只让 _apply() 下一次合成时带上。
 ## 走 _fog_dirty 是因为 fog_mode==1 时会关掉体积雾的「恢复」路径，

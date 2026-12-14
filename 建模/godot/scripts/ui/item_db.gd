@@ -29,7 +29,7 @@ const ORDER := [
 	"wood", "flint", "fiber", "rope", "clay", "hide", "snow",
 	"frost_resin", "heat_stone", "obsidian",
 	"iron_ore", "coal", "iron_ingot",
-	"berries", "mushrooms", "meat", "cooked_meat", "cooked_mushroom",
+	"berries", "mushrooms", "meat", "cooked_meat", "cooked_mushroom", "rot",
 	"backpack", "big_backpack", "waterskin", "clay_pot",
 ]
 
@@ -49,6 +49,7 @@ const SHORT := {
 	"clay": "黏土", "hide": "皮", "snow": "雪", "iron_ore": "铁矿",
 	"coal": "煤", "iron_ingot": "铁锭",
 	"frost_resin": "霜脂", "heat_stone": "热石", "obsidian": "黑曜",
+	"rot": "腐",
 	"obsidian_pickaxe": "黑镐",
 	"obsidian_spear": "黑矛",
 	"straw_hood": "草巾", "straw_vest": "草胸", "straw_wraps": "草腿",
@@ -250,6 +251,15 @@ const ITEMS := {
 		"desc": "篝火烤软的蘑菇，比生吃多出七成饱腹。",
 		"source": "篝火烹饪：蘑菇 2，6 秒。",
 		"use": "右键食用：饥饿 +14，口渴 +1.5。",
+	},
+	# 腐坏的终点（2026-12-14）：食物在背包/木箱里放到鲜度归零就整叠换成它。
+	# 它不可食用，但保留数量与占位——玩家看得见「忘了吃」的代价，也能塞进木箱腾背包。
+	"rot": {
+		"name": "腐烂物", "cat": "material", "owner": "inventory", "icon": "rot",
+		"palette": [Color(0.28, 0.30, 0.18), Color(0.15, 0.17, 0.10), Color(0.42, 0.45, 0.27)],
+		"desc": "放坏的食物残渣，闻起来已经不能吃了。",
+		"source": "食物在背包或木箱里存放超过保鲜期。",
+		"use": "不可食用；可存进木箱，给背包腾出负重。",
 	},
 	"backpack": {
 		"name": "行囊", "cat": "container", "owner": "tools", "icon": "backpack",
