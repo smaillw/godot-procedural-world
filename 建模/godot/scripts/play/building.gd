@@ -78,6 +78,18 @@ const PLACE_SNAP := 2.0
 const SLOPE_SAMPLE := 1.2
 const SLOPE_LIMIT := 0.55
 
+## ---- 拆除（2026-12-14）----
+## 站在自建建筑 DEMOLISH_REACH 内按 X 拆除。只认带 player_built / from_save 标记的
+## structure：world_gen 摆的营地、村落和野外道具没有这个标记，所以不会误拆。
+## 返还比例 50%（每项至少 1）：拆了重盖永远亏一半，不能当「无成本重新摆位」用。
+const DEMOLISH_REACH := 3.6
+const REFUND_RATIO := 0.5
+## 返还/提示里 materials 的中文名。材料表目前只有木/燧石，留几个常用项避免以后漏翻。
+const MATERIAL_NAMES := {
+	"wood": "木头", "flint": "燧石", "fiber": "植纤维", "rope": "绳子",
+	"clay": "黏土", "hide": "兽皮", "iron_ingot": "铁锭",
+}
+
 const OK_COLOR := Color(0.4, 1.0, 0.5, 0.35)
 const BAD_COLOR := Color(1.0, 0.32, 0.28, 0.35)
 
@@ -282,6 +294,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if ke.physical_keycode == KEY_B:
 			_cycle_kind()
+			get_viewport().set_input_as_handled()
+		elif ke.physical_keycode == KEY_X and kind == "":
+			# 拆除只在非建造模式下响应：建造中按 X 不该把刚看好的选址旁边的东西拆了。
+			_demolish_nearest()
 			get_viewport().set_input_as_handled()
 		elif ke.physical_keycode == KEY_ESCAPE and kind != "":
 			_exit_mode()
@@ -725,6 +741,110 @@ func _refund(k: String) -> void:
 	var need: Dictionary = BUILD_DEFS[k]["materials"]
 	for kind_name in need:
 		inv.call("add", kind_name, int(need[kind_name]))
+
+# ---------------------------------------------------------------- 拆除
+## X 键：拆掉离玩家最近的自建建筑，返还一半材料。
+## 为什么不用「对着建筑按 E」：棚屋要拿来睡觉、木箱要拿来存取、石炉要投料，
+## E 已经被这些更高的玩法占用；X 是独立的「破坏性动作」，也避开了误触。
+func _demolish_nearest() -> void:
+	var target := _demolish_candidate()
+	if target == null:
+		_emit_notice("附近没有可拆的自建建筑（站到 3.6 m 内按 X）")
+		return
+	var k := String(target.get_meta(&"kind", ""))
+	if not BUILD_DEFS.has(k):
+		return
+	var inv := _inventory()
+	if inv == null or not inv.has_method("add") or not inv.has_method("remaining"):
+		_emit_notice("背包不可用，暂时无法拆除")
+		return
+	var refund := _refund_plan(k)
+	var chest_items := {}
+	if k == "chest" and target.has_method("storage_counts"):
+		var sc = target.call("storage_counts")
+		if sc is Dictionary:
+			chest_items = (sc as Dictionary).duplicate()
+	var need_space := 0
+	for kk in refund:
+		need_space += int(refund[kk])
+	for kk in chest_items:
+		need_space += int(chest_items[kk])
+	# 箱子里的东西和返还材料都必须能进背包；否则宁可先不拆，也不让资产凭空消失。
+	if int(inv.call("remaining")) < need_space:
+		_emit_notice("背包空间不够收下箱内物品与返还材料（需 %d 格），先清出空间" % need_space)
+		return
+	if not chest_items.is_empty() and target.has_method("take"):
+		for kk in chest_items:
+			# 先取鲜度再 take：take 清空这一叠时会同时删掉鲜度记录，
+			# 反过来的话「拆箱」会把箱里的老肉变成刚出炉的新鲜肉。
+			var left := -1.0
+			if target.has_method("fresh_of"):
+				left = float(target.call("fresh_of", kk))
+			var n := int(target.call("take", kk, int(chest_items[kk])))
+			if n <= 0:
+				continue
+			inv.call("add", kk, n, left)
+	for kk in refund:
+		inv.call("add", kk, int(refund[kk]))
+	var where := target.global_position if target.is_inside_tree() else target.position
+	_forget_built(target)
+	target.queue_free()
+	# 拆的是木箱时让 HUD 下一帧刷新：那时节点已真正释放，refresh_chest() 会顺手关掉面板。
+	if k == "chest" and is_inside_tree():
+		var hud := get_tree().get_first_node_in_group(&"hud")
+		if hud != null and hud.has_method("refresh_chest"):
+			hud.call_deferred("refresh_chest")
+	_play("build", where)
+	_emit_notice("拆掉%s · 返还 %s" % [String(BUILD_DEFS[k]["name"]), _refund_text(refund)])
+
+## 最近的可拆目标：必须是玩家自建（或读档恢复的）structure。
+## 这一条 meta 检查是「不误拆自然物/野外道具」的唯一门禁，别删。
+func _demolish_candidate() -> Node3D:
+	var p := _player()
+	if p == null or not is_inside_tree():
+		return null
+	var best: Node3D = null
+	var best_d := DEMOLISH_REACH
+	for node in get_tree().get_nodes_in_group(&"structure"):
+		var n3 := node as Node3D
+		if n3 == null or not is_instance_valid(n3):
+			continue
+		if not (bool(n3.get_meta(&"player_built", false)) or bool(n3.get_meta(&"from_save", false))):
+			continue
+		var d := p.global_position.distance_to(n3.global_position)
+		if d <= best_d:
+			best_d = d
+			best = n3
+	return best
+
+## 返还表：每项 floor(成本 × 50%)，至少 1。
+func _refund_plan(k: String) -> Dictionary:
+	var out := {}
+	var need: Dictionary = BUILD_DEFS[k]["materials"]
+	for kk in need:
+		out[kk] = maxi(1, int(floor(float(need[kk]) * REFUND_RATIO)))
+	return out
+
+func _refund_text(refund: Dictionary) -> String:
+	var parts: Array = []
+	for kk in refund:
+		parts.append("%s x%d" % [String(MATERIAL_NAMES.get(String(kk), String(kk))), int(refund[kk])])
+	return " · ".join(PackedStringArray(parts))
+
+## 移除本系统记录里与这座建筑对应的一条，避免「拆了但 _built 还记着」导致
+## 不在树里（验证脚本）时 placed_count/save 兜底又把它数回来。
+func _forget_built(target: Node3D) -> void:
+	var k := String(target.get_meta(&"kind", ""))
+	var p := target.global_position if target.is_inside_tree() else target.position
+	for i in range(_built.size()):
+		var e: Dictionary = _built[i]
+		if String(e.get("kind", "")) != k:
+			continue
+		var dx := float(e.get("x", 0.0)) - p.x
+		var dz := float(e.get("z", 0.0)) - p.z
+		if Vector2(dx, dz).length() <= 0.8:
+			_built.remove_at(i)
+			return
 
 # ---------------------------------------------------------------- 存档（契约 §7）
 func save_state() -> Dictionary:

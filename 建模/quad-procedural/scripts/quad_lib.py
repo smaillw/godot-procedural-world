@@ -138,12 +138,12 @@ class QB:
                 newp.append(p)
             remap[i] = j
         self.pos = newp
-        self.q = [(remap[a], remap[b], remap[c], remap[d], col)
-                  for (a, b, c, d, col) in self.q]
+        self.q = [(remap[q[0]], remap[q[1]], remap[q[2]], remap[q[3]], q[4], *q[5:])
+                  for q in self.q]
         return self
 
     def qcentroid(self, i):
-        a, b_, c, d, _ = self.q[i]
+        a, b_, c, d = self.q[i][:4]
         ps = [self.pos[a], self.pos[b_], self.pos[c], self.pos[d]]
         return (sum(p[0] for p in ps) * 0.25,
                 sum(p[1] for p in ps) * 0.25,
@@ -154,20 +154,20 @@ class QB:
         i1 = len(self.q) if i1 is None else i1
         span = (y1 - y0) or 1.0
         for i in range(i0, i1):
-            a, b_, c, d, _ = self.q[i]
+            a, b_, c, d, _c0, *rest = self.q[i]
             y = (self.pos[a][2] + self.pos[b_][2] + self.pos[c][2] + self.pos[d][2]) * 0.25
             t = max(0.0, min(1.0, (y - y0) / span))
             col = tuple(c0[k] + (c1[k] - c0[k]) * t for k in range(3))
-            self.q[i] = (a, b_, c, d, col)
+            self.q[i] = (a, b_, c, d, col, *rest)
         return self
 
     def jitter(self, i0, rng, amt=0.10, i1=None):
         """逐四边形明度抖动：造出参考图那种块面明度分层。"""
         i1 = len(self.q) if i1 is None else i1
         for i in range(i0, i1):
-            a, b_, c, d, col = self.q[i]
+            a, b_, c, d, col, *rest = self.q[i]
             k = 1.0 + rng.uniform(-amt, amt)
-            self.q[i] = (a, b_, c, d, tuple(min(1.0, v * k) for v in col))
+            self.q[i] = (a, b_, c, d, tuple(min(1.0, v * k) for v in col), *rest)
         return self
 
     def lump(self, center, radius, rng, res=3, squash=1.0, amp=0.30, col_top=None, col_bot=None):

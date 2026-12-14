@@ -2322,6 +2322,9 @@ var _desert_band := true       # --desert-band=0 只关粗砂色带
 var _desert_base := 0.325      # --desert-base=<x> 沙面基色明度倍率（改前 1.0 = V50 0.98 过曝）
 var _desert_tint := Vector3(1.00, 0.81, 1.07)  # 实测反解：压暗后 G/R 要降、B/R 要升，沙才回到 H≈42°
 var _desert_gravel := true     # --desert-gravel=0 关砾石带
+## 沙漠枯草成片（DESERT_ART_SPEC §C，2026-12-14）：草从「均匀稀撒」改成「洼地/背风面成片」，
+## 片外为 0。只改落位密度，不改草资产、不改草色；--desert-tuft=0 回退到均匀稀撒。
+var _desert_tuft := true
 var _desert_matte := true      # --desert-matte=0 关「去油」（色相收拢 + 砂粒哑光）
 ## 去油 · 色相收拢量：顶点色的色相斑块在沙面上读成油膜，往单一沙色相拉这么多
 const DESERT_HUE_AMT := 0.62
@@ -2337,6 +2340,13 @@ const DESERT_GRAVEL_BAND_COVER := 0.60
 const DESERT_GRAVEL_TINT := Color(0.52, 0.48, 0.43)
 var _cover_gravel_meshes := {}          # key -> Mesh（共享）
 var _cover_gravel_mat: Material = null
+## 玻璃原碎砾过渡带（DESERT_ART_SPEC §E，2026-12-14）：黑玻璃壳外 3~6 m 铺一圈
+## 暗色砾石（复用 cover_gravel 资产，逐实例 tint 压成黑绿玻璃砾），
+## 把「沙 → 砾 → 玻璃」三段拉开，避免黑壳直接贴在沙上。--glass-apron=0 回退。
+var _glass_apron := true
+## 绿洲岸线四带（DESERT_ART_SPEC §D，2026-12-14）：绿洲水位 3~5 m，不走全局 WATER_Y；
+## 在顶点色里按本地水位补「水线→湿沙→干沙→沙草→沙」。--oasis-shore=0 回退。
+var _oasis_shore := true
 var _mine_scree := true        # --mine-scree=0 关矿区矿渣/土痕层
 var _mine_scree_dbg := false  # --mine-scree-dbg=1 每层刷一个纯色，诊断用
 var _mine_scree_grey := false # --mine-scree-grey=1 中性灰材质，量光强系数用
@@ -6634,6 +6644,12 @@ func _init() -> void:
 				_desert_hue = Vector3(hp[0].to_float(), hp[1].to_float(), hp[2].to_float())
 		elif a == "--desert-gravel=0":
 			_desert_gravel = false
+		elif a == "--desert-tuft=0":
+			_desert_tuft = false
+		elif a == "--glass-apron=0":
+			_glass_apron = false
+		elif a == "--oasis-shore=0":
+			_oasis_shore = false
 		elif a == "--mine-scree=0":
 			_mine_scree = false
 		elif a == "--mine-scree-dbg=1":
@@ -11609,12 +11625,28 @@ func _ground_color(x: float, z: float, h: float, slope_in: float = -1.0) -> Colo
 		var od := Vector2(x, z).distance_to(op) / maxf(orr, 0.1)
 		var olift := h - oy
 		var ring := 1.0 - smoothstep(1.02, 1.55, od)
-		var wet_band := 1.0 - smoothstep(0.15, 0.85, olift)
-		var green_band := smoothstep(0.30, 1.35, olift) \
-			* (1.0 - smoothstep(2.8, 4.2, olift))
-		if olift > -0.40:
-			col = col.lerp(Color(0.50, 0.42, 0.28), ring * wet_band * 0.72)
-			col = col.lerp(Color(0.28, 0.45, 0.19), ring * green_band * 0.70)
+		if _oasis_shore:
+			# 2026-12-14（DESERT_ART_SPEC §D）：绿洲有独立水位（3~5 m），全局岸线四带
+			# 按 WATER_Y 算，绿洲原来没有岸带。这里按本地水位补四段：
+			# 水线 → 湿沙（暗一档）→ 干沙（暖一档）→ 沙草（橄榄绿）→ 沙。
+			# 湿沙必须比沙面暗，否则水面像直接盖在沙上（「沙里突然有水」）。
+			var wet_band := 1.0 - smoothstep(0.10, 0.60, olift)
+			var dry_band := smoothstep(0.15, 0.75, olift) \
+				* (1.0 - smoothstep(2.2, 3.6, olift))
+			var green_band := smoothstep(0.55, 1.50, olift) \
+				* (1.0 - smoothstep(2.8, 4.2, olift))
+			if olift > -0.40:
+				col = col.lerp(Color(0.32, 0.27, 0.19), ring * wet_band * 0.80)
+				col = col.lerp(Color(0.52, 0.44, 0.30), ring * dry_band * 0.50)
+				col = col.lerp(Color(0.28, 0.45, 0.19), ring * green_band * 0.70)
+		else:
+			# 回退（--oasis-shore=0）：保留 2026-11-23 的两段（湿沙 + 草绿）。
+			var wet_band := 1.0 - smoothstep(0.15, 0.85, olift)
+			var green_band := smoothstep(0.30, 1.35, olift) \
+				* (1.0 - smoothstep(2.8, 4.2, olift))
+			if olift > -0.40:
+				col = col.lerp(Color(0.50, 0.42, 0.28), ring * wet_band * 0.72)
+				col = col.lerp(Color(0.28, 0.45, 0.19), ring * green_band * 0.70)
 	# 明暗：只留一层低频
 	var amp: float = lerpf(1.10, 0.97, hn)
 	amp *= 1.0 + _n_big.get_noise_2d(x * 2.2 + 71.0, z * 2.2 - 33.0) * 0.10
@@ -13686,7 +13718,11 @@ func _build_chunk_grass_far(rect: Rect2) -> void:
 		# 密度 = 0.55 底盘 × 群落倍率（与近景同一张表：雪线/矿区/旱原几乎不铺）。
 		# 2026-12-04「更稀疏，比树稍微多点」：远景与近景同比例稀疏化（_grass_sparse），
 		# 否则 55 m 衔接处远景草会突然比近景密。
-		if rng.randf() >= 0.55 * gmul * _grass_sparse:
+		# 2026-12-14（§C）：沙漠远景草也只在枯草片里出现（片外 0），与近景同一套权重。
+		var gfar: float = 0.55 * gmul * _grass_sparse
+		if gb == "desert" and _desert_tuft:
+			gfar *= _desert_tuft_w(x, z, _slope_deg(x, z))
+		if rng.randf() >= gfar:
 			continue
 		# 2026-12-02：每点 3 → 4 株。远景草也矮了，90~150 m 的草毯要更密才连成片。
 		# 2026-12-04 大草丛：低模扇半径 0.46 m（×0.85~1.25），每点 4 → 6 株才追回
@@ -13971,6 +14007,14 @@ func _build_chunk_grass(rect: Rect2) -> void:
 				chance = maxf(chance, 0.20)
 			# 诊断倍率放在下限之后：营地内外同比例缩减（默认 1.0 时这一行是恒等）
 			chance *= _grass_cover_mul
+			# 沙漠枯草成片（§C，2026-12-14）：片外一株都不长；片内按草原一半密度。
+			# 权重是纯位置函数（洼地 + 背风），不掺 rng，片边按 tw 羽化。
+			if gb == "desert" and _desert_tuft:
+				var tw := _desert_tuft_w(x, z, sl)
+				if tw <= 0.001:
+					_t_site += Time.get_ticks_usec() - _ts
+					continue
+				chance = 0.50 * tw * gsparse
 			_t_site += Time.get_ticks_usec() - _ts
 			# S1 贴片（2026-11-07）：流式路径以前完全不铺 patch，覆盖率里「贴片」恒为 0，
 			# 近景只剩一张地形曲面。4.4×3.8 m 的苔/土/砾垫是压裸土最省三角的一刀
@@ -21859,6 +21903,53 @@ func _desert_gravel_weight(x: float, z: float) -> float:
 	return band
 
 
+## ---- 沙漠枯草成片（DESERT_ART_SPEC §C，2026-12-14）----
+## 只回答「这一点在不在枯草片里」，不碰草资产/草色。片源两条地貌线：
+##   ① 洼地/集水线：±5 m 四点凹度 > 0（与砾石带同一套「四周比我高」口径）；
+##   ② 背风面：坡向与盛行风同向（顺风下坡）的一侧更容易存住草种。
+## 返回 0 表示片外（草一株都不长），1 表示片心；边缘按权重羽化，避免片边一条直墙。
+## 只在盆心（dry 掩膜 >0.5）生效，盆缘环仍走原来的均匀稀撒。
+func _desert_tuft_w(x: float, z: float, sl: float) -> float:
+	if not _desert_on or _zone_dry_img == null:
+		return 0.0
+	if _sem_texel_cpu(_zone_dry_img, Vector2(x, z)) < 0.5:
+		return 0.0
+	if sl < 0.8 or sl > 22.0:
+		return 0.0
+	const E := 5.0
+	var h := ground_h(x, z)
+	var hxp := ground_h(x + E, z)
+	var hxm := ground_h(x - E, z)
+	var hzp := ground_h(x, z + E)
+	var hzm := ground_h(x, z - E)
+	var c := (hxp + hxm + hzp + hzm - 4.0 * h) / (4.0 * E * E)
+	var hollow := smoothstep(0.0015, 0.0075, c)
+	# 坡向与盛行风：+1 = 顺风下坡（背风面），-1 = 迎风面；平地取中间值。
+	var gx := (hxp - hxm) / (2.0 * E)
+	var gz := (hzp - hzm) / (2.0 * E)
+	var gl := sqrt(gx * gx + gz * gz)
+	var lee := 0.5
+	if gl > 0.004:
+		lee = clampf(0.5 - 0.5 * (gx * DESERT_WIND.x + gz * DESERT_WIND.y) / gl, 0.0, 1.0)
+	var w := hollow * (0.35 + 0.65 * lee)
+	return smoothstep(0.10, 0.45, w)
+
+
+## ---- 玻璃原碎砾过渡带权重（DESERT_ART_SPEC §E，2026-12-14）----
+## 黑玻璃壳外 3~6 m 一圈：壳内 0（那是玻璃板），壳外 3 m 内满、到 6 m 渐隐回沙。
+## 只给覆盖模块当落位权重用，不改玻璃本身的地形/shader。
+func _glass_apron_w(x: float, z: float) -> float:
+	if not _glass_cut_on:
+		return 0.0
+	var dx := x - _glass_site.x
+	var dz := z - _glass_site.y
+	var d := sqrt(dx * dx + dz * dz)
+	var gr := _glass_r_eff(atan2(dz, dx)) * GLASS_EDGE_K
+	if d <= gr * 0.98:
+		return 0.0
+	return 1.0 - smoothstep(gr + 2.5, gr + 6.0, d)
+
+
 ## ---- 矿渣场掩膜（2026-12-06，用户：矿渣读成一块块散板，要连成场）----
 ## 「哪里是矿渣场」只挂地貌线：
 ##   · 采场核心（径向）：矿区圆心 0.62R 内取满 —— 采场本身就是矿渣场；
@@ -22212,19 +22303,30 @@ func _build_chunk_scree(rect: Rect2, root: Node3D) -> void:
 
 ## 每块建一次砾石带（MultiMesh，不走 _spawn_model：那条路会吃全局 rng，
 ## 改了就会动到树/石/草的落位）。只用独立种子，同 seed 生成结果逐位不变。
+## 2026-12-14：同一套资产再接一处 —— 玻璃原碎砾过渡带（§E）。
 func _build_chunk_cover(rect: Rect2, root: Node3D) -> void:
-	if not _desert_gravel or not _desert_on:
-		return
 	var cc := rect.get_center()
-	if _desert_t(cc.x, cc.y) > 1.7:
-		return                      # 整块都在盆地外，直接否
+	var want_desert := _desert_gravel and _desert_on and _desert_t(cc.x, cc.y) <= 1.7
+	var want_glass := _glass_apron and _glass_cut_on and _rect_near_glass(rect, 26.0)
+	if not want_desert and not want_glass:
+		return
 	var acc := COVER_GRAVEL.accept_for_coverage(DESERT_GRAVEL_BAND_COVER)
 	var recs := COVER_GRAVEL.layout(rect, _region_seed, {
 		"ground_y": func(x: float, z: float) -> float: return ground_h(x, z),
-		"weight": func(x: float, z: float) -> float: return _desert_gravel_weight(x, z),
+		"weight": func(x: float, z: float) -> float:
+			var wd := _desert_gravel_weight(x, z) if want_desert else 0.0
+			var wg := _glass_apron_w(x, z) if want_glass else 0.0
+			return maxf(wd, wg),
 		"slope": func(x: float, z: float) -> float: return _slope_deg(x, z),
 		"blocked": func(x: float, z: float) -> bool:
 			return ground_h(x, z) < WATER_Y + 0.15 or _glass_cut_at(x, z) > 0.0,
+		"tint": func(x: float, z: float) -> Color:
+			# 玻璃砾：压成黑绿灰（G 略高），与沙色砾石一眼分开；明度按位置微抖。
+			if want_glass and _glass_apron_w(x, z) > 0.001:
+				var g := 0.86 + 0.28 * _cover_hash01(x, z)
+				return Color(0.30 * g, 0.38 * g, 0.34 * g, 1.0)
+			var g2 := 0.94 + 0.12 * _cover_hash01(x, z)
+			return Color(g2, g2, g2, 1.0),
 	}, "desert", acc)
 	if recs.is_empty():
 		return
@@ -22236,6 +22338,12 @@ func _build_chunk_cover(rect: Rect2, root: Node3D) -> void:
 		(groups[k] as Array).append(r)
 	for k in groups:
 		_cover_emit(root, "CoverGravel_", _cover_gravel_mesh(k), groups[k], rect, 75.0)
+
+
+## 覆盖实例的逐位置明度抖动（0..1，纯函数，不碰 rng）。
+func _cover_hash01(x: float, z: float) -> float:
+	var h := sin(x * 12.9898 + z * 78.233) * 43758.5453
+	return h - floor(h)
 
 
 func _build_gravel_patches() -> void:
