@@ -130,6 +130,113 @@ var _glass_site_ready := false
 var _glass_base_y := 0.0
 var _glass_cut_on := false
 var _glass_res_done := false
+## 草原切片（2026-12-14）：只在出生群落 = plain 时摆「风语石环」。
+## 选址/布点全部走独立 rng（seed_value 派生），不占主 rng，其他群落与世界布局不变。
+var spawn_biome_id := ""           # 出生点群落 id（lake/plain/forest 之一）
+var _plains_site := Vector2.ZERO   # 石环中心（世界 xz）
+var _plains_built := false
+var _plains_done := false
+var _plains_guard_spawned := false
+var _plains_reward: Node3D = null
+var _plains_hint_t := 0.0
+var _plains_hint_shown := false
+const PLAINS_RING_R := 6.5         # 7 块石头的环半径
+const PLAINS_CLEAR_R := 11.0       # 净空半径：树/石/草不落
+const PLAINS_GUARD_R := 11.5       # 守环野猪离环心距离
+const PLAINS_TRACE_R := 62.0       # 石环选址目标距离（允许 44~86 m）
+
+## 群落切片（2026-12-14）：草原之外的六片，与草原同一套标准 ——
+## 地标 + 领地守卫 + 两步小目标（点火 + 采地标物资）+ 20 m 首次提示
+## + 完成奖励 + 群落门闩。选址只读地形（独立 rng），布点在 _build_all_slices()
+## （早于区块植被；净空由 _in_poi 统一挡掉）。
+## 门闩只认「出生群落就是它」或「玩家真的踏进过这个群落」——
+## highland/snow/desert/mine 不可能是出生群落（出生只放 tier≤2），只能靠后者。
+const SLICE_BIOMES := ["lake", "forest", "highland", "snow", "desert", "mine"]
+const SLICE_SEARCH_R := 720.0      # 选址采样半径（冷地 680 / 玻璃原 900 同量级）
+const SLICE_MIN_GAP := 130.0       # 切片地标之间至少隔这么远，避免两套守夜重叠
+const SLICE_HINT_R := 20.0         # 首次靠近提示半径（与草原一致）
+const SLICE_CFG := {
+	"lake": {
+		"label": "湖畔湿地", "name": "雾灯石埠",
+		"target": 240.0, "min": 120.0, "max": 640.0,
+		"slope": 10.0, "clear": 9.5, "water": 26.0,
+		"hint": "在石埠点一堆火，再采 2 丛雾菇",
+		"done_text": "雾灯石埠点起来了 · 石埠篝火彻夜不灭",
+		"guard": "wolf", "guard_off": 11.5,
+		"guard_stats": {"hp": 24.6, "dmg": 6.8, "sense": 12.0,
+			"attack_at": 7.0, "give_up": 26.0, "guard": true, "leash": 26.0},
+		"need": 2, "reward": "fire", "reward_r": 0.0,
+	},
+	"forest": {
+		"label": "密林/谷地", "name": "古木祭坛",
+		"target": 260.0, "min": 120.0, "max": 640.0,
+		"slope": 12.0, "clear": 10.0, "water": 0.0,
+		"hint": "在祭坛点一堆火，再采 3 丛祭品（浆果/蘑菇）",
+		"done_text": "古木祭坛认了你 · 坛边长出四处莓丛",
+		"guard": "boar", "guard_off": 11.5,
+		"guard_stats": {"hp": 32.4, "dmg": 9.6, "sense": 10.5,
+			"attack_at": 6.0, "give_up": 22.0, "guard": true, "leash": 22.0},
+		"need": 3, "reward": "berries", "reward_r": 0.0,
+	},
+	"highland": {
+		"label": "高山/台地/峡谷", "name": "风蚀石台",
+		"target": 300.0, "min": 130.0, "max": 680.0,
+		"slope": 14.0, "clear": 10.5, "water": 0.0,
+		"hint": "在石台点一堆火，再采 3 丛岩菇",
+		"done_text": "风蚀石台挡住了风 · 台内 10 m 获得棚屋级保温",
+		"guard": "wolf", "guard_off": 12.0,
+		"guard_stats": {"hp": 34.0, "dmg": 10.2, "sense": 14.0,
+			"attack_at": 7.0, "give_up": 28.0, "guard": true, "leash": 28.0},
+		"need": 3, "reward": "warm", "reward_r": 10.0,
+	},
+	"snow": {
+		"label": "雪线", "name": "雪脊地灶",
+		"target": 360.0, "min": 150.0, "max": 700.0,
+		"slope": 12.0, "clear": 10.5, "water": 0.0,
+		"hint": "在地灶点一堆火，再采 3 丛霜草",
+		"done_text": "雪脊地灶热起来了 · 灶边 12 m 获得棚屋级保温",
+		"guard": "wolf", "guard_off": 12.0,
+		"guard_stats": {"hp": 38.2, "dmg": 11.4, "sense": 13.0,
+			"attack_at": 7.2, "give_up": 26.0, "guard": true, "leash": 26.0},
+		"need": 3, "reward": "warm", "reward_r": 12.0,
+	},
+	"desert": {
+		"label": "沙漠", "name": "枯井祭坛",
+		"target": 300.0, "min": 130.0, "max": 680.0,
+		"slope": 10.0, "clear": 10.0, "water": 0.0,
+		"hint": "在祭坛点一堆火，再采 3 捆枯草",
+		"done_text": "枯井祭坛立住了 · 石棚下 10 m 降温 6℃",
+		"guard": "boar", "guard_off": 11.5,
+		"guard_stats": {"hp": 36.0, "dmg": 10.8, "sense": 12.0,
+			"attack_at": 6.4, "give_up": 24.0, "guard": true, "leash": 24.0},
+		"need": 3, "reward": "cool", "reward_r": 10.0,
+	},
+	"mine": {
+		"label": "矿区", "name": "旧矿坑口",
+		"target": 300.0, "min": 130.0, "max": 680.0,
+		"slope": 14.0, "clear": 10.0, "water": 0.0,
+		"hint": "在坑口点一堆火，再采 2 块矿石（需镐）",
+		"done_text": "旧矿坑口重新开工 · 坑口多出两处矿脉",
+		"guard": "boar", "guard_off": 11.5,
+		"guard_stats": {"hp": 40.2, "dmg": 12.0, "sense": 11.0,
+			"attack_at": 6.2, "give_up": 26.0, "guard": true, "leash": 26.0},
+		"need": 2, "reward": "ore", "reward_r": 0.0,
+	},
+}
+const SLICE_MARKER_COLORS := {
+	"lake": Color(0.38, 0.76, 0.96),
+	"forest": Color(0.46, 0.82, 0.38),
+	"highland": Color(0.82, 0.64, 0.30),
+	"snow": Color(0.88, 0.94, 1.00),
+	"desert": Color(0.96, 0.78, 0.36),
+	"mine": Color(0.76, 0.58, 0.46),
+}
+var _slice_sites := {}             # biome -> 世界 xz
+var _slice_state := {}             # biome -> {built, done, hint_shown, reward, ...}
+var _slice_seen := {}              # biome -> 门闩已开（缓存，真源是 world_state 计数）
+var _slice_sites_ready := false
+var _slice_tick := 0.0
+
 const GLASS_SEARCH_R := 900.0
 const GLASS_MIN_DIST := 240.0
 const GLASS_R := 13.5              # 玻璃壳外缘，之外完全不动地形
@@ -3636,6 +3743,716 @@ func _pick_spawn() -> void:
 	print("[world][spawn] 出生营地 (%.0f, %.0f)（偏移 %.0f,%.0f）"
 		% [VILLAGE_CX, VILLAGE_CZ, VILLAGE_OFF.x, VILLAGE_OFF.y])
 
+# ---------------------------------------------------------------- 草原切片（plain）
+## 出生群落 = plain 时，在距出生点 44~86 m（目标 62 m）找一块干、平、仍是 plain 的地
+## 摆「风语石环」。独立 rng：同 seed 结果固定，且不改变既有世界的随机流。
+func _pick_plains_site() -> void:
+	_plains_site = Vector2.ZERO
+	if spawn_biome_id != "plain":
+		return
+	var prng := RandomNumberGenerator.new()
+	prng.seed = seed_value * 1487 + 5
+	var best := Vector2.ZERO
+	var best_score := -1e9
+	for i in 48:
+		var ang := prng.randf() * TAU
+		var rad := prng.randf_range(44.0, 86.0)
+		var p := SPAWN_XZ + Vector2(cos(ang), sin(ang)) * rad
+		if _is_water(p.x, p.y):
+			continue
+		var h := ground_h(p.x, p.y)
+		if h < WATER_Y + 0.8:
+			continue
+		var sl := _slope_deg(p.x, p.y)
+		if sl > 14.0:
+			continue
+		var score := -absf(rad - PLAINS_TRACE_R) - sl * 0.8
+		if _biome_classify_hs(p.x, p.y, h, sl) != "plain":
+			score -= 30.0
+		if _water_within(p.x, p.y, 6.0):
+			score -= 8.0
+		if score > best_score:
+			best_score = score
+			best = p
+	_plains_site = best
+	if best == Vector2.ZERO:
+		push_warning("[world][plains] 出生群落为 plain，但 44~86 m 内没有可用石环选址，切片不启用")
+		return
+	print("[world][plains] 风语石环 (%.0f, %.0f)，距出生点 %.1f m"
+		% [best.x, best.y, SPAWN_XZ.distance_to(best)])
+
+## 对外 API（HUD / quest / 探针共用）
+func spawn_biome() -> String:
+	return spawn_biome_id
+
+func spawn_ready() -> bool:
+	return _spawn_picked and spawn_biome_id != ""
+
+func plains_slice_active() -> bool:
+	return spawn_ready() and spawn_biome_id == "plain" and _plains_site != Vector2.ZERO
+
+func plains_slice_site() -> Vector2:
+	return _plains_site
+
+## 完成状态：本局标记优先，其次读 world_state 计数（读档顺序无关）。
+func plains_slice_done() -> bool:
+	if _plains_done:
+		return true
+	if not is_inside_tree():
+		return false
+	var ws := get_tree().get_first_node_in_group(&"world_state")
+	if ws != null and ws.has_method("count") and int(ws.call("count", "plains_ring_done")) > 0:
+		_plains_done = true
+		_sync_plains_reward()
+	return _plains_done
+
+## 完成切片：写 world_state 计数（幂等），并给环内 10 m 棚屋级保温。
+func set_plains_slice_done() -> void:
+	if not plains_slice_active() or _plains_done:
+		return
+	_plains_done = true
+	if is_inside_tree():
+		var ws := get_tree().get_first_node_in_group(&"world_state")
+		if ws != null and ws.has_method("bump") and int(ws.call("count", "plains_ring_done")) <= 0:
+			ws.call("bump", "plains_ring_done")
+	_sync_plains_reward()
+
+## 奖励区：完成后石环 10 m 内按棚屋级保温结算（survival 扫 warm_zone 组）。
+func _sync_plains_reward() -> void:
+	if not plains_slice_active() or not _plains_done:
+		return
+	if _plains_reward != null and is_instance_valid(_plains_reward):
+		return
+	var n := Node3D.new()
+	n.name = "PlainsWarmZone"
+	n.position = Vector3(_plains_site.x, ground_h(_plains_site.x, _plains_site.y), _plains_site.y)
+	n.add_to_group(&"warm_zone")
+	n.set_meta(&"radius", 10.0)
+	add_child(n)
+	_plains_reward = n
+
+## 20 m 首次靠近提示：只弹一次，不写存档（换局重新提示）。
+func _tick_plains_hint(delta: float) -> void:
+	if _plains_hint_shown or not plains_slice_active() or plains_slice_done():
+		return
+	_plains_hint_t -= delta
+	if _plains_hint_t > 0.0:
+		return
+	_plains_hint_t = 0.5
+	var p := get_tree().get_first_node_in_group(&"player") as Node3D
+	if p == null:
+		return
+	if Vector2(p.global_position.x, p.global_position.z).distance_to(_plains_site) > 20.0:
+		return
+	_plains_hint_shown = true
+	var hud := get_tree().get_first_node_in_group(&"hud")
+	if hud != null and hud.has_method("notice"):
+		hud.call("notice", "风语石环：入夜前在环心点一堆火，守到天亮")
+
+## 风语石环本体：7 块石环 + 界石 + 环心火塘 + 5 丛浆果 + 地标点。
+## 必须早于 _scatter：石头是节点，植被/物资随后会绕开 11 m 净空（_in_poi）。
+func _build_plains_slice() -> void:
+	if _plains_built:
+		return
+	_plains_built = true
+	if not plains_slice_active():
+		return
+	var c := _plains_site
+	var root := Node3D.new()
+	root.name = "PlainsSlice"
+	add_child(root)
+	# 让石环的缺口/界石朝向出生点：玩家从营地出发先看到界石，再看到环。
+	var to_spawn := SPAWN_XZ - c
+	var yaw0 := atan2(to_spawn.y, to_spawn.x)
+	# 切片布点会经 _spawn_model 消耗主 rng（模型抖动）。先存后还：
+	# 后续区块/植被/资源的随机流与「没有切片」时逐位一致，其他群落布局不变。
+	var rng_before := rng.state
+	for i in 7:
+		var a := yaw0 + TAU * float(i) / 7.0
+		var p := c + Vector2(cos(a), sin(a)) * PLAINS_RING_R
+		_place_at("rocks/stone_circle", p.x, p.y, a + PI * 0.5, 1.0, true)
+	var tp := c + Vector2(cos(yaw0), sin(yaw0)) * (PLAINS_RING_R + 2.6)
+	_place_prop("props/totem", tp.x, tp.y, yaw0, 1.0, true)
+	# 环心火塘：预先放好空火塘，玩家自己点火（t6a 判定的是「7.5 m 内有火」）。
+	_place_prop("props/campfire", c.x, c.y, 0.0, 1.0, true)
+	# 5 丛浆果：环内 9.3 m，2 果 / 90 s 回填（与 veg_table 的 berry 规则同参）。
+	for i in 5:
+		var a := yaw0 + TAU * float(i) / 5.0 + 0.55
+		var bp := c + Vector2(cos(a), sin(a)) * 9.3
+		_spawn_plains_berry(bp)
+	# 地标点：小地图画青绿菱形；也作为任务/探针查询的锚。
+	var mark := Node3D.new()
+	mark.name = "PlainsRingMarker"
+	mark.position = Vector3(c.x, ground_h(c.x, c.y), c.y)
+	mark.add_to_group(&"plains_ring")
+	mark.set_meta(&"radius", PLAINS_CLEAR_R)
+	root.add_child(mark)
+	rng.state = rng_before
+	# 读档：world_state 计数已在时立刻补保温区（quest 也会再调一次，幂等）。
+	plains_slice_done()
+
+func _spawn_plains_berry(p: Vector2) -> void:
+	var y := ground_h(p.x, p.y)
+	var meta := {"res": "harvest/berry_full", "kind": "harvest",
+		"yield": "berries", "yield_amount": 2, "respawn_time": 90.0}
+	var inst := _spawn_model("harvest/berry_full", p.x, y, p.y, 1.0, false, 0.0, meta, false)
+	_attach_harvestable(inst, meta, "harvest/berry_full", 1.0)
+	_claim_item(p.x, p.y)
+
+## 守环野猪：等 _creature_root 建好后再投（_spawn_creatures 末尾调用）。
+## 27.9 HP / 8.4 伤害 / 警戒 11 m / 6.5 m 内主动冲 / 离窝 24 m 回窝；普通野猪不变。
+func _spawn_plains_guard() -> void:
+	if _plains_guard_spawned or not plains_slice_active() or _creature_root == null:
+		return
+	_plains_guard_spawned = true
+	var c := _plains_site
+	var back := c - SPAWN_XZ
+	if back.length_squared() < 0.01:
+		back = Vector2(0.0, 1.0)
+	back = back.normalized()
+	var gp := c + back * PLAINS_GUARD_R
+	if _is_water(gp.x, gp.y):
+		gp = c - back * PLAINS_GUARD_R
+	if _is_water(gp.x, gp.y):
+		return
+	var boar := _create_creature("boar", gp.x, gp.y, {
+		"hp": 27.9, "dmg": 8.4, "sense": 11.0, "attack_at": 6.5,
+		"give_up": 24.0, "guard": true, "leash": 24.0,
+	})
+	if boar != null:
+		boar.add_to_group(&"plains_guard")
+
+# ---------------------------------------------------------------- 群落切片：湖/林/山/雪/沙/矿
+## 六片共用的状态节点。built/done 只是缓存，真源是 world_state 的
+## `<biome>_slice_done` 计数（读档顺序无关，旧档没有键就是没做过）。
+func _slice_entry(b: String) -> Dictionary:
+	if not _slice_state.has(b):
+		_slice_state[b] = {"built": false, "done": false, "hint_shown": false,
+			"guard_spawned": false, "harvest": 0, "reward": null}
+	return _slice_state[b]
+
+## 门闩：出生群落就是它 → 一开局就开；否则要玩家真的踏进过这个群落。
+func slice_active(b: String) -> bool:
+	if not _spawn_picked:
+		return false
+	var site: Vector2 = _slice_sites.get(b, Vector2.ZERO)
+	if site == Vector2.ZERO:
+		return false
+	if spawn_biome_id == b or bool(_slice_seen.get(b, false)):
+		return true
+	if not is_inside_tree():
+		return false
+	var ws := get_tree().get_first_node_in_group(&"world_state")
+	if ws != null and ws.has_method("count") and int(ws.call("count", "seen_" + b)) > 0:
+		_slice_seen[b] = true
+		return true
+	return false
+
+func slice_site(b: String) -> Vector2:
+	return _slice_sites.get(b, Vector2.ZERO)
+
+## 完成状态：本局标记优先，其次读 world_state 计数（与草原切片同口径）。
+func slice_done(b: String) -> bool:
+	var st := _slice_entry(b)
+	if bool(st["done"]):
+		return true
+	if not is_inside_tree():
+		return false
+	var ws := get_tree().get_first_node_in_group(&"world_state")
+	if ws != null and ws.has_method("count") \
+			and int(ws.call("count", b + "_slice_done")) > 0:
+		st["done"] = true
+	return bool(st["done"])
+
+## 完成切片：写计数（幂等）+ 发奖励 + 一次完成提示。
+func set_slice_done(b: String) -> void:
+	if not slice_active(b):
+		return
+	var st := _slice_entry(b)
+	if bool(st["done"]):
+		return
+	st["done"] = true
+	if is_inside_tree():
+		var ws := get_tree().get_first_node_in_group(&"world_state")
+		if ws != null and ws.has_method("bump") \
+				and int(ws.call("count", b + "_slice_done")) <= 0:
+			ws.call("bump", b + "_slice_done")
+	_sync_slice_reward(b)
+	var hud := get_tree().get_first_node_in_group(&"hud")
+	if hud != null and hud.has_method("notice"):
+		hud.call("notice", String(SLICE_CFG[b]["done_text"]))
+
+## 完成后的世界奖励。节点只建一次；读档时由 _tick_slices 补建（幂等）。
+func _sync_slice_reward(b: String) -> void:
+	var st := _slice_entry(b)
+	if not slice_done(b):
+		return
+	if st["reward"] != null and is_instance_valid(st["reward"]):
+		return
+	var site: Vector2 = _slice_sites.get(b, Vector2.ZERO)
+	if site == Vector2.ZERO:
+		return
+	var cfg: Dictionary = SLICE_CFG[b]
+	# 奖励点避开地标本体：否则会和玩家点的那堆任务篝火/地标石叠在同一格。
+	var away := site - SPAWN_XZ
+	if away.length_squared() < 0.01:
+		away = Vector2(0.0, 1.0)
+	away = away.normalized()
+	var rp := site + away * 3.2
+	if _is_water(rp.x, rp.y):
+		rp = site + Vector2(-away.y, away.x) * 3.2
+	if _is_water(rp.x, rp.y):
+		rp = site
+	var anchor := Node3D.new()
+	anchor.name = "SliceReward_" + b
+	anchor.position = Vector3(rp.x, ground_h(rp.x, rp.y), rp.y)
+	anchor.add_to_group(&"slice_reward")
+	add_child(anchor)
+	st["reward"] = anchor
+	match String(cfg["reward"]):
+		"fire":
+			# 永不熄灭的守湖灯：burn 给到极大值，campfire._process 每秒只是减法。
+			var inst := _place_prop("props/campfire", rp.x, rp.y, 0.0, 1.0, true)
+			if inst != null:
+				var cf := inst.get_node_or_null("Campfire")
+				if cf != null:
+					cf.set("_lit", true)
+					cf.set("_burn", 1.0e9)
+					cf.call("_apply_state")
+		"berries":
+			for i in 4:
+				var a := TAU * float(i) / 4.0 + 0.4
+				_spawn_slice_harvest(b, {"res": "harvest/berry_full", "yield": "berries",
+					"amount": 2, "respawn": 60.0}, site + Vector2(cos(a), sin(a)) * 8.2)
+		"warm":
+			anchor.add_to_group(&"warm_zone")
+			anchor.set_meta(&"radius", float(cfg["reward_r"]))
+		"cool":
+			anchor.add_to_group(&"cool_zone")
+			anchor.set_meta(&"radius", float(cfg["reward_r"]))
+			anchor.set_meta(&"drop", 6.0)
+		"ore":
+			for i in 2:
+				var a := 0.9 + PI * float(i)
+				_slice_spawn_ore(b, "iron_ore" if i == 0 else "coal_ore",
+					site + Vector2(cos(a), sin(a)) * 7.2, 0.85, a)
+
+## 地标采集物：与 _spawn_plains_berry 同一套（两态采集 + 回填 + 占位）。
+## 每采一次把 <biome>_slice_harvest 记进 world_state（读档后进度还在）。
+func _spawn_slice_harvest(b: String, item: Dictionary, p: Vector2) -> void:
+	if _is_water(p.x, p.y):
+		return
+	var res := String(item["res"])
+	var meta := {"res": res, "kind": "harvest", "yield": String(item["yield"]),
+		"yield_amount": int(item["amount"]), "respawn_time": float(item["respawn"])}
+	var y := ground_h(p.x, p.y)
+	var inst := _spawn_model(res, p.x, y, p.y, 1.0, false, 0.0, meta, false)
+	if inst == null:
+		return
+	_attach_harvestable(inst, meta, res, 1.0)
+	_claim_item(p.x, p.y)
+	var h := inst.get_node_or_null("Harvestable")
+	if h != null and h.has_signal("harvested"):
+		h.connect(&"harvested", Callable(self, "_on_slice_harvested").bind(b))
+
+## 地标矿石（矿片区）：走 _spawn_ore_node 统一口径（材质/碰撞/采集门槛）。
+func _slice_spawn_ore(b: String, ore: String, p: Vector2, sc: float, yaw: float) -> void:
+	if _is_water(p.x, p.y):
+		return
+	var inst := _spawn_ore_node(ore, p.x, p.y, sc, yaw, b, true)
+	if inst == null:
+		return
+	var h := inst.get_node_or_null("Harvestable")
+	if h != null and h.has_signal("harvested"):
+		h.connect(&"harvested", Callable(self, "_on_slice_harvested").bind(b))
+
+func _on_slice_harvested(_kind: String, _got: int, b: String) -> void:
+	if not SLICE_CFG.has(b):
+		return
+	var st := _slice_entry(b)
+	st["harvest"] = int(st["harvest"]) + 1
+	var n := int(st["harvest"])
+	if is_inside_tree():
+		var ws := get_tree().get_first_node_in_group(&"world_state")
+		if ws != null and ws.has_method("bump"):
+			ws.call("bump", b + "_slice_harvest", 1)
+			n = int(ws.call("count", b + "_slice_harvest"))
+	if slice_done(b):
+		return
+	var need := int(SLICE_CFG[b]["need"])
+	var hud := get_tree().get_first_node_in_group(&"hud")
+	if hud != null and hud.has_method("notice"):
+		hud.call("notice", "%s · 地标物资 %d/%d"
+			% [String(SLICE_CFG[b]["name"]), mini(n, need), need])
+
+func _slice_harvest_count(b: String) -> int:
+	var n := int(_slice_entry(b)["harvest"])
+	if is_inside_tree():
+		var ws := get_tree().get_first_node_in_group(&"world_state")
+		if ws != null and ws.has_method("count"):
+			n = maxi(n, int(ws.call("count", b + "_slice_harvest")))
+	return n
+
+## 环内 7.5 m 内任意一堆点着的篝火（与草原 t6a 同口径）。
+func _slice_fire_lit(site: Vector2, radius: float) -> bool:
+	for c in get_tree().get_nodes_in_group(&"campfire"):
+		if not (c is Node3D):
+			continue
+		var lit := false
+		if c.has_method("is_lit"):
+			lit = bool(c.call("is_lit"))
+		else:
+			var v = c.get("_lit")
+			lit = v != null and bool(v)
+		if not lit:
+			continue
+		var n3 := c as Node3D
+		if Vector2(n3.global_position.x, n3.global_position.z).distance_to(site) <= radius:
+			return true
+	return false
+
+## 选址：一个独立 rng 在所有群落里各挑一处。只读地形（h/坡度/群落），
+## 不改地形、不占主 rng；结果只由 seed_value + SPAWN_XZ 决定。
+func _pick_slice_sites() -> void:
+	if _slice_sites_ready:
+		return
+	_slice_sites_ready = true
+	_slice_sites.clear()
+	var prng := RandomNumberGenerator.new()
+	prng.seed = seed_value * 6151 + 97
+	var best := {}
+	var best_score := {}
+	for b in SLICE_BIOMES:
+		best_score[b] = -1e9
+	for i in range(2600):
+		if (_stream_on or _in_async) and i % 32 == 0:
+			await get_tree().process_frame
+		var ang := prng.randf() * TAU
+		var rad := sqrt(prng.randf()) * SLICE_SEARCH_R
+		var p := SPAWN_XZ + Vector2(cos(ang), sin(ang)) * rad
+		var dsp := p.distance_to(SPAWN_XZ)
+		if _is_water(p.x, p.y):
+			continue
+		var h := ground_h(p.x, p.y)
+		if h < WATER_Y + 0.6:
+			continue
+		var sl := _slope_deg(p.x, p.y)
+		if sl > 16.0:
+			continue
+		var bid := _biome_classify_hs(p.x, p.y, h, sl)
+		if not SLICE_CFG.has(bid):
+			continue
+		var cfg: Dictionary = SLICE_CFG[bid]
+		var dmin := float(cfg["min"])
+		var dmax := float(cfg["max"])
+		var target := float(cfg["target"])
+		if spawn_biome_id == bid:
+			# 出生群落就把它当草原石环：44~86 m、目标 62 m，玩家出门就能看见。
+			dmin = 44.0
+			dmax = 86.0
+			target = 62.0
+		if dsp < dmin or dsp > dmax or sl > float(cfg["slope"]):
+			continue
+		if _in_poi(p.x, p.y, float(cfg["clear"]) + 4.0) \
+				or _in_settlement(p.x, p.y, 10.0) or _in_plaza(p.x, p.y):
+			continue
+		if _trail_dist(p.x, p.y) < 3.5:
+			continue
+		if _near_water_spot(p):
+			continue
+		var near_spot := false
+		for s in _terrain_spots:
+			var sr := float(s["r"])
+			# 绿洲周围 2.8r 内 _spawn_model 会统一挡掉 rocks/*，地标石头会整圈消失，
+			# 所以按那个口径再多留 8 m；水井只按常规净空。
+			var need := sr * 2.8 + 8.0 if String(s.get("kind", "")) == "oasis" \
+				else sr + 24.0
+			if p.distance_to(s["p"]) < need:
+				near_spot = true
+				break
+		if near_spot:
+			continue
+		if bid == "lake":
+			if not _water_within(p.x, p.y, float(cfg["water"])):
+				continue
+		elif bid == "mine":
+			if _mine_kind(p.x, p.y) == "":
+				continue
+		# 与其他切片地标、冷地/玻璃原/矿区保持距离
+		var too_close := false
+		for other in best.values():
+			if p.distance_to(other) < SLICE_MIN_GAP:
+				too_close = true
+				break
+		if too_close:
+			continue
+		if _plains_site != Vector2.ZERO and p.distance_to(_plains_site) < SLICE_MIN_GAP:
+			continue
+		if _cold_site != Vector2.ZERO and p.distance_to(_cold_site) < 150.0:
+			continue
+		if _glass_site != Vector2.ZERO and p.distance_to(_glass_site) < 150.0:
+			continue
+		var near_mine := false
+		for m in _mine_zones:
+			if p.distance_to(m["p"]) < 70.0 and bid != "mine":
+				near_mine = true
+				break
+		if near_mine:
+			continue
+		var score := -absf(dsp - target) * 0.05 - sl * 1.2 + prng.randf() * 2.0
+		if score > float(best_score[bid]):
+			best_score[bid] = score
+			best[bid] = p
+	for b in SLICE_BIOMES:
+		if best.has(b):
+			_slice_sites[b] = best[b]
+			print("[world][slice] %s %s c=(%.0f,%.0f) 距出生 %.0f m"
+				% [b, String(SLICE_CFG[b]["name"]), best[b].x, best[b].y,
+					SPAWN_XZ.distance_to(best[b])])
+		else:
+			push_warning("[world][slice] %s 在 %.0f m 内没有合格选址，该片不生成"
+				% [b, SLICE_SEARCH_R])
+	# 矿区的兜底：矿区中心本身一定是 mine 群落。偏开 0.45R 落点，
+	# 避免地标 10 m 净空把矿核最密的那一圈矿石整片清掉。
+	if not _slice_sites.has("mine") and not _mine_zones.is_empty():
+		var m0: Dictionary = _mine_zones[0]
+		_slice_sites["mine"] = m0["p"] + Vector2(float(m0["r"]) * 0.45, 0.0)
+		print("[world][slice] mine 使用矿区偏置兜底 c=(%.0f,%.0f)"
+			% [_slice_sites["mine"].x, _slice_sites["mine"].y])
+
+## 六片地标统一在 _load_scenes 之后、区块植被之前落位：
+## 石头/道具要实例化，净空由 _in_poi 先挡住，玩家不会看到树穿过地标。
+func _build_all_slices() -> void:
+	for b in SLICE_BIOMES:
+		_build_slice(b)
+
+func _build_slice(b: String) -> void:
+	var st := _slice_entry(b)
+	if bool(st["built"]):
+		return
+	st["built"] = true
+	var site: Vector2 = _slice_sites.get(b, Vector2.ZERO)
+	if site == Vector2.ZERO:
+		return
+	var root := Node3D.new()
+	root.name = "Slice_" + b
+	add_child(root)
+	var to_spawn := SPAWN_XZ - site
+	var yaw0 := atan2(to_spawn.y, to_spawn.x)
+	# 与草原石环同理：布点会经 _spawn_model 消耗主 rng，先存后还，
+	# 后面区块/植被/资源的随机流与「没有切片」时逐位一致。
+	var rng_before := rng.state
+	match b:
+		"lake":
+			_build_lake_site(site, yaw0)
+		"forest":
+			_build_forest_site(site, yaw0)
+		"highland":
+			_build_highland_site(site, yaw0)
+		"snow":
+			_build_snow_site(site, yaw0)
+		"desert":
+			_build_desert_site(site, yaw0)
+		"mine":
+			_build_mine_site(site, yaw0)
+	var mark := Node3D.new()
+	mark.name = "SliceMarker_" + b
+	mark.position = Vector3(site.x, ground_h(site.x, site.y), site.y)
+	mark.add_to_group(&"slice_marker")
+	mark.set_meta(&"biome", b)
+	mark.set_meta(&"label", String(SLICE_CFG[b]["name"]))
+	mark.set_meta(&"radius", float(SLICE_CFG[b]["clear"]))
+	mark.set_meta(&"color", SLICE_MARKER_COLORS[b])
+	root.add_child(mark)
+	rng.state = rng_before
+	_sync_slice_reward(b)
+
+## 环形摆石（同名石头沿圈排开）。水里的那段直接跳过：湖片的地标常常贴岸。
+func _slice_ring(c: Vector2, yaw0: float, res: String, n: int, r: float, s: float,
+		start: float = 0.0) -> void:
+	for i in n:
+		var a := yaw0 + TAU * float(i) / float(n) + start
+		var p := c + Vector2(cos(a), sin(a)) * r
+		if _is_water(p.x, p.y):
+			continue
+		_place_at(res, p.x, p.y, a + PI * 0.5, s, true)
+
+## 纯装饰件（雪斑等贴地片）：不碰撞，避免隐形墙。
+func _slice_deco(res: String, p: Vector2, yaw: float, s: float) -> void:
+	if _is_water(p.x, p.y):
+		return
+	var inst := _spawn_model(res, p.x, ground_h(p.x, p.y) - 0.02, p.y, s, false, 0.0, {}, false)
+	if inst != null:
+		_apply_yaw(inst, yaw)
+
+func _build_lake_site(c: Vector2, yaw0: float) -> void:
+	_slice_ring(c, yaw0, "rocks/stone_circle", 5, 5.2, 1.0, 0.3)
+	var tp := c + Vector2(cos(yaw0), sin(yaw0)) * 7.4
+	if not _is_water(tp.x, tp.y):
+		_place_prop("props/totem", tp.x, tp.y, yaw0, 1.0, true)
+	_place_prop("props/campfire", c.x, c.y, 0.0, 1.0, true)
+	# 5 丛（目标只要 2）：湖岸一圈里可能有 1~2 个点落水被跳过，多放两丛兜底。
+	for i in 5:
+		var a := yaw0 + TAU * float(i) / 5.0 + 0.5
+		_spawn_slice_harvest("lake",
+			{"res": "harvest/shroom_full", "yield": "mushroom", "amount": 2, "respawn": 120.0},
+			c + Vector2(cos(a), sin(a)) * 3.6)
+
+func _build_forest_site(c: Vector2, yaw0: float) -> void:
+	_slice_ring(c, yaw0, "rocks/stone_circle", 6, 5.6, 1.0)
+	var tp := c + Vector2(cos(yaw0), sin(yaw0)) * 7.8
+	if not _is_water(tp.x, tp.y):
+		_place_prop("props/totem", tp.x, tp.y, yaw0, 1.0, true)
+	_place_prop("props/campfire", c.x, c.y, 0.0, 1.0, true)
+	for i in 3:
+		var a := yaw0 + TAU * float(i) / 3.0 + 0.35
+		_spawn_slice_harvest("forest",
+			{"res": "harvest/berry_full", "yield": "berries", "amount": 2, "respawn": 75.0},
+			c + Vector2(cos(a), sin(a)) * 4.0)
+	for i in 3:
+		var a := yaw0 + TAU * float(i) / 3.0 + 1.1
+		_spawn_slice_harvest("forest",
+			{"res": "harvest/shroom_full", "yield": "mushroom", "amount": 1, "respawn": 120.0},
+			c + Vector2(cos(a), sin(a)) * 3.1)
+
+func _build_highland_site(c: Vector2, yaw0: float) -> void:
+	_slice_ring(c, yaw0, "rocks/crag", 4, 6.2, 1.15, 0.4)
+	_slice_ring(c, yaw0, "rocks/block", 2, 7.4, 0.95, 1.2)
+	var tp := c + Vector2(cos(yaw0), sin(yaw0)) * 8.6
+	if not _is_water(tp.x, tp.y):
+		_place_prop("props/totem", tp.x, tp.y, yaw0, 1.0, true)
+	_place_prop("props/campfire", c.x, c.y, 0.0, 1.0, true)
+	for i in 4:
+		var a := yaw0 + TAU * float(i) / 4.0 + 0.8
+		_spawn_slice_harvest("highland",
+			{"res": "harvest/shroom_full", "yield": "mushroom", "amount": 1, "respawn": 150.0},
+			c + Vector2(cos(a), sin(a)) * 3.9)
+
+func _build_snow_site(c: Vector2, yaw0: float) -> void:
+	_slice_ring(c, yaw0, "rocks/crag", 4, 6.0, 1.1, 0.2)
+	for i in 3:
+		var a := yaw0 + TAU * float(i) / 3.0 + 0.9
+		_slice_deco("rocks/snow_patch", c + Vector2(cos(a), sin(a)) * 4.6, a, 1.0)
+	var tp := c + Vector2(cos(yaw0), sin(yaw0)) * 7.4
+	if not _is_water(tp.x, tp.y):
+		_place_prop("props/totem", tp.x, tp.y, yaw0, 1.0, true)
+	_place_prop("props/campfire", c.x, c.y, 0.0, 1.0, true)
+	for i in 4:
+		var a := yaw0 + TAU * float(i) / 4.0 + 0.4
+		_spawn_slice_harvest("snow",
+			{"res": "harvest/fiber_full", "yield": "fiber", "amount": 1, "respawn": 90.0},
+			c + Vector2(cos(a), sin(a)) * 4.2)
+
+func _build_desert_site(c: Vector2, yaw0: float) -> void:
+	_slice_ring(c, yaw0, "rocks/stone_circle", 4, 5.4, 0.95, 0.5)
+	for i in 3:
+		var a := yaw0 + TAU * float(i) / 3.0 + 0.9
+		var p := c + Vector2(cos(a), sin(a)) * 6.6
+		if not _is_water(p.x, p.y):
+			_place_prop("desert/cactus", p.x, p.y, a, 1.0, true)
+	var tp := c + Vector2(cos(yaw0), sin(yaw0)) * 7.6
+	if not _is_water(tp.x, tp.y):
+		_place_prop("props/totem", tp.x, tp.y, yaw0, 1.0, true)
+	_place_prop("props/campfire", c.x, c.y, 0.0, 1.0, true)
+	for i in 4:
+		var a := yaw0 + TAU * float(i) / 4.0 + 0.2
+		_spawn_slice_harvest("desert",
+			{"res": "harvest/fiber_full", "yield": "fiber", "amount": 1, "respawn": 90.0},
+			c + Vector2(cos(a), sin(a)) * 4.4)
+
+func _build_mine_site(c: Vector2, yaw0: float) -> void:
+	_slice_ring(c, yaw0, "rocks/crag", 3, 5.6, 1.05, 0.3)
+	var tp := c + Vector2(cos(yaw0), sin(yaw0)) * 7.2
+	if not _is_water(tp.x, tp.y):
+		_place_prop("props/totem", tp.x, tp.y, yaw0, 1.0, true)
+	_place_prop("props/campfire", c.x, c.y, 0.0, 1.0, true)
+	# 四块露头（2 铁 2 煤）：既是地标剪影，也是小目标的采集点（目标只要 2 块）。
+	_slice_spawn_ore("mine", "iron_ore", c + Vector2(cos(yaw0 + 0.6), sin(yaw0 + 0.6)) * 4.0,
+		0.85, yaw0 + 0.6)
+	_slice_spawn_ore("mine", "iron_ore", c + Vector2(cos(yaw0 + 2.5), sin(yaw0 + 2.5)) * 4.2,
+		0.80, yaw0 + 2.5)
+	_slice_spawn_ore("mine", "coal_ore", c + Vector2(cos(yaw0 + 4.3), sin(yaw0 + 4.3)) * 4.1,
+		0.85, yaw0 + 4.3)
+	_slice_spawn_ore("mine", "coal_ore", c + Vector2(cos(yaw0 + 5.3), sin(yaw0 + 5.3)) * 3.9,
+		0.80, yaw0 + 5.3)
+
+## 领地守卫：每片一只（wolf/boar），数值覆盖写在 SLICE_CFG.guard_stats。
+## 不占生态配额（见 _alive_creature_count / _respawn_kind 的 slice_guard 排除）。
+func _spawn_slice_guards() -> void:
+	if _creature_root == null:
+		return
+	for b in SLICE_BIOMES:
+		var st := _slice_entry(b)
+		if bool(st["guard_spawned"]):
+			continue
+		var site: Vector2 = _slice_sites.get(b, Vector2.ZERO)
+		if site == Vector2.ZERO:
+			continue
+		var cfg: Dictionary = SLICE_CFG[b]
+		var away := site - SPAWN_XZ
+		if away.length_squared() < 0.01:
+			away = Vector2(0.0, 1.0)
+		away = away.normalized()
+		var gp := site + away * float(cfg["guard_off"])
+		if _is_water(gp.x, gp.y):
+			gp = site - away * float(cfg["guard_off"])
+		if _is_water(gp.x, gp.y):
+			gp = site + Vector2(-away.y, away.x) * float(cfg["guard_off"])
+		if _is_water(gp.x, gp.y):
+			continue
+		st["guard_spawned"] = true
+		var c := _create_creature(String(cfg["guard"]), gp.x, gp.y,
+			(cfg["guard_stats"] as Dictionary).duplicate())
+		if c != null:
+			c.add_to_group(&"slice_guard")
+			c.add_to_group(StringName("slice_guard_" + b))
+
+## 每 0.5 s：群落门闩、20 m 首次提示、两步小目标结算。
+## 点火与采集都是「现场可查」的：火看 campfire 组，采集看 world_state 计数，
+## 所以读档后不需要任何额外状态机。
+func _tick_slices(delta: float) -> void:
+	_slice_tick -= delta
+	if _slice_tick > 0.0:
+		return
+	_slice_tick = 0.5
+	var p := get_tree().get_first_node_in_group(&"player") as Node3D
+	if p == null:
+		return
+	var pp := Vector2(p.global_position.x, p.global_position.z)
+	var here := biome_at(pp.x, pp.y)
+	if SLICE_CFG.has(here) and not slice_active(here):
+		_slice_seen[here] = true
+		if is_inside_tree():
+			var ws := get_tree().get_first_node_in_group(&"world_state")
+			if ws != null and ws.has_method("bump") \
+					and int(ws.call("count", "seen_" + here)) <= 0:
+				ws.call("bump", "seen_" + here)
+		var hud0 := get_tree().get_first_node_in_group(&"hud")
+		if hud0 != null and hud0.has_method("notice"):
+			hud0.call("notice", "踏入%s · %s就在这片群落里"
+				% [String(SLICE_CFG[here]["label"]), String(SLICE_CFG[here]["name"])])
+	for b in SLICE_BIOMES:
+		if not slice_active(b):
+			continue
+		var site: Vector2 = _slice_sites.get(b, Vector2.ZERO)
+		if site == Vector2.ZERO:
+			continue
+		var st := _slice_entry(b)
+		var d := pp.distance_to(site)
+		if not bool(st["hint_shown"]) and d <= SLICE_HINT_R and not slice_done(b):
+			st["hint_shown"] = true
+			var hud := get_tree().get_first_node_in_group(&"hud")
+			if hud != null and hud.has_method("notice"):
+				hud.call("notice", "【%s】%s"
+					% [String(SLICE_CFG[b]["name"]), String(SLICE_CFG[b]["hint"])])
+		if slice_done(b):
+			_sync_slice_reward(b)
+			continue
+		if d > 30.0:
+			continue
+		if _slice_fire_lit(site, 7.5) and _slice_harvest_count(b) >= int(SLICE_CFG[b]["need"]):
+			set_slice_done(b)
+
 ## 出生营地的中心＝出生点 + 固定偏移。任何改 SPAWN_XZ 的路径
 ## （随机 / 固定 / 采样全灭回退）都必须调它一次，否则篝火留在旧图上。
 func _sync_village_to_spawn() -> void:
@@ -5425,6 +6242,8 @@ func _process(_delta: float) -> void:
 	if generation_done:
 		_tick_creature_replenish(_delta)
 		_tick_fell_trees(_delta)
+		_tick_plains_hint(_delta)
+		_tick_slices(_delta)
 	if not _spike_on:
 		return
 	var now := Time.get_ticks_msec()
@@ -5523,6 +6342,9 @@ func _phase_layers() -> void:
 	# 这两件事正好把 _pick_spawn 夹在中间，全文件只此一处调用。
 	if not _spawn_picked:
 		await _pick_spawn()
+	# 出生群落决定草原切片是否启用：只有 plain 才铺「风语石环」。
+	spawn_biome_id = biome_at(SPAWN_XZ.x, SPAWN_XZ.y)
+	_pick_plains_site()
 	await _phase_yield()
 	_set_gen_stage("选址 · 矿区", 0.12)
 	await _pick_mine_zones()
@@ -5535,6 +6357,8 @@ func _phase_layers() -> void:
 	await _phase_yield()
 	_set_gen_stage("选址 · 玻璃原", 0.28)
 	await _pick_glass_site()
+	_set_gen_stage("选址 · 群落切片", 0.30)
+	await _pick_slice_sites()
 	_mark("noise")
 	await _phase_yield()
 	await _load_scenes()
@@ -5554,6 +6378,15 @@ func _phase_layers() -> void:
 	# 又早于任何区块传播，不能在中心镜面里再长出普通石头。
 	_set_gen_stage("玻璃原", 0.44)
 	_build_glass_resources()
+	await _phase_yield()
+	# 草原切片：必须晚于 _load_scenes（要实例化 stone_circle/totem/campfire），
+	# 又早于 _init_trails（兽径要把它当第 5 个目标）与所有区块植被（11 m 净空）。
+	_set_gen_stage("草原切片", 0.45)
+	_build_plains_slice()
+	await _phase_yield()
+	# 其余六片与草原同阶段：晚于 _load_scenes（要石头/道具），早于兽径与区块植被。
+	_set_gen_stage("群落切片", 0.46)
+	_build_all_slices()
 	await _phase_yield()
 	_mark("water_sources")
 	# 兽径必须在此刻生成：上方 _pick_mine_zones / _pick_terrain_water / _build_water_sources
@@ -16145,6 +16978,12 @@ func _init_trails() -> void:
 		var hh := int(hash([seed_value, int(t.x), int(t.y)]))
 		var w := 1.2 + 1.3 * float(hh & 0xffff) / 65535.0
 		_trails.append({"pts": pts, "w": clampf(w, 1.2, 2.5)})
+	# 草原切片：风语石环的兽径强制作为第 5 条（近处目标不足 4 条时也照样占第 5 位）。
+	# 它不走 hash 随机宽度，固定 1.8：这条路的语义是「有人/兽一直在走」，要读得出来。
+	if plains_slice_active():
+		var ring_pts := _low_cost_path(camp, _plains_site)
+		if ring_pts.size() >= 3:
+			_trails.append({"pts": ring_pts, "w": 1.8})
 	_rebuild_trail_uniforms()
 
 
@@ -16807,6 +17646,16 @@ func _in_poi(x: float, z: float, margin: float = 0.0) -> bool:
 	# 比雪本身更假；半径只清到平台边（9.6 m），再往外仍是正常雪原植被。
 	if _cold_site != Vector2.ZERO and Vector2(x, z).distance_to(_cold_site) < COLD_CLEAR_R + margin:
 		return true
+	# 草原切片：石环 11 m 内清场。放在 CIV_MODELS 之前——那片净空与遗迹无关，
+	# 无论文明模型开没开都必须生效（否则石环里会长树/灌木，读成「石头落在林子里」）。
+	if _plains_site != Vector2.ZERO and plains_slice_active() \
+			and Vector2(x, z).distance_to(_plains_site) < PLAINS_CLEAR_R + margin:
+		return true
+	# 六片群落切片：地标净空（树/草/灌木/石都不落）。门闩只挡任务与奖励，
+	# 不挡净空——地标本身在世界里一直存在，走过去就能看见。
+	for b in _slice_sites:
+		if Vector2(x, z).distance_to(_slice_sites[b]) < float(SLICE_CFG[b]["clear"]) + margin:
+			return true
 	# 遗迹模型全下线后，连它的净空区也一起失效；否则世界会留下几块没有
 	# 任何内容的“圆圈空地”，反而更像人工的。
 	if not CIV_MODELS:
@@ -19774,6 +20623,10 @@ func _spawn_creatures() -> void:
 	var wolf_near := _nearest_wolf_dist(root)
 	print("[world][creature] 投放 %d 只 %s 狼最近 %s"
 		% [made, kd, "无" if wolf_near >= 9999.0 else "%.0f m" % wolf_near])
+	# 草原切片守卫：不占配额、不计入上面的投放日志（单独一只领地野猪）。
+	_spawn_plains_guard()
+	# 六片群落切片的领地守卫（wolf/boar），同样不占生态配额。
+	_spawn_slice_guards()
 
 ## 诊断：狼离出生点最近多少米。配额法只保证"数量"，不保证"位置"——
 ## 这条日志是那道 60 m 闸门的实测凭证，改了闸门就能立刻看出来。
@@ -19798,6 +20651,9 @@ func _alive_creature_count() -> int:
 	for c in get_tree().get_nodes_in_group(&"creature"):
 		if not is_instance_valid(c):
 			continue
+		# 草原切片守卫不占生态配额：它是一只领地怪，不该把普通生物的名额挤掉。
+		if c.is_in_group(&"plains_guard") or c.is_in_group(&"slice_guard"):
+			continue
 		if c.has_method("is_dead") and bool(c.call("is_dead")):
 			continue
 		n += 1
@@ -19809,6 +20665,9 @@ func _respawn_kind() -> String:
 	var counts := {"wolf": 0, "boar": 0, "deer": 0}
 	for c in get_tree().get_nodes_in_group(&"creature"):
 		if not is_instance_valid(c):
+			continue
+		# 守卫不计入配额（见 _alive_creature_count）：普通野猪的数量与补生节奏不变。
+		if c.is_in_group(&"plains_guard") or c.is_in_group(&"slice_guard"):
 			continue
 		if c.has_method("is_dead") and bool(c.call("is_dead")):
 			continue
@@ -19837,10 +20696,10 @@ func _creature_site_ok(kind: String, h: float, site: Vector4) -> bool:
 			return true
 
 ## 在世界里新建一只生物。统一走这里，初始投放与运行期补生共用同一套几何/命名/落地。
-func _create_creature(kind: String, x: float, z: float) -> Node3D:
+func _create_creature(kind: String, x: float, z: float, overrides: Dictionary = {}) -> Node3D:
 	var inst = CREATURE.new()
 	# setup 必须在 add_child 之前：_ready() 里要按 kind 建几何与碰撞
-	inst.setup(kind)
+	inst.setup(kind, overrides)
 	_creature_seq += 1
 	inst.name = "%s_r%d" % [kind, _creature_seq]
 	inst.position = Vector3(x, _min_ground(x, z, 0.5) + 0.05, z)

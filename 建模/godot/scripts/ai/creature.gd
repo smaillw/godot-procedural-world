@@ -219,6 +219,11 @@ const FUR_CREAM := Color(0.88, 0.82, 0.66)
 # ---------------------------------------------------------------- 运行状态
 var _kind: String = "deer"
 var _spec: Dictionary = SPEC["deer"]
+## 单实例数值覆盖（切片守卫等）。空字典 = 用 SPEC 原值，普通生物行为完全不变。
+var _spec_extra: Dictionary = {}
+## 领地守卫：进入 attack_at 就主动开打；离窝超过 leash 米回窝。
+var _guard: bool = false
+var _leash: float = 0.0
 var _hp: float = 20.0
 var _state: int = State.WANDER
 var _state_t: float = 0.0
@@ -358,8 +363,11 @@ var _flash_applied := -1.0
 
 # ---------------------------------------------------------------- 生成期注入
 ## world_gen 在 add_child **之前**调用。这里只存参数，不建节点。
-func setup(kind: String) -> void:
+func setup(kind: String, overrides: Dictionary = {}) -> void:
 	_kind = kind if SPEC.has(kind) else "deer"
+	_spec_extra = overrides.duplicate()
+	_guard = bool(_spec_extra.get("guard", false))
+	_leash = float(_spec_extra.get("leash", 0.0))
 	_apply_spec()
 	if _built:
 		# 兜底：万一有人先 add_child 再 setup，就把已经建好的外形拆了重来
@@ -380,6 +388,11 @@ func _ready() -> void:
 
 func _apply_spec() -> void:
 	_spec = SPEC.get(_kind, SPEC["deer"])
+	if not _spec_extra.is_empty():
+		# 切片守卫用：只覆盖传入的键（hp/dmg/sense/attack_at/give_up...），
+		# 其余仍吃 SPEC，普通生物走不到这里，数值与行为完全不变。
+		_spec = _spec.duplicate()
+		_spec.merge(_spec_extra, true)
 	_hp = float(_spec["hp"])
 
 ## 公开读法（小地图要靠它分辨颜色，避免去摸 _kind 这种私有字段）
@@ -504,6 +517,24 @@ func _sense() -> void:
 		return
 	var dist := global_position.distance_to(pl.global_position)
 	var sense := float(_spec["sense"])
+	# 切片守卫（2026-12-14）：领地怪不等挨打，也不 herd/flee。
+	# 警戒 = sense，进入 attack_at 就主动冲；离窝超过 leash 就放弃追击回窝。
+	# 只有 _guard=true 的实例走这里，普通生物 match 分支与数值完全不变。
+	if _guard:
+		if _leash > 0.0 and global_position.distance_to(_home) > _leash:
+			if _state != State.WANDER:
+				_enter_wander()
+			return
+		var attack_at := float(_spec.get("attack_at", 0.0))
+		if attack_at > 0.0 and dist < attack_at:
+			if _state != State.ATTACK:
+				_enter_attack()
+		elif dist < sense and _state == State.WANDER and _alert_cd <= 0.0:
+			_enter_alert()
+		elif dist > float(_spec["give_up"]) \
+				and (_state == State.ATTACK or _state == State.ALERT):
+			_enter_wander()
+		return
 	match _kind:
 		"deer":
 			# 鹿有警戒但不上前：8m 内先抬头盯一会儿（ALERT），3.5m 内直接撒腿跑。

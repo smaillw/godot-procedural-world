@@ -44,6 +44,12 @@ const STEPS := [
 		"event": "shelter_built", "need": 1},
 	{"id": "t6", "text": "在有屋顶的地方度过一夜", "tip": "建好棚屋，入夜后待在屋檐下，直到天亮",
 		"event": "survived_night", "need": 1},
+	# 草原切片（2026-12-14）：只在出生群落 = plain 时插入的两步。
+	# 非 plain 局由 _sync_slice_steps() 直接跳过，玩家看不到这两条目标。
+	{"id": "t6a", "text": "在风语石环点一堆火", "tip": "石环在营地 62 m 外；走到环心按 B 造篝火、按 E 点燃（7.5 m 内有火）",
+		"event": "plains_ring_fire", "need": 1},
+	{"id": "t6b", "text": "在石环守到天亮", "tip": "入夜后待在石环 12 m 内，保持环内有火，天亮时人还在环里",
+		"event": "plains_ring_night", "need": 1},
 	# 冶炼线（2026-11-23）：新手链后半段。t6 之后玩家已有据点，
 	# 才有能力跑「铁矿区 → 煤矿区 → 回家烧」这条往返；把三段拆开，
 	# 每一步只让玩家记住一个动作（建炉 / 投料 / 打造）。
@@ -71,6 +77,8 @@ var _night_seen := false
 ## 夜里是否真的在棚屋屋檐下待过：t6 的文案是「有屋顶的地方」，
 ## 只查「跨过入夜点」会把露天睡一夜也判过，必须补这一条。
 var _roof_seen := false
+## 草原切片 t6b：夜里是否在石环 12 m 内待过（与 t6 的 _roof_seen 同构）。
+var _ring_night_seen := false
 ## 轮询计时
 var _poll_t := 0.0
 ## 服务节点缓存
@@ -97,6 +105,8 @@ func _process(delta: float) -> void:
 	if _finished():
 		set_process(false)
 		return
+	# 草原切片的两步：出生群落不是 plain 就静默跳过（等 spawn 选完再判，见函数注释）。
+	_sync_slice_steps()
 	if _dn == null:
 		_dn = get_tree().get_first_node_in_group(&"day_night")
 	if _sv == null:
@@ -112,6 +122,7 @@ func _process(delta: float) -> void:
 			_inv_retry = 2.0
 			_try_connect_inventory()
 	_scan_campfires()
+	_poll_plains_ring()
 
 # ---------------------------------------------------------------- 契约 API
 ## 事件入口。名字与 §5 一致；不认识的 event 直接忽略（别的系统将来加事件不会炸这里）。
@@ -156,8 +167,15 @@ func is_finished() -> bool:
 
 # ---------------------------------------------------------------- 推进
 func _advance() -> void:
+	var prev := ""
+	if _step >= 0 and _step < STEPS.size():
+		prev = String(STEPS[_step]["id"])
 	_step += 1
 	_count = 0
+	# 非 plain 局：t6 之后直接落到 t7，玩家不会看到切片两步。
+	_sync_slice_steps()
+	if prev == "t6b":
+		_on_plains_slice_complete()
 	if _finished():
 		_flush_objective()
 		quest_completed.emit(CHAIN_ID)
@@ -168,6 +186,117 @@ func _advance() -> void:
 
 func _finished() -> bool:
 	return _step >= STEPS.size()
+
+# ---------------------------------------------------------------- 草原切片
+## 世界节点只按 group 找：quest 在 world.tscn 里与 World 平级，
+## 不写死路径，探针单独实例化 quest 时也不会因为缺节点报错。
+func _world() -> Node:
+	return get_tree().get_first_node_in_group(&"world_gen")
+
+func _plains_active() -> bool:
+	var w := _world()
+	return w != null and w.has_method("plains_slice_active") \
+		and bool(w.call("plains_slice_active"))
+
+## 非 plain 局跳过 t6a/t6b。等 spawn_ready() 之后才判：
+## 读档发生在世界生成早期时，biome 还没选完，提前跳过会把 plain 局的两步吞掉。
+func _sync_slice_steps() -> void:
+	if _finished():
+		return
+	var id := String(STEPS[_step]["id"])
+	if id != "t6a" and id != "t6b":
+		return
+	var w := _world()
+	# 没有世界节点（单独测 quest 的探针）：按旧链走，别把两步永远挂住。
+	if w != null:
+		if not w.has_method("spawn_ready") or not bool(w.call("spawn_ready")):
+			return
+		if _plains_active():
+			return
+	_step += 1
+	_count = 0
+	_sync_slice_steps()
+	_flush_objective()
+
+func _player_pos() -> Variant:
+	var p := get_tree().get_first_node_in_group(&"player")
+	if p == null:
+		var sc := get_tree().current_scene
+		if sc != null:
+			p = sc.get_node_or_null("Player")
+	if p == null or not (p is Node3D):
+		return null
+	return (p as Node3D).global_position
+
+## 环内有火：7.5 m 内任意一堆点着的篝火（t6a 与 t6b 共用同一口径）。
+func _ring_fire_lit(site: Vector2, radius: float) -> bool:
+	for c in get_tree().get_nodes_in_group(&"campfire"):
+		if not (c is Node3D):
+			continue
+		var lit := false
+		if c.has_method("is_lit"):
+			lit = bool(c.call("is_lit"))
+		else:
+			var v = c.get("_lit")
+			lit = v != null and bool(v)
+		if not lit:
+			continue
+		var n3 := c as Node3D
+		if Vector2(n3.global_position.x, n3.global_position.z).distance_to(site) <= radius:
+			return true
+	return false
+
+## t6a：环心 7.5 m 内有火。
+## t6b：先跨过入夜点且人/火都在环内，天亮时人仍在 12 m 内、火还着着。
+func _poll_plains_ring() -> void:
+	if not _plains_active():
+		return
+	var id := current_id()
+	if id != "t6a" and id != "t6b":
+		return
+	var w := _world()
+	if w == null or not w.has_method("plains_slice_site"):
+		return
+	var site: Vector2 = w.call("plains_slice_site")
+	var pp: Variant = _player_pos()
+	if pp == null:
+		return
+	var p3 := pp as Vector3
+	var d := Vector2(p3.x, p3.z).distance_to(site)
+	var fire := _ring_fire_lit(site, 7.5)
+	if id == "t6a":
+		if fire:
+			notify("plains_ring_fire", {})
+		return
+	if _dn == null:
+		return
+	var t := clampf(float(_dn.get("t")), 0.0, 1.0)
+	if t > NIGHT_T:
+		# 夜里在环 12 m 内待过：人不在环里就不记（火单独判，见天亮分支）。
+		if d <= 12.0:
+			_ring_night_seen = true
+		return
+	if t >= DAY_T or not _ring_night_seen:
+		return
+	if _sv != null and _sv.has_method("is_dead") and bool(_sv.call("is_dead")):
+		return
+	if d > 12.0 or not fire:
+		return
+	_ring_night_seen = false
+	notify("plains_ring_night", {})
+
+## 完成切片：写 world_state.counters["plains_ring_done"]、开环内保温、给一次完成提示。
+func _on_plains_slice_complete() -> void:
+	var w := _world()
+	if w != null and w.has_method("set_plains_slice_done"):
+		w.call("set_plains_slice_done")
+	var ws := get_tree().get_first_node_in_group(&"world_state")
+	if ws != null and ws.has_method("bump") \
+			and int(ws.call("count", "plains_ring_done")) <= 0:
+		ws.call("bump", "plains_ring_done")
+	var hud := get_tree().get_first_node_in_group(&"hud")
+	if hud != null and hud.has_method("notice"):
+		hud.call("notice", "风语石环守住了这一夜 · 环内 10 m 获得棚屋级保温")
 
 ## 文本真的变了才 emit。HUD 收到 objective_changed 会重排一次面板，
 ## 每帧无脑发的话会把它拖成每帧一次布局。
@@ -273,6 +402,7 @@ func save_state() -> Dictionary:
 		"count": _count,
 		"night_seen": _night_seen,
 		"roof_seen": _roof_seen,
+		"ring_night_seen": _ring_night_seen,
 	}
 
 func load_state(d: Dictionary) -> void:
@@ -292,6 +422,8 @@ func load_state(d: Dictionary) -> void:
 	_count = maxi(0, int(d.get("count", 0)))
 	_night_seen = bool(d.get("night_seen", false))
 	_roof_seen = bool(d.get("roof_seen", false))
+	# 旧档没有这个键 → false；读档后如果当前步已是 t7+，切片两步天然被跳过。
+	_ring_night_seen = bool(d.get("ring_night_seen", false))
 	# 读档可能把「本局已完成」改回「还没做完」（重开一局 / 读旧档），
 	# 所以这里必须把 _process 重新打开，而不只是关。
 	set_process(not _finished())

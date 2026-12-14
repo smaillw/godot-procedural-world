@@ -59,6 +59,9 @@ const C_STEEP := Color(0.085, 0.100, 0.072)
 
 const C_PLAYER := Color(0.965, 0.945, 0.885)
 const C_CAMP := Color(1.00, 0.55, 0.18)
+## 草原切片「风语石环」：青绿菱形（完成前也画，作为引导；完成后不变色，
+## 环内保温是给玩家的奖励，地图上不该再提示「有事可做」）。
+const C_RING := Color(0.18, 0.82, 0.72)
 const C_DEER := Color(0.545, 0.520, 0.400)
 const C_BOAR := Color(0.52, 0.38, 0.24)
 const C_WOLF := Color(0.85, 0.24, 0.22)
@@ -573,6 +576,49 @@ func _draw_blips(c: Control, ctr: Vector2, rad: float) -> void:
 		if p == null or (p as Vector2).distance_to(ctr) > rad - 3.0:
 			continue
 		c.draw_circle(p as Vector2, 2.5, C_CAMP)
+
+	# ---- 风语石环（草原切片地标）：青绿菱形，压在建筑之下、生物之上
+	for n in get_tree().get_nodes_in_group(&"plains_ring"):
+		if not (n is Node3D):
+			continue
+		var rp: Variant = _to_map((n as Node3D).global_position, base, ctr, ppm)
+		if rp == null or (rp as Vector2).distance_to(ctr) > rad - 4.0:
+			continue
+		var rc := rp as Vector2
+		var rs := 4.6
+		var dia := PackedVector2Array([
+			rc + Vector2(0.0, -rs), rc + Vector2(rs, 0.0),
+			rc + Vector2(0.0, rs), rc + Vector2(-rs, 0.0),
+		])
+		c.draw_colored_polygon(dia, C_RING)
+		c.draw_polyline(PackedVector2Array([dia[0], dia[1], dia[2], dia[3], dia[0]]),
+			Color(0.06, 0.30, 0.26, 0.90), 1.0)
+
+	# ---- 群落切片地标（湖/林/山/雪/沙/矿）：菱形按群落配色。
+	# 门闩没开的片不画：地标确实在世界里，但引导只在玩家踏进群落之后才出现。
+	var wg := get_tree().get_first_node_in_group(&"world_gen")
+	for n in get_tree().get_nodes_in_group(&"slice_marker"):
+		if not (n is Node3D):
+			continue
+		var bid := String(n.get_meta("biome", ""))
+		if bid.is_empty():
+			continue
+		if wg != null and wg.has_method("slice_active") \
+				and not bool(wg.call("slice_active", bid)):
+			continue
+		var sp: Variant = _to_map((n as Node3D).global_position, base, ctr, ppm)
+		if sp == null or (sp as Vector2).distance_to(ctr) > rad - 4.0:
+			continue
+		var sc := sp as Vector2
+		var ss := 4.2
+		var sd := PackedVector2Array([
+			sc + Vector2(0.0, -ss), sc + Vector2(ss, 0.0),
+			sc + Vector2(0.0, ss), sc + Vector2(-ss, 0.0),
+		])
+		var scol: Color = n.get_meta("color", Color.WHITE)
+		c.draw_colored_polygon(sd, scol)
+		c.draw_polyline(PackedVector2Array([sd[0], sd[1], sd[2], sd[3], sd[0]]),
+			Color(0.08, 0.08, 0.08, 0.90), 1.0)
 
 	# ---- 建筑
 	for n in get_tree().get_nodes_in_group(&"structure"):

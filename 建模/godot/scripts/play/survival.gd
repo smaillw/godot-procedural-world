@@ -326,6 +326,8 @@ func _tick_warmth(delta: float) -> void:
 
 	var amb := lerpf(_temp_day, _temp_night, night)
 	amb -= RAIN_CHILL_C * rain
+	# 沙漠切片奖励：石棚阴凉（cool_zone 组，完成枯井祭坛后 world_gen 才建）。
+	amb -= _cool_zone_drop()
 	# 只有沙漠会在正午被太阳顶到中暑线，草原/林地白天仍留在舒适区。
 	if _biome_id == "desert":
 		amb += SUN_HEAT_C * noon
@@ -342,7 +344,8 @@ func _tick_warmth(delta: float) -> void:
 	source_gain = maxf(source_gain, stone_gain)
 
 	# 棚屋保温：削弱环境温差对平衡体温的影响；不改变当前体温。
-	var insulation := SHELTER_INSULATION if _shelter_near() else 0.0
+	# 草原切片完成后，石环 10 m 内按棚屋级结算（world_gen 只在完成时建 warm_zone 节点）。
+	var insulation := SHELTER_INSULATION if (_shelter_near() or _warm_zone_near()) else 0.0
 	var target := BODY_NORMAL
 	if amb < COMFORT_LO:
 		target -= (COMFORT_LO - amb) * COLD_SLOPE * (1.0 - insulation)
@@ -371,6 +374,45 @@ func _hot_spring_near() -> bool:
 		if p.global_position.distance_to(n3.global_position) <= r:
 			return true
 	return false
+
+## 草原切片奖励区：world_gen 在「石环守夜」完成后才建 warm_zone 节点，
+## 半径从 meta 读（10 m），按棚屋级保温结算。节点不存在 = 没有奖励。
+func _warm_zone_near() -> bool:
+	var p := _player_node
+	if p == null:
+		return false
+	for s in get_tree().get_nodes_in_group(&"warm_zone"):
+		var n3 := s as Node3D
+		if n3 == null or not is_instance_valid(n3):
+			continue
+		var r := 10.0
+		if n3.get_meta(&"radius", null) != null:
+			r = float(n3.get_meta(&"radius"))
+		if p.global_position.distance_to(n3.global_position) <= r:
+			return true
+	return false
+
+## 沙漠切片奖励区：枯井祭坛完成后 world_gen 才建 cool_zone 节点，
+## 半径/降温幅度从 meta 读；节点不存在 = 0（不影响任何旧存档）。
+func _cool_zone_drop() -> float:
+	var p := _player_node
+	if p == null:
+		return 0.0
+	var drop := 0.0
+	for s in get_tree().get_nodes_in_group(&"cool_zone"):
+		var n3 := s as Node3D
+		if n3 == null or not is_instance_valid(n3):
+			continue
+		var r := 10.0
+		if n3.get_meta(&"radius", null) != null:
+			r = float(n3.get_meta(&"radius"))
+		if p.global_position.distance_to(n3.global_position) > r:
+			continue
+		var d := 6.0
+		if n3.get_meta(&"drop", null) != null:
+			d = float(n3.get_meta(&"drop"))
+		drop = maxf(drop, d)
+	return drop
 
 func _mark_spring() -> void:
 	_spring_mark_t -= get_process_delta_time()
