@@ -298,18 +298,100 @@ func _tick_regen(delta: float) -> void:
 		return
 	hp = minf(MAXV, hp + (MAXV / REGEN_PERIOD) * delta)
 
-## 体温：先算「当前体感环境温度」，再让核心体温向平衡点靠拢。
+## 睡觉/跳时的批量结算：把 `seconds` 秒的生存消耗一次性结掉。
 ##
-## 体感温度 = 群系白天/夜晚温度按夜色插值 + zone 修正 − 雨冷 + 沙漠正午直射；
-## 火/地热泉会把体感温度抬到舒适区，再按 ℃/秒直接补温。
-## 平衡体温 = 37℃ ± (环境偏离舒适区的温差 × 斜率 × (1−保温))。
-## 保温值来自棚屋：偏移被削弱 75%，但不会把雪夜变成温带。
-func _tick_warmth(delta: float) -> void:
-	var stone_gain := 0.0
-	if _heat_stone_t > 0.0:
-		_heat_stone_t = maxf(0.0, _heat_stone_t - delta)
-		stone_gain = HEAT_STONE_GAIN
+## 为什么需要它：_process 只认真实帧的 delta，时间轴被 day_night.skip_to() 跳过
+## 250~350 s 时，饥饿/口渴/体温不会自己走。若直接不结算，睡觉就等于「免费保鲜 +
+## 免费回血」，生存压力被一个交互键抹平。
+##
+## 速率与实时 tick **完全同源**：HUNGER_RATE / THIRST_RATE×群落系数×行动系数 /
+## COLD_SLOPE / BODY_RELAX / REGEN_PERIOD。这里只是把积分一次算完，不新增资源，
+## 也不额外给恢复。
+##
+## 口径说明：
+##   · 饥饿/口渴按「先算出各自见底的时刻」，只对见底后的剩余时段折算掉血，
+##     所以空着肚子睡整夜仍会掉血，不会因为跳过时间而免疫；
+##   · 体温按平衡体温做指数靠拢（屋檐保温生效），冷/热伤害用**醒来时的体温**
+##     判断并整段折算——这是批结算与逐帧的唯一近似，误差只在临界线附近。
+func settle_time(seconds: float) -> void:
+	if _dead or seconds <= 0.0:
+		return
+	var hunger_rate := HUNGER_RATE
+	var thirst_rate := THIRST_RATE * _biome_k.x * _thirst_act
+	var t_hunger := seconds
+	if hunger_rate > 0.0:
+		t_hunger = hunger / hunger_rate
+	var t_thirst := seconds
+	if thirst_rate > 0.0:
+		t_thirst = thirst / thirst_rate
+	hunger = maxf(0.0, hunger - hunger_rate * seconds)
+	thirst = maxf(0.0, thirst - thirst_rate * seconds)
 
+	var dmg := 0.0
+	var cause := ""
+	if t_hunger < seconds:
+		dmg += STARVE_DMG * float(int((seconds - t_hunger) / STARVE_PERIOD))
+		cause = "starving"
+	if t_thirst < seconds:
+		dmg += STARVE_DMG * float(int((seconds - t_thirst) / STARVE_PERIOD))
+		if cause == "":
+			cause = "dehydrated"
+
+	# 体温：同一套「体感环境 → 平衡体温 → 指数靠拢」，睡觉在屋檐下所以保温生效。
+	var amb := _feel_temp()
+	var source_gain := 0.0
+	if _fire_near():
+		amb = maxf(amb, FIRE_AMBIENT_C)
+		source_gain = FIRE_GAIN
+	elif _hot_spring_near():
+		amb = maxf(amb, HOT_SPRING_AMBIENT_C)
+		source_gain = HOT_SPRING_GAIN
+	# 与 _tick_warmth 同口径：石环保温区（草原切片奖励）也算棚屋级。
+	var insulation := SHELTER_INSULATION if (_shelter_near() or _warm_zone_near()) else 0.0
+	var target := BODY_NORMAL
+	if amb < COMFORT_LO:
+		target -= (COMFORT_LO - amb) * COLD_SLOPE * (1.0 - insulation)
+	elif amb > COMFORT_HI:
+		target += (amb - COMFORT_HI) * HEAT_SLOPE * (1.0 - insulation)
+	warmth += (target - warmth) * (1.0 - exp(-BODY_RELAX * seconds))
+	if source_gain > 0.0 and warmth < BODY_NORMAL:
+		warmth = minf(BODY_NORMAL, warmth + source_gain * seconds)
+	warmth = clampf(warmth, BODY_MIN, BODY_MAX)
+	if warmth <= BODY_HYPO_DMG:
+		dmg += COLD_DMG * float(int(maxf(0.0, seconds - COLD_GRACE) / COLD_PERIOD))
+		if cause == "":
+			cause = "cold"
+	elif warmth >= BODY_HYPER_DMG:
+		dmg += HEAT_DMG * float(int(maxf(0.0, seconds - HEAT_GRACE) / HEAT_PERIOD))
+		if cause == "":
+			cause = "heat"
+
+	if dmg > 0.0:
+		hp = clampf(hp - dmg, 0.0, MAXV)
+		damaged.emit(dmg, cause)
+		_sfx("hurt")
+		if hp <= 0.0:
+			_dead = true
+			died.emit()
+			_sfx("death")
+	# 回血沿用原有门槛与速率（吃饱、不渴、体温正常）；睡整夜才回得动。
+	if not _dead and hunger >= REGEN_MIN_HUNGER and thirst >= REGEN_MIN_THIRST \
+			and warmth > BODY_HYPO_WARN and warmth < BODY_HYPER_WARN:
+		hp = minf(MAXV, hp + (MAXV / REGEN_PERIOD) * seconds)
+
+	# 起床后计时器清零：睡前的余数不该带进新的一天。
+	_starve_t = 0.0
+	_thirst_t = 0.0
+	_cold_t = 0.0
+	_freeze_grace = 0.0
+	_heat_t = 0.0
+	_heat_grace = 0.0
+	_sent = Vector4(-999.0, -999.0, -999.0, -999.0)
+	_flush_changed()
+
+## 体感环境温度（℃，未叠加火/泉补温）。_tick_warmth 与 settle_time 共用，
+## 保证「实时流失」与「睡觉跳时结算」读的是同一套群系温度/夜色/雨冷/沙漠直射。
+func _feel_temp() -> float:
 	var night := 0.0
 	var rain := 0.0
 	var noon := 0.0
@@ -331,6 +413,21 @@ func _tick_warmth(delta: float) -> void:
 	# 只有沙漠会在正午被太阳顶到中暑线，草原/林地白天仍留在舒适区。
 	if _biome_id == "desert":
 		amb += SUN_HEAT_C * noon
+	return amb
+
+## 体温：先算「当前体感环境温度」，再让核心体温向平衡点靠拢。
+##
+## 体感温度 = 群系白天/夜晚温度按夜色插值 + zone 修正 − 雨冷 + 沙漠正午直射；
+## 火/地热泉会把体感温度抬到舒适区，再按 ℃/秒直接补温。
+## 平衡体温 = 37℃ ± (环境偏离舒适区的温差 × 斜率 × (1−保温))。
+## 保温值来自棚屋：偏移被削弱 75%，但不会把雪夜变成温带。
+func _tick_warmth(delta: float) -> void:
+	var stone_gain := 0.0
+	if _heat_stone_t > 0.0:
+		_heat_stone_t = maxf(0.0, _heat_stone_t - delta)
+		stone_gain = HEAT_STONE_GAIN
+
+	var amb := _feel_temp()
 
 	# 火/泉：体感环境抬到舒适区，避免在火边还被"环境 -20℃"持续抽热。
 	var source_gain := 0.0

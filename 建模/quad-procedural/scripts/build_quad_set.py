@@ -437,7 +437,7 @@ def _canopy_relief(b, start, rng, lobes, base_y=6.0):
     宏观的明暗梯度（0.86~1.08），避免把球簇各自的明暗差异压平。
     """
     for i in range(start, len(b.q)):
-        a, b_, c, d, col = b.q[i]
+        a, b_, c, d, col, *rest = b.q[i]
         p = [b.pos[j] for j in (a, b_, c, d)]
         # Blender 空间是 (x, depth, height)
         cy = sum(v[2] for v in p) * 0.25
@@ -449,7 +449,7 @@ def _canopy_relief(b, start, rng, lobes, base_y=6.0):
         ny = dz * ex - dx * ez
         ny = abs(ny) / max(1e-6, math.sqrt(dx * dx + dy * dy + dz * dz))
         k = 0.86 + 0.22 * t + (0.06 if ny > 0.45 else -0.03)
-        b.q[i] = (a, b_, c, d, tuple(min(1.0, v * k) for v in col))
+        b.q[i] = (a, b_, c, d, tuple(min(1.0, v * k) for v in col), *rest)
 
 
 def build_tree_broad(seed=7):
@@ -814,7 +814,7 @@ def build_tree_young(seed=23):
         bot_c = sh(C_PETAL_D, bk * 0.98)
         cand = []
         for qi in range(i0, i1):
-            a, b_, c, d, _ = b.q[qi]
+            a, b_, c, d, _c0, *rest = b.q[qi]
             p0, p1, p2, p3 = b.pos[a], b.pos[b_], b.pos[c], b.pos[d]
             ax = (p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2])
             bx = (p3[0] - p0[0], p3[1] - p0[1], p3[2] - p0[2])
@@ -830,7 +830,7 @@ def build_tree_young(seed=23):
                 col = bot_c
             else:
                 col = side_c
-            b.q[qi] = (a, b_, c, d, col)
+            b.q[qi] = (a, b_, c, d, col, *rest)
         # 每团 1~2 个亮粉高光点：取最朝上的面，且彼此不共边
         cand.sort(key=lambda t: (-t[0], -t[1]))
         need = 2 if rad >= 1.2 else 1
@@ -838,8 +838,8 @@ def build_tree_young(seed=23):
         for (_up, _yy, qi, vv) in cand:
             if used.intersection(vv):
                 continue
-            a, b_, c, d, _ = b.q[qi]
-            b.q[qi] = (a, b_, c, d, sh(C_PETAL_L, 0.92))
+            a, b_, c, d, _c0, *rest = b.q[qi]
+            b.q[qi] = (a, b_, c, d, sh(C_PETAL_L, 0.92), *rest)
             used.update(vv)
             lit += 1
             if lit >= need:
@@ -2303,6 +2303,14 @@ def build_pit(seed=193):
     # 坑底：六边形拆 2 个 quad，法线朝 +Y
     b.quad(r2[0], r2[3], r2[2], r2[1], sh(C_SOIL_G, 0.50))
     b.quad(r2[0], r2[5], r2[4], r2[3], sh(C_SOIL_G, 0.46))
+    # 埂上 4 团被刨出来的土坷垃：打断正六边形，让坑口像被挖过而不是印出来的
+    for (a, rr, hh) in ((0.45, 0.058, 0.075), (1.95, 0.050, 0.062),
+                        (3.35, 0.064, 0.082), (5.05, 0.046, 0.058)):
+        # 6 棱土坷垃：底埋、腰鼓、顶收 —— 旧版 4 棱台在 q34 下是 4 个方木块
+        revolve(b, [(-0.005, rr * 0.70), (hh * 0.45, rr), (hh, rr * 0.42)],
+                sh(C_SOIL_G, 0.96 if rr > 0.05 else 0.84), seg=6,
+                cx=math.cos(a) * 0.360, cz=math.sin(a) * 0.360,
+                jag=0.16, rng=rng, cap_top=sh(C_SOIL_G, 0.90))
     _center_xz(b)
     return b, "qt_pit"
 
@@ -2328,22 +2336,28 @@ def build_soil_patch(seed=195):
 
 
 def build_pebbles(seed=197):
-    """碎石簇（2026-12-05）：5 颗四棱台小石子散在 0.7 m 内，30 quad / 60 tri。
+    """碎石簇：5 颗不规则小卵石散在 0.7 m 内，90 quad / 180 tri。
 
-    石子走 C_RUIN 冷灰族（与 patch/gravel 同源），在 H87 的草地上靠「无色相」区分
-    ——土是橄榄褐、石是冷灰，两者在色相环上分得开，不会糊成一片。
-    每颗石子一个明度档（0.80 / 1.00 / 1.14 轮转），簇内才有深浅。
+    旧版是 5 个同朝向的四棱台（顶面平、侧面直），q34 下就是 5 块米色方糖。
+    现在每颗改成 7 棱两段鼓形：底环埋进土里、腰最宽、顶环内收并封顶，
+    半径逐顶点抖动，再按 5 个不同高度/色档错开 —— 剪影是石头而不是方块。
+    色相从暖灰 C_RUIN 改到冷灰 C_STONE，与草地（H87）分开。
     """
     rng = random.Random(seed)
     b = Q.QB()
-    cols = (sh(C_RUIN, 0.80), C_RUIN, sh(C_RUIN, 1.14))
-    for i in range(5):
-        a = rng.uniform(0.0, math.tau)
-        d = rng.uniform(0.02, 0.30)
+    cols = (C_STONE_D, C_STONE, sh(C_STONE, 1.16))
+    # 5 个固定方位/半径（不再全靠 rng）：保证簇的占地在 0.6 m 量级，
+    # 与旧版一致，碎石才不会缩成中间一小撮。
+    spots = ((0.35, 0.217, 0.085), (1.55, 0.157, 0.066),
+             (2.85, 0.234, 0.094), (4.05, 0.102, 0.058),
+             (5.25, 0.196, 0.077))
+    for i, (a, d, r) in enumerate(spots):
         x, z = math.cos(a) * d, math.sin(a) * d
-        r = rng.uniform(0.060, 0.120)
-        b.frustum(x, z, -0.012, r * rng.uniform(0.62, 0.90), r, r * 0.52,
-                  cols[i % len(cols)])
+        h = r * rng.uniform(0.72, 1.05)
+        revolve(b, ((-0.014, r * 0.72), (h * 0.42, r),
+                    (h, r * 0.34)),
+                cols[i % len(cols)], seg=7, cx=x, cz=z,
+                jag=0.16, rng=rng, cap_top=sh(cols[i % len(cols)], 1.08))
     _center_xz(b)
     return b, "qt_pebbles"
 
@@ -3524,14 +3538,16 @@ def build_mushroom_cluster(seed=79):
              (-0.15, 0.09, 0.18, 0.14, C_SHROOM, 0.00, 0.110),
              (0.08, -0.18, 0.12, 0.10, C_BERRY, -0.22, 0.100),
              (-0.14, -0.15, 0.14, 0.11, C_SHROOM, 0.33, 0.100)]
-    for (x, z, h, r, col, tilt, cr) in spots:
+    for si, (x, z, h, r, col, tilt, cr) in enumerate(spots):
         lx, lz = rng.uniform(-0.03, 0.03), rng.uniform(-0.03, 0.03)
         i0 = len(b.q)
         # 柄：6 棱细圆台（底半径 0.28r、顶 0.22r），根部压到 +0.005
         revolve(b, [(0.005, r * 0.28), (h, r * 0.22)], sh(C_PLASTER, 0.94),
                 seg=6, cx=x, cz=z)
-        # 盖：球冠 h/r=0.925；上移 0.022 让柄多露一截
-        _plant_cap(b, x + lx, h + 0.007, z + lz, cr, cr * 0.925, col)
+        # 盖：球冠 h/r=0.925；上移 0.022 让柄多露一截。
+        # 2026-12-14：两朵最小的盖用 seg=6，省 32 tri，把 380 收回道具预算 352。
+        _plant_cap(b, x + lx, h + 0.007, z + lz, cr, cr * 0.925, col,
+                   seg=6 if si >= 3 else 8)
         if tilt:
             d = math.hypot(x, z) or 1.0
             _plant_tilt(b, i0, x, 0.006, z, -z / d, x / d, tilt)
@@ -3594,8 +3610,8 @@ def build_deadwood(seed=61):
     def groove(i0, n, idx, k):
         for j in idx:
             qi = i0 + (j % n)
-            a, qb, c, d, col = b.q[qi]
-            b.q[qi] = (a, qb, c, d, sh(col, k))
+            a, qb, c, d, col, *rest = b.q[qi]
+            b.q[qi] = (a, qb, c, d, sh(col, k), *rest)
 
     # 地木 A：沿 X 三段连续扫掠（中间一点下沉 + 向 +z 弓出）
     # 2026-11-08 复核 B8：两段 _prism 各自带独立端盖与逐顶点抖动，插接后
@@ -3714,9 +3730,9 @@ def build_fire(seed=73):
     # 石圈：角度 / 半径 / 尺寸各自抖动，y 参数保持原样
     for i in range(9):
         a = i * math.tau / 9.0 + 0.085 * math.sin(i * 2.1)
-        r = 0.615 + 0.035 * math.cos(i * 1.7)
-        rx = 0.118 + 0.008 * ((i * 5) % 3)
-        rz = 0.108 + 0.014 * ((i * 3) % 2)
+        r = 0.580 + 0.030 * math.cos(i * 1.7)
+        rx = 0.162 + 0.010 * ((i * 5) % 3)
+        rz = 0.150 + 0.012 * ((i * 3) % 2)
         # ① 九块石圈同一个暖石色（旧版每块 0.94~1.12 随机 + 三块 W_L，
         # 俯视像一圈不同材质的白石头），明暗交给 face_shade
         hexa(b, block_pts(math.cos(a) * r, math.sin(a) * r, -0.06, 0.16,
@@ -3726,8 +3742,8 @@ def build_fire(seed=73):
     # 交叉柴（最高点在这里，端点与轴径保持原样）
     for i in range(4):
         a = i * math.tau / 4.0 + 0.4
-        b.beam((math.cos(a) * 0.52, 0.10, math.sin(a) * 0.52),
-               (math.cos(a) * 0.06, 0.44, math.sin(a) * 0.06), 0.055, C_BARK_D)
+        b.beam((math.cos(a) * 0.48, 0.10, math.sin(a) * 0.48),
+               (math.cos(a) * 0.06, 0.40, math.sin(a) * 0.06), 0.046, C_BARK_D)
     # 炭床底层：压扁的浅灰余灰，比炭块低一头
     b.lump((0.0, 0.052, 0.0), 0.148, rng, res=1, squash=0.40, amp=0.22,
            col_top=sh(C_RUIN, 0.94), col_bot=sh(C_RUIN_D, 0.86))
@@ -3746,9 +3762,10 @@ def build_fire(seed=73):
         hexa(b, block_pts(cx, cz, 0.086, 0.124, s, s * 0.80, cx * 5.0, rng,
                           jag=0.22, top=0.46), sh(C_BARK_D, k))
     # 余烬：3 小块 C_LIT 亮档，体积小、贴着炭床，远看是暖色点
-    for (cx, cz, s, k) in ((0.010, 0.002, 0.030, 1.00),
-                           (-0.034, -0.026, 0.024, 1.15),
-                           (0.038, -0.030, 0.020, 1.06)):
+    for (cx, cz, s, k) in ((0.010, 0.002, 0.050, 1.00),
+                           (-0.040, -0.028, 0.040, 1.14),
+                           (0.044, -0.032, 0.034, 1.06),
+                           (-0.006, 0.048, 0.028, 0.96)):
         hexa(b, block_pts(cx, cz, 0.112, 0.136, s, s * 0.86,
                           cx * 4.0 + 0.4, rng, jag=0.16, top=0.55),
              sh(C_LIT, k))
@@ -3786,7 +3803,7 @@ def build_totem(seed=83):
         for sx in (-1, 1):
             b.lump((sx * w * 0.42, y + h * 0.50, -w * 0.92), w * 0.25, rng,
                    res=1, squash=0.85, amp=0.10,
-                   col_top=C_STONE_W_L, col_bot=C_STONE_W)   # ① 暖石眼，不再用冷灰 C_STONE_L
+                   col_top=C_STONE_D, col_bot=C_STONE)   # 冷灰眼珠：与暖木脸拉开明度
         # 鼻梁 / 嘴缝
         b.box(-w * 0.15, y + h * 0.26, -w * 1.16, w * 0.15, y + h * 0.56, -w * 0.74,
               sh(C_BARK_L, 1.02))
@@ -3812,7 +3829,7 @@ def build_totem(seed=83):
         rb = (sx * 0.17, 1.56, 0.0)     # 根下
         mt = (sx * 0.60, 1.80, 0.0)     # 中上
         mb = (sx * 0.60, 1.52, 0.0)     # 中下
-        tp = (sx * 0.86, 1.44, 0.0)     # 翼尖
+        tp = (sx * 0.86, 1.44, 0.0)     # 翼尖（保持 1.72 m 总宽，落位表不变）
         lo = (sx * 0.80, 1.30, 0.0)     # 翼尖下缘
         # ② 两片 11 cm 间距的平面原来没有侧缘，侧视是两张悬空的布片；
         # 现在沿六边形轮廓补 6 条侧缘把它们连成一块有厚度的板（每翼 +6 quad = 12 tri）
@@ -3951,9 +3968,9 @@ def _facet(b, i0, i1, rng, amt=0.14):
     foliage instead of carved stone.
     """
     for qi in range(i0, i1):
-        a1, b1, c1, d1, col = b.q[qi]
+        a1, b1, c1, d1, col, *rest = b.q[qi]
         f = rng.uniform(1.0 - amt, 1.0 + amt)
-        b.q[qi] = (a1, b1, c1, d1, tuple(min(1.0, v * f) for v in col))
+        b.q[qi] = (a1, b1, c1, d1, tuple(min(1.0, v * f) for v in col), *rest)
 
 
 def _clump(b, c, r, rng, col, res=2, squash=1.0, amp=0.26,
@@ -4091,6 +4108,25 @@ def _berry_body(b, rng=None, ys=1.0):
 
 
 # ---- v21「曲线语言」道具/采集物辅助：纯 quad，不引入三角/平滑 ----
+
+def _leaf_strip(b, bx, by, bz, tx, ty, tz, sx, sz, widths,
+                col_a, col_b):
+    """两段四边的披针形叶：基部窄、45% 处最宽、叶尖收成一点。
+
+    旧版叶是等宽的菱形折板（基部与中部同宽），在 q34 下读成绿色箭头。
+    这里用 3 组左右边点（基部 / 中部 / 叶尖），宽度按 0.30 → 1.00 → 0.06
+    收放，仍是 2 quad / 4 tri，只改轮廓。
+    """
+    left, right = [], []
+    for t, w in zip((0.0, 0.45, 1.0), widths):
+        x = bx + (tx - bx) * t
+        y = by + (ty - by) * t
+        z = bz + (tz - bz) * t
+        left.append(b.v(x - sx * w, y, z - sz * w))
+        right.append(b.v(x + sx * w, y, z + sz * w))
+    b.quad(left[0], left[1], right[1], right[0], col_a)
+    b.quad(left[1], left[2], right[2], right[1], col_b)
+
 
 def _prop_berry_ball(b, cx, cy, cz, r, col, seg=6, cheap=False):
     """一颗圆果：绕竖轴的小回转体（腰最宽、顶部压出一圈小凹）。
@@ -4439,51 +4475,51 @@ def build_item_log(b, rng=None):
 
 
 def build_item_flint(b, rng=None):
-    """一块燧石（v21）：八面体切角 —— 上下两个尖 + 一圈八棱腰 + 两处崩口。
+    """一块打制燧石：七棱双锥、腰部最宽、刃缘压一条亮边。
 
-    方盒改成「双锥 + 八棱腰」：腰最宽、上下各收成尖，侧面一圈 8 个硬面；
-    正面几块按角度取明度、背面整圈压暗当风化皮层；两处崩口换成更亮的
-    斜切面，俯视能读出新打下来的石片，而不是河滩上的方砾。
+    旧版用暖棕 C_STONE_W 做成一枚扁圆石饼（0.18×0.12×0.18，48 tri），
+    在 q34 下读成河滩卵石而不是燧石。现在：
+      * 色相改回冷灰 C_STONE 族（燧石断口是蓝灰，不是土棕）；
+      * 七棱而不是八棱，腰环带径向抖动，剪影带崩缺；
+      * 上锥偏心收尖、下锥压平，轮廓不对称，读成打下来的石片；
+      * 两处崩口用 C_STONE_L 亮斜切面点出「新茬」。
+    3 圈环带 + 上下扇面 = 29 quad = 58 tri，单件道具预算 180。
     """
     rng = random.Random(5051)
-    seg = 8
+    seg = 7
 
-    def _ring(y, cx, cz, r, jag=0.0):
+    def _ring(y, cx, cz, r, jag=0.0, rot=0.0):
         out = []
         for i in range(seg):
-            a = i / seg * math.tau
+            a = rot + i / seg * math.tau
             rr = r * (1.0 + (rng.uniform(-jag, jag) if jag else 0.0))
             out.append(b.v(cx + math.cos(a) * rr, y, cz + math.sin(a) * rr))
         return out
 
-    lo = _ring(0.020, 0.004, 0.000, 0.058, 0.07)
-    mid = _ring(0.060, 0.002, 0.002, 0.092, 0.09)
-    up = _ring(0.094, 0.008, -0.004, 0.048, 0.06)
-    bot = b.v(-0.002, -0.008, 0.002)
-    tip = b.v(0.014, 0.115, -0.010)
+    lo = _ring(0.016, 0.004, 0.000, 0.052, 0.10, 0.10)
+    mid = _ring(0.058, -0.004, 0.004, 0.086, 0.13, 0.10)
+    up = _ring(0.094, 0.010, -0.006, 0.044, 0.08, 0.10)
+    bot = b.v(0.000, -0.004, 0.002)
+    tip = b.v(0.022, 0.118, -0.012)
 
-    def _band(lo_row, hi_row, boost, chips):
+    def _band(lo_row, hi_row, boost, chips, dark_side):
         for i in range(seg):
             j = (i + 1) % seg
             a = (i + 0.5) / seg * math.tau
-            lit = 0.76 + 0.44 * (0.5 + 0.5 * math.cos(a - 3.927))
-            base = C_STONE_W_D if math.cos(a - 0.785) > 0.35 else C_STONE_W
+            lit = 0.74 + 0.46 * (0.5 + 0.5 * math.cos(a - 3.927))
+            base = C_STONE_D if math.cos(a - dark_side) > 0.30 else C_STONE
             c = sh(base, lit + boost)
-            if i in chips:                      # 崩口：一块更亮的新茬斜切面
-                c = sh(C_STONE_W_L, 1.16)
+            if i in chips:                      # 崩口：一块更亮的冷灰新茬
+                c = sh(C_STONE_L, 1.14)
             b.quad(lo_row[i], hi_row[i], hi_row[j], lo_row[j], c)
 
-    _band(lo, mid, 0.00, (2,))
-    _band(mid, up, 0.02, (6,))
+    _band(lo, mid, 0.00, (2,), 0.785)
+    _band(mid, up, 0.02, (5,), 0.785)
     for k in range(0, seg, 2):
         b.quad(lo[k], lo[(k + 1) % seg], lo[(k + 2) % seg], bot,
-               sh(C_STONE_W_D, 0.90))
-        # ① 顶锥与腰身同属一个暖石族，只提 4%（旧版 W_L×1.02 与 W_D 差 3 档）
+               sh(C_STONE_D, 0.88))
         b.quad(up[k], tip, up[(k + 2) % seg], up[(k + 1) % seg],
-               sh(C_STONE_W, 1.04))
-
-    # ③ 原「崩口碎屑」两块（x=±0.13、底面悬空 2 cm）无处插接，直接删除：
-    # 崩口本身已经由腰部的亮斜切面表达，碎屑不参与造型
+               sh(C_STONE, 1.06))
 
 
 def build_item_berry(b, rng=None):
@@ -4508,12 +4544,14 @@ def build_item_berry(b, rng=None):
                             (0.012, 0.046, -0.050, 0.024)):
         _prop_berry_ball(b, cx, cy, cz, r, C_BERRY, seg=6)
 
-    # 两片小叶：小六面体，不用 blade_quad（俯视下平片读作"绿旗"）
-    for (lx, ly, lz, lr, k) in ((-0.064, 0.028, 0.030, 0.019, 1.06),
-                                (0.042, 0.072, 0.012, 0.016, 1.14)):
-        hexa(b, block_pts(lx, lz, ly - lr * 0.30, ly + lr * 0.40, lr, lr,
-                          rng.uniform(0.0, math.tau), rng, jag=0.26, top=0.52),
-             sh(C_LEAF, k))
+    # 两片小叶：披针形 2 quad（基部窄、中部最宽、叶尖收点）。
+    # 旧版是六面体小绿块，q34 下读成两颗绿色方糖；叶子不参与 70/20/10 的 10%。
+    _leaf_strip(b, -0.048, 0.026, 0.022, -0.086, 0.014, 0.054,
+                0.62, 0.78, (0.006, 0.020, 0.001),
+                sh(C_LEAF, 1.02), sh(C_LEAF_D, 0.94))
+    _leaf_strip(b, 0.040, 0.076, 0.012, 0.076, 0.058, -0.026,
+                -0.58, 0.81, (0.005, 0.018, 0.001),
+                sh(C_LEAF, 1.06), sh(C_LEAF_D, 0.96))
 
 
 def build_item_mushroom(seed=149):
@@ -4553,11 +4591,16 @@ def build_item_fiber(b, rng=None):
         h = rng.uniform(0.24, 0.30)
         lean = rng.uniform(0.18, 0.30) * h
         x1, z1 = x0 + math.cos(a) * lean, z0 + math.sin(a) * lean
-        col = C_DRY_M if i % 2 == 0 else C_DRY_L
+        col = (C_DRY_D, C_DRY_M, C_DRY_L)[i % 3]
         b.beam((x0, 0.0, z0), (x1, h, z1), 0.0034, sh(col, 0.96))
-    # 扎带：中段一圈八棱草绳，半径按秆束收拢后的实际外径给，别让它悬空
-    band_rings = [(0.098, 0.056), (0.116, 0.054)]
-    revolve(b, band_rings, sh(C_DRY_D, 1.02), seg=8, cap_top=sh(C_DRY_D, 0.96))
+    # 两道扎带：上宽下窄，深褐草绳压在秆束收拢处。旧版是一圈带顶盖的浅色
+    # 八棱台，远看像套了一只木环；现在去掉顶盖，改成两道真正的绳箍。
+    revolve(b, [(0.092, 0.052), (0.106, 0.049)], sh(C_BARK, 1.04), seg=8,
+            cap_top=None)
+    revolve(b, [(0.132, 0.044), (0.144, 0.041)], sh(C_BARK, 1.14), seg=8,
+            cap_top=None)
+    # 绳结：扎带外侧一小块，给「捆过」一个可读的落点
+    b.frustum(0.044, 0.020, 0.100, 0.122, 0.011, 0.007, sh(C_BARK, 1.22))
     return b, "qt_item_fiber"
 
 
@@ -4617,7 +4660,7 @@ def build_harvest_fiber_depleted(b, rng=None):
                sh(C_DRY_D, 0.92 + 0.06 * (i % 3)), up=(0, 0, 1))
         t = 0.93
         b.beam((x + ox * t, h * t, z + oz * t), (x + ox, h, z + oz), 0.0060,
-               sh(C_DRY_L, 1.06), up=(0, 0, 1))
+               sh(C_DRY_L, 0.96), up=(0, 0, 1))
     # 地上散落三片割下来的干叶：采过的痕迹
     for (ax, az, bx, bz) in ((-0.150, 0.040, -0.075, 0.105),
                              (0.060, -0.140, 0.150, -0.085),
@@ -4639,15 +4682,20 @@ def build_clay_pit(b, rng=None):
     # 坑心：湿黏土的深色八边形，比埂顶低 10~15 cm，读成真正的凹坑
     revolve(b, [(0.042, 0.520), (0.062, 0.500)], sh(C_CLAY_D, 0.68),
               seg=8, cap_top=sh(C_CLAY_D, 0.62))
-    # 土埂：8 段高台，围住坑口；高度有起伏，避免像机器挖的圆坑
+    # 土埂：8 段高台，围住坑口；高度有起伏，避免像机器挖的圆坑。
+    # 2026-12-14：原来 8 块彼此留 4~6 cm 缝，q34 下是 8 只分开的土方块。
+    # 现在半径收到 0.60、半宽加到 0.12~0.16，相邻块互相压住，读成一圈土埂。
     for i in range(8):
         a = math.tau * (i + 0.5) / 8
-        rad = 0.640
+        rad = 0.600
         x, z = math.cos(a) * rad, math.sin(a) * rad
-        h = rng.uniform(0.155, 0.220)
-        rr = rng.uniform(0.080, 0.110)
-        b.frustum(x, z, 0.010, h, rr, rr * 0.66,
+        h = rng.uniform(0.150, 0.205)
+        rr = rng.uniform(0.125, 0.160)
+        b.frustum(x, z, 0.006, h, rr, rr * 0.74,
                   sh(C_SOIL, 1.02 + 0.12 * ((i * 5) % 3) / 2.0))
+    # 坑口内壁：一圈更暗的湿泥，把「埂」和「坑心」分开
+    revolve(b, [(0.020, 0.560), (0.046, 0.540)], sh(C_CLAY_D, 0.74),
+            seg=8, cap_top=None)
     # 3 块刚挖出的湿黏土团：大、亮、露出埂口，才是「可挖」的主信号
     for k, (cx, cz, r, hh) in enumerate((
             (0.20, -0.12, 0.145, 0.200),
@@ -4672,13 +4720,10 @@ def build_clay_pot(b, rng=None):
     revolve(b, [(0.000, 0.056), (0.014, 0.050)], sh(C_POT_D, 0.94),
               seg=8, cap_top=sh(C_POT_D, 0.92))
     # 口沿内壁：低一圈的暗赤陶，俯视能看出「口是开的」
-    revolve(b, [(0.292, 0.089), (0.268, 0.062)], sh(C_POT_D, 0.88),
-              seg=8, cap_top=sh(C_POT_D, 0.80))
-    # 腹部两道浅色弦纹，给回转体一点手工感
-    revolve(b, [(0.120, 0.1335), (0.132, 0.1330)], sh(C_POT_L, 1.02),
-              seg=8, cap_top=None)
-    revolve(b, [(0.196, 0.1095), (0.208, 0.1060)], sh(C_POT_L, 1.02),
-              seg=8, cap_top=None)
+    revolve(b, [(0.292, 0.089), (0.252, 0.058)], sh(C_POT_D, 0.62),
+              seg=8, cap_top=sh(C_POT_D, 0.54))
+    # 2026-12-14：两道外凸弦纹在 8 棱体上无论怎么压暗都会读成一圈「箍」，
+    # 直接去掉；口沿内壁的暗面 + 鼓腹转折已经能分开色块。
     return b, "qt_clay_pot"
 
 
@@ -4708,92 +4753,43 @@ def build_harvest_berry_full(b, rng=None):
                    sh(C_BARK, 0.96 if i == 0 else (0.92 if i == 1 else 0.88)),
                    up=(0, 0, 1))
 
-    # 互生小叶：每根枝 3 片，左右交替，2 quad 折板
+    # 互生小叶：每根枝 2 片，左右交替。2 quad 的披针形（基部窄、中部最宽、
+    # 叶尖收成点），不是旧版等宽菱形折板 —— 后者在 q34 下读成绿色箭头。
     for k, pts in enumerate(P):
-        for j in range(3):
+        for j in range(2 if k < 4 else 1):
             if j == 0:
-                t, pa, pb = 0.30, pts[1], pts[2]
-            elif j == 1:
-                t, pa, pb = 1.00, pts[1], pts[2]
+                t, pa, pb = 0.55, pts[1], pts[2]
             else:
-                t, pa, pb = 0.55, pts[2], pts[3]
+                t, pa, pb = 0.92, pts[2], pts[3]
             px = pa[0] + (pb[0] - pa[0]) * t
             py = pa[1] + (pb[1] - pa[1]) * t
             pz = pa[2] + (pb[2] - pa[2]) * t
             side = 1.0 if (k + j) % 2 == 0 else -1.0
             la = ANG[k] + side * 0.98
-            ln = 0.070 + 0.008 * ((k + j) % 3)
-            hw = 0.016 + 0.002 * ((k * 2 + j) % 2)
+            ln = 0.086 + 0.007 * ((k + j) % 2)
+            hw = 0.017 + 0.0015 * ((k * 2 + j) % 2)
             dx, dz = math.cos(la), math.sin(la)
             bx, bz = px + dx * 0.008, pz + dz * 0.008
             tx, tz = bx + dx * ln, bz + dz * ln
-            ty = py - ln * 0.20
-            sx, sz = -dz * hw, dx * hw
-            lb = b.v(bx - sx, py + 0.001, bz - sz)
-            mb = b.v(bx, py + 0.004, bz)
-            rb = b.v(bx + sx, py + 0.001, bz + sz)
-            lt = b.v(tx - sx * 0.45, ty, tz - sz * 0.45)
-            mt = b.v(tx, ty + 0.003, tz)
-            rt = b.v(tx + sx * 0.45, ty, tz + sz * 0.45)
-            b.quad(lb, mb, mt, lt, sh(C_LEAF_L, 1.02))
-            b.quad(mb, rb, rt, mt, sh(C_LEAF_D, 0.94))
+            ty = py - ln * 0.38
+            _leaf_strip(b, bx, py + 0.002, bz, tx, ty, tz, -dz, dx,
+                        (hw * 0.30, hw, hw * 0.06),
+                        sh(C_LEAF_L, 0.98), sh(C_LEAF_L, 0.94))
 
-    # 果：两串 3 颗 + 1 颗单挂，果柄细 0.008、更暗
-    for (k, n) in ((1, 3), (3, 3), (5, 1)):
-        pa, pb = P[k][1], P[k][2]
-        qx, qy, qz = (pa[0] + (pb[0] - pa[0]) * 0.72,
-                      pa[1] + (pb[1] - pa[1]) * 0.72,
-                      pa[2] + (pb[2] - pa[2]) * 0.72)
+    # 果：三串各 3 颗（上 2 下 1）+ 1 颗单挂，共 10 颗。果子用 2 环带 cheap
+    # 回转体（12 quad），果串整体外廓探出枝叶，采空态从剪影就能分辨。
+    for (k, n, yy) in ((0, 3, 0.300), (2, 3, 0.330), (4, 1, 0.285)):
         ca, sa = math.cos(ANG[k]), math.sin(ANG[k])
-        drop = 0.010 if n == 1 else 0.020
-        b.beam((qx, qy, qz), (qx, qy - drop, qz), 0.004,
-               sh(C_BARK, 0.74), up=(0, 0, 1))
-        for m in range(n):
-            r = 0.019 + 0.0025 * ((k + m) % 3)
-            by = qy - drop - r * 0.55 - m * r * 1.30   # ③ 原 1.62r：相邻两颗在 3.7/5.4 mm 处悬空
-            revolve(b, ((by - r * 0.96, r * 0.14),
-                        (by - r * 0.10, r * 1.00),
-                        (by + r * 0.96, r * 0.12)),
-                    None, seg=6, cx=qx + ca * 0.012 * m, cz=qz + sa * 0.012 * m,
-                    cols=(sh(C_BERRY, 0.78), sh(C_BERRY, 1.10)))
-
-    # 果串团块（2026-12-09，剪影体检 P0#4）：满果与采空原本 IoU 0.918 ——
-    # 采空版用的是同一副枝/叶骨架只去掉果子，而单颗果子半径只有 1.9~2.4cm
-    # 且垂在枝下，剪影里根本探不出来，玩家无法从轮廓判断这丛还能不能采。
-    # 这里在冠顶加三团**大果串**：半径 5~6cm 的球团，探出枝叶骨架之外。
-    #
-    # 2026-12-14：单个大球渲出来像挂了三个红灯笼（太圆太规整、看不出是浆果）。
-    # 改成**每串 3 颗小果堆成的果串**（上 2 + 下 1），整体外廓和原来的大球相当，
-    # 但能看出是一颗一颗的浆果。面数按 480 tri 预算收敛：3 串 × 3 颗 × seg6 × 2 环带。
-    for (k, rr, yy) in ((0, 0.058, 0.300), (2, 0.052, 0.330), (4, 0.060, 0.285)):
-        ca, sa = math.cos(ANG[k]), math.sin(ANG[k])
-        cx, cz = ca * 0.150, sa * 0.150
-        br = rr * 0.56          # 单颗果半径
-        dx, dz = -sa, ca        # 果串横向（垂直于枝的径向）
-        for (ox, oy) in ((br * 0.86, 0.0), (-br * 0.86, 0.0), (0.0, -br * 1.55)):
-            revolve(b, ((yy + oy - br * 0.96, br * 0.16),
-                        (yy + oy - br * 0.10, br * 1.00),
-                        (yy + oy + br * 0.96, br * 0.14)),
-                    None, seg=6, cx=cx + dx * ox, cz=cz + dz * ox,
-                    cols=(sh(C_BERRY, 0.74), sh(C_BERRY, 1.08)))
-        # 果串顶上一小簇叶子盖住上沿，让它读成「果串」而不是「挂了几个球」
-        for m in range(3):
-            la = ANG[k] + m * 2.094
-            lx, lz = math.cos(la), math.sin(la)
-            b.quad(b.v(cx, yy + rr * 0.85, cz),
-                   b.v(cx + lx * rr * 0.9, yy + rr * 0.45, cz + lz * rr * 0.9),
-                   b.v(cx + lx * rr * 1.25, yy + rr * 0.20, cz + lz * rr * 1.25),
-                   b.v(cx + lx * rr * 0.35, yy + rr * 0.75, cz + lz * rr * 0.35),
-                   sh(C_LEAF_D, 0.90))
-        # 果串顶上一小簇叶子盖住团块上沿，让它读成「果串」而不是「挂了三个球」
-        for m in range(3):
-            la = ANG[k] + m * 2.094
-            lx, lz = math.cos(la), math.sin(la)
-            b.quad(b.v(cx, yy + rr * 1.05, cz),
-                   b.v(cx + lx * rr * 0.9, yy + rr * 0.55, cz + lz * rr * 0.9),
-                   b.v(cx + lx * rr * 1.25, yy + rr * 0.30, cz + lz * rr * 1.25),
-                   b.v(cx + lx * rr * 0.35, yy + rr * 0.95, cz + lz * rr * 0.35),
-                   sh(C_LEAF_D, 0.90))
+        cx, cz = ca * 0.168, sa * 0.168
+        dx, dz = -sa, ca
+        r = 0.024 if n > 1 else 0.027
+        if n == 1:
+            offs = ((0.0, -0.006),)
+        else:
+            offs = ((r * 0.90, 0.008), (-r * 0.90, 0.008), (0.0, -r * 1.45))
+        for (ox, oy) in offs:
+            _prop_berry_ball(b, cx + dx * ox, yy + oy, cz + dz * ox, r,
+                             C_BERRY, seg=6, cheap=False)
 
     # 整体对齐到旧版 min y（逐位一致）
     lo = min(p[2] for p in b.pos)
@@ -4852,26 +4848,17 @@ def build_harvest_berry_depleted(b, rng=None):
             pz = pa[2] + (pb[2] - pa[2]) * t
             side = 1.0 if (k + j) % 2 == 0 else -1.0
             la = ANG[k] + side * 0.98
-            # 2026-12-14：采空版原本叶子和满果版逐字一致，但满果版有果串团块顶着、
-            # 叶子只是陪衬；采空后没有果，叶子成了唯一的内容 —— 原来的叶几乎水平
-            # （只下垂 0.2L）、半宽只有 1.6cm，在 q34 下侧过来只剩几根细绿线，
-            # 整丛看着光秃秃不像植物。这里把叶加宽到 2.3cm、加长到 8.5cm 并下垂
-            # 0.42L，让它读成「一片片垂着的叶子」。
-            ln = 0.085 + 0.008 * ((k + j) % 3)
-            hw = 0.023 + 0.002 * ((k * 2 + j) % 2)
+            # 叶形与满果版统一：披针形 2 quad，基部窄、中部最宽、叶尖收点。
+            # 采空后叶是唯一内容，下垂 0.42L、长度 8.5cm，读成一片片垂叶。
+            ln = 0.092 + 0.007 * ((k + j) % 3)
+            hw = 0.018 + 0.002 * ((k * 2 + j) % 2)
             dx, dz = math.cos(la), math.sin(la)
             bx, bz = px + dx * 0.008, pz + dz * 0.008
             tx, tz = bx + dx * ln, bz + dz * ln
             ty = py - ln * 0.42
-            sx, sz = -dz * hw, dx * hw
-            lb = b.v(bx - sx, py + 0.001, bz - sz)
-            mb = b.v(bx, py + 0.004, bz)
-            rb = b.v(bx + sx, py + 0.001, bz + sz)
-            lt = b.v(tx - sx * 0.45, ty, tz - sz * 0.45)
-            mt = b.v(tx, ty + 0.003, tz)
-            rt = b.v(tx + sx * 0.45, ty, tz + sz * 0.45)
-            b.quad(lb, mb, mt, lt, sh(C_LEAF_L, 1.02))
-            b.quad(mb, rb, rt, mt, sh(C_LEAF_D, 0.94))
+            _leaf_strip(b, bx, py + 0.002, bz, tx, ty, tz, -dz, dx,
+                        (hw * 0.30, hw, hw * 0.06),
+                        sh(C_LEAF_L, 0.96), sh(C_LEAF_L, 0.92))
 
     # 果没了，枝下留 4 根 1 cm 的细枝头（与满态果柄同位）
     for (k, drop) in ((1, 0.011), (3, 0.011), (5, 0.011), (0, 0.010)):
@@ -4933,21 +4920,21 @@ def build_harvest_shroom_full(seed=173):
         # 弯曲交给整朵的 _plant_tilt，不再在柄内部留接缝。
         revolve(b, ((GROUND - 0.004, base_r), (y_mid, mid_r),
                     (stem_top, cr * 0.30 * 0.86)),
-                sh(C_PLASTER, 0.94), seg=8, cx=cx, cz=cz)
+                sh(C_PLASTER, 0.80), seg=8, cx=cx, cz=cz)
         # 盖：内圈暗带（菌褶）→ 盖缘浅 → 盖顶深
         if kind == 0:
             rings = ((yb + ch * 0.12, cr * 0.14), (yb, cr * 0.88),
                      (yb + ch * 0.46, cr * 0.74), (yb + ch * 1.00, cr * 0.05))
         elif kind == 1:
             rings = ((yb + ch * 0.18, cr * 0.14), (yb, cr * 0.97),
-                     (yb + ch * 0.30, cr * 0.90), (yb + ch * 1.00, cr * 0.05))
+                     (yb + ch * 0.32, cr * 0.90), (yb + ch * 1.00, cr * 0.05))
         else:
             rings = ((yb + ch * 0.22, cr * 0.14), (yb, cr * 0.86),
-                     (yb + ch * 0.15, cr * 1.02), (yb + ch * 0.98, cr * 0.05))
+                     (yb + ch * 0.16, cr * 1.02), (yb + ch * 0.98, cr * 0.05))
         revolve(b, rings, None, seg=10, cx=cx + dx * bend, cz=cz + dz * bend,
-                cols=(sh(C_BARK_L, 0.60), sh(C_SHROOM, 1.08),
-                      sh(C_SHROOM, 0.82)),
-                cap_top=sh(C_SHROOM, 0.82))
+                cols=(sh(C_BARK_L, 0.52), sh(C_SHROOM, 1.02),
+                      sh(C_SHROOM, 0.76)),
+                cap_top=sh(C_SHROOM, 0.76))
         # 整朵从根部倾斜（8~15°），轴取倾向的垂线
         _plant_tilt(b, i0, cx, GROUND, cz, dz, -dx, tilt)
 
@@ -4988,7 +4975,7 @@ def build_harvest_shroom_depleted(seed=177):
         dx, dz = math.cos(da), math.sin(da)
         i0 = len(b.q)
         _prop_cut_stump(b, cx, cz, GROUND, h, mid_r * 1.35, mid_r * 0.98, 0.36,
-                        sh(C_PLASTER, 0.84), sh(C_PLASTER, 1.06), seg=8)
+                        sh(C_PLASTER, 0.74), sh(C_PLASTER, 0.92), seg=8)
         _plant_tilt(b, i0, cx, GROUND, cz, dz, -dx, math.radians(tdeg))
 
     revolve(b, ((GROUND, 0.168), (GROUND + 0.018, 0.142),

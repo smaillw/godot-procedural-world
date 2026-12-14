@@ -15,6 +15,10 @@ extends Node
 ## v2（2026-11-05，无限世界）：新增 "world" 段记录世界种子。
 ## 旧版（v1）存档里没有种子，读回来会落在「同一个坐标、另一片地形」上，
 ## 所以宁可直接拒绝，也不要让玩家在错误的星球上复活。
+##
+## 2026-12-14 腐坏：**刻意不升 v3**。新增的 `inventory_fresh` 与木箱 state 里的
+## `fresh` 都是可选字段——旧 v2 存档缺它们时按「食物刚采到」补齐，新存档被
+## 旧版本读到也只会忽略未知键。结构没有变化，升版本反而会把现有 v2 档全部拒之门外。
 const VERSION := 2
 const SAVE_DIR := "user://saves"
 ## 自动存档间隔（秒）
@@ -115,6 +119,8 @@ func save_game(slot: int = 0) -> bool:
 	}
 	data["player"] = _collect_player()
 	data["inventory"] = _collect_inventory()
+	# 鲜度单独存：inventory 段仍是纯 kind→数量，旧档/旧代码读它不会撞到非整数字段。
+	data["inventory_fresh"] = _collect_inventory_fresh()
 	data["systems"] = _collect_systems()
 	data["structures"] = _collect_structures()
 	data["campfires"] = _collect_campfires()
@@ -182,8 +188,9 @@ func load_game(slot: int = 0) -> bool:
 	_apply_system("day_night", data.get("systems", {}).get("day_night", {}))
 	# ---- 2. 玩家位置
 	_apply_player(data.get("player", {}))
-	# ---- 3. 背包
+	# ---- 3. 背包（先数量、再鲜度；顺序不能反，鲜度只登记已有物品）
 	_apply_inventory(data.get("inventory", {}))
+	_apply_inventory_fresh(data.get("inventory_fresh", {}))
 	# ---- 4. 各玩法系统
 	var systems: Dictionary = data.get("systems", {})
 	var restored: Array = ["day_night"]
@@ -224,6 +231,20 @@ func _collect_inventory() -> Dictionary:
 	var out := {}
 	for k in (c as Dictionary):
 		out[String(k)] = int((c as Dictionary)[k])
+	return out
+
+## 背包里各食物的剩余鲜度（秒）。旧档没有这一段 → 返回空字典，
+## inventory.load_fresh_state() 会把已有食物按满鲜度补齐。
+func _collect_inventory_fresh() -> Dictionary:
+	var inv := get_tree().get_first_node_in_group(&"inventory")
+	if inv == null or not inv.has_method("fresh_state"):
+		return {}
+	var f = inv.call("fresh_state")
+	if not (f is Dictionary):
+		return {}
+	var out := {}
+	for k in (f as Dictionary):
+		out[String(k)] = float((f as Dictionary)[k])
 	return out
 
 ## 各系统的 save_state()。返回值不是 Dictionary 就跳过（契约 §7：缺失不报错）
@@ -335,6 +356,17 @@ func _apply_inventory(d) -> void:
 		for k in counts:
 			tot += int(counts[k])
 		inv.emit_signal("changed", counts, tot, int(inv.get("capacity")))
+
+## 鲜度恢复。空字典（旧档）也要调用：load_fresh_state 会据此把现有食物按满鲜度补齐，
+## 否则 fresh 表停在上一局/空状态，读档后第一次 tick 可能整包烂掉。
+func _apply_inventory_fresh(d) -> void:
+	var inv := get_tree().get_first_node_in_group(&"inventory")
+	if inv == null or not inv.has_method("load_fresh_state"):
+		return
+	if d is Dictionary:
+		inv.call("load_fresh_state", d)
+	else:
+		inv.call("load_fresh_state", {})
 
 func _apply_system(group: String, d) -> void:
 	if not (d is Dictionary) or (d as Dictionary).is_empty():
