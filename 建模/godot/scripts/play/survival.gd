@@ -220,6 +220,8 @@ var _heat_stone_t := 0.0
 var _spring_mark_t := 0.0
 ## 口渴的动态倍率（行动 × 曝晒 × 低温省水），每帧算。
 var _thirst_act := 1.0
+## 已完成的群落切片奖励（"" / "warm" / "water"），每帧从地标 meta 读一次。
+var _slice_reward := ""
 var _last_p3 := Vector3.ZERO
 var _has_last_p3 := false
 ## 失温缓冲计时（核心体温跌破 30℃ 后先累计到 COLD_GRACE 才开始扣血）。
@@ -269,11 +271,14 @@ func _process(delta: float) -> void:
 
 	_refresh_biome(delta)
 	_update_thirst_act(delta)
+	_slice_reward = _slice_reward_near()
 	hunger = maxf(0.0, hunger - HUNGER_RATE * delta)
 	# 口渴速率按群落系数放大（BIOME_DESIGN_V2 §4.4）：旱原 1.35 / 湖畔 0.85。
 	# 再乘动态因子（行动/曝晒/低温），所以"站着发呆"和"满速赶路"不是同一条消耗曲线。
 	# 只乘消耗、不乘补给——补给量（35 / 45 / 25）是"一次喝多少"，属于物品侧。
-	thirst = maxf(0.0, thirst - THIRST_RATE * _biome_k.x * _thirst_act * delta)
+	# 湖畔/沙漠切片完成后，地标圈内再省 20% 口渴（reward=water）。
+	var slice_k := 0.80 if _slice_reward == "water" else 1.0
+	thirst = maxf(0.0, thirst - THIRST_RATE * _biome_k.x * _thirst_act * slice_k * delta)
 	# 陶罐蓄水：离水且口渴见底时自动喝一口（不占按键，补的是「走到没水的地方」那段空窗）
 	if _pot_charge > 0 and thirst <= 30.0 and not _water_near():
 		_pot_charge = 0
@@ -342,9 +347,9 @@ func _tick_warmth(delta: float) -> void:
 	source_gain = maxf(source_gain, stone_gain)
 
 	# 棚屋保温：削弱环境温差对平衡体温的影响；不改变当前体温。
-	# 草原切片完成后，风语石环环内也提供同一档保温（只有 done=true 才生效）。
+	# 切片完成后，reward=warm 的地标圈内也提供同一档保温（只有 done=true 才生效）。
 	var insulation := SHELTER_INSULATION if _shelter_near() else 0.0
-	if _slice_shrine_near():
+	if _slice_reward == "warm":
 		insulation = maxf(insulation, SHELTER_INSULATION)
 	var target := BODY_NORMAL
 	if amb < COMFORT_LO:
@@ -384,12 +389,13 @@ func _mark_spring() -> void:
 	if ws != null and ws.has_method("mark_evidence"):
 		ws.call("mark_evidence", "hot_spring")
 
-## 草原切片完成后，风语石环环内给棚屋级保温。
+## 已完成的群落切片奖励：地标 meta 里写 reward=warm/water。
 ## 只认 done=true 的地标；旧存档没有这个 meta 时不会白拿收益。
-func _slice_shrine_near() -> bool:
+## 旧草原地标没有 reward 字段，按 warm 处理，保持旧档行为不变。
+func _slice_reward_near() -> String:
 	var p := _player_node
 	if p == null:
-		return false
+		return ""
 	for s in get_tree().get_nodes_in_group(&"slice_shrine"):
 		var n3 := s as Node3D
 		if n3 == null or not is_instance_valid(n3):
@@ -400,8 +406,8 @@ func _slice_shrine_near() -> bool:
 		if n3.get_meta(&"radius", null) != null:
 			r = float(n3.get_meta(&"radius"))
 		if p.global_position.distance_to(n3.global_position) <= r:
-			return true
-	return false
+			return String(n3.get_meta(&"reward", "warm"))
+	return ""
 
 ## 玩家附近是否有玩家自建的棚屋。棚屋是 building.gd 生成的 structure；
 ## 用组而不是类型，避免生存系统反向依赖建筑脚本。

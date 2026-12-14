@@ -576,7 +576,7 @@ func _draw_blips(c: Control, ctr: Vector2, rad: float) -> void:
 			continue
 		c.draw_circle(p as Vector2, 2.5, C_CAMP)
 
-	# ---- 草原切片地标（风语石环）：菱形，远近都能认出「那里有个地方」
+	# ---- 群落切片地标：菱形，颜色由地标 meta 给（每群落一色），远近都能认出「那里有个地方」
 	for n in get_tree().get_nodes_in_group(&"slice_shrine"):
 		if not (n is Node3D):
 			continue
@@ -584,6 +584,9 @@ func _draw_blips(c: Control, ctr: Vector2, rad: float) -> void:
 		if sp == null or (sp as Vector2).distance_to(ctr) > rad - 3.0:
 			continue
 		var sc := sp as Vector2
+		var col := C_SLICE
+		if n.has_meta(&"color"):
+			col = n.get_meta(&"color")
 		var arm := 4.2
 		var ol := PackedVector2Array([
 			sc + Vector2(0, -arm - 1.4), sc + Vector2(arm + 1.4, 0),
@@ -594,7 +597,7 @@ func _draw_blips(c: Control, ctr: Vector2, rad: float) -> void:
 			sc + Vector2(0, arm), sc + Vector2(-arm, 0),
 		])
 		c.draw_colored_polygon(ol, C_OUTLINE)
-		c.draw_colored_polygon(dia, C_SLICE)
+		c.draw_colored_polygon(dia, col)
 
 	# ---- 建筑
 	for n in get_tree().get_nodes_in_group(&"structure"):

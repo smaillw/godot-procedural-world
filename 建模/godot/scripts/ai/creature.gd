@@ -230,6 +230,10 @@ var _guard: bool = false
 var _guard_home: Vector3 = Vector3.ZERO
 var _guard_hp_scale: float = 1.0
 var _guard_dmg_scale: float = 1.0
+## 领地半径。默认值 = 草原石环的 11/6.5/24；其他群落切片由 world_gen 覆盖。
+var _guard_alert_r: float = GUARD_ALERT_R
+var _guard_attack_r: float = GUARD_ATTACK_R
+var _guard_leash: float = GUARD_LEASH
 var _state: int = State.WANDER
 var _state_t: float = 0.0
 
@@ -375,13 +379,19 @@ func setup(kind: String) -> void:
 		# 兜底：万一有人先 add_child 再 setup，就把已经建好的外形拆了重来
 		_rebuild()
 
-## 守环野猪专用入口（world_gen 在 add_child 之前调用）。
-## 只缩这一只的 HP/伤害，并给它一个「家」；普通 boar 不调这里，行为不变。
-func setup_guard(home: Vector3, hp_scale: float = 0.62, dmg_scale: float = 0.60) -> void:
+## 切片守卫生成入口（world_gen 在 add_child 之前调用）。
+## 只缩这一只的 HP/伤害，并给它一个「家」；普通生物不调这里，行为不变。
+## alert/attack/leash 可省略：默认仍是草原石环的 11/6.5/24。
+func setup_guard(home: Vector3, hp_scale: float = 0.62, dmg_scale: float = 0.60,
+		alert_r: float = GUARD_ALERT_R, attack_r: float = GUARD_ATTACK_R,
+		leash: float = GUARD_LEASH) -> void:
 	_guard = true
 	_guard_home = home
 	_guard_hp_scale = hp_scale
 	_guard_dmg_scale = dmg_scale
+	_guard_alert_r = maxf(2.0, alert_r)
+	_guard_attack_r = maxf(1.5, attack_r)
+	_guard_leash = maxf(8.0, leash)
 	_apply_spec()
 
 func _ready() -> void:
@@ -529,6 +539,22 @@ func _sense() -> void:
 		return
 	var dist := global_position.distance_to(pl.global_position)
 	var sense := float(_spec["sense"])
+	# 切片守卫（野猪或狼变体）：地标是它的窝。警戒/攻击/脱战半径按个体配置，
+	# 普通生物不设 _guard，仍走下面各物种的原有感知。
+	if _guard:
+		var home_d := Vector2(global_position.x - _guard_home.x,
+			global_position.z - _guard_home.z).length()
+		if dist <= _guard_attack_r:
+			if _state != State.ATTACK:
+				_enter_attack()
+			return
+		if dist <= _guard_alert_r:
+			if _state == State.WANDER and _alert_cd <= 0.0:
+				_enter_alert()
+			return
+		if home_d > _guard_leash or dist > float(_spec["give_up"]):
+			_enter_wander()
+		return
 	match _kind:
 		"deer":
 			# 鹿有警戒但不上前：8m 内先抬头盯一会儿（ALERT），3.5m 内直接撒腿跑。
@@ -540,22 +566,6 @@ func _sense() -> void:
 			elif dist < sense and _state == State.WANDER and _alert_cd <= 0.0:
 				_enter_alert()
 		"boar":
-			# 守环野猪：石环是它的窝。进 11 m 警戒、进 6.5 m 直接顶；
-			# 被拉出 24 m 或超过 give_up 就回窝。只有 _guard 个体走这条。
-			if _guard:
-				var home_d := Vector2(global_position.x - _guard_home.x,
-					global_position.z - _guard_home.z).length()
-				if dist <= GUARD_ATTACK_R:
-					if _state != State.ATTACK:
-						_enter_attack()
-					return
-				if dist <= GUARD_ALERT_R:
-					if _state == State.WANDER and _alert_cd <= 0.0:
-						_enter_alert()
-					return
-				if home_d > GUARD_LEASH or dist > float(_spec["give_up"]):
-					_enter_wander()
-				return
 			# 普通野猪平时温吞：玩家进圈只抬头看一眼（ALERT），不主动撞；
 			# 真被打了才顶回来（见 hurt()）。
 			if dist < sense and _state == State.WANDER and _alert_cd <= 0.0:
