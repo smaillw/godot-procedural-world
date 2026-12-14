@@ -1,0 +1,130 @@
+[gd_scene load_steps=12 format=3]
+
+[ext_resource type="Script" path="res://scripts/world_gen.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/player.gd" id="2"]
+[ext_resource type="Script" path="res://scripts/day_night.gd" id="3"]
+[ext_resource type="Script" path="res://scripts/ambient_fx.gd" id="4"]
+[ext_resource type="Shader" path="res://shaders/cloud_sky.gdshader" id="5"]
+[ext_resource type="Script" path="res://scripts/interaction/interactor.gd" id="6"]
+[ext_resource type="Script" path="res://scripts/quality.gd" id="7"]
+
+[sub_resource type="ShaderMaterial" id="sky_mat"]
+shader = ExtResource("5")
+shader_parameter/sky_top_color = Color(0.3, 0.52, 0.9, 1)
+shader_parameter/sky_horizon_color = Color(0.76, 0.85, 0.96, 1)
+shader_parameter/sky_curve = 0.42
+shader_parameter/cloud_color = Color(0.98, 0.98, 1, 1)
+shader_parameter/cloud_shadow_color = Color(0.68, 0.72, 0.8, 1)
+shader_parameter/cloud_coverage = 0.52
+shader_parameter/cloud_softness = 0.2
+shader_parameter/cloud_scale = 1.7
+shader_parameter/cloud_warp = 1.0
+shader_parameter/cloud_drift = 0.07
+shader_parameter/sun_glow = 1.1
+
+[sub_resource type="Sky" id="sky"]
+sky_material = SubResource("sky_mat")
+
+[sub_resource type="Environment" id="env"]
+background_mode = 2
+sky = SubResource("sky")
+ambient_light_source = 2
+ambient_light_color = Color(0.34, 0.4, 0.52, 1)
+ambient_light_sky_contribution = 0.45
+ambient_light_energy = 0.22
+tonemap_mode = 2
+tonemap_exposure = 0.94
+ssao_enabled = true
+ssao_radius = 0.9
+ssao_intensity = 1.9
+ssao_power = 1.6
+ssao_light_affect = 0.75
+ssil_enabled = true
+ssil_radius = 4.0
+ssil_intensity = 0.42
+ssil_sharpness = 0.98
+ssr_enabled = true
+ssr_max_steps = 48
+ssr_fade_in = 0.15
+ssr_fade_out = 1.6
+glow_enabled = true
+glow_intensity = 0.52
+glow_strength = 1.0
+glow_bloom = 0.14
+glow_blend_mode = 1
+glow_hdr_threshold = 1.08
+glow_hdr_scale = 1.5
+fog_enabled = true
+fog_light_color = Color(0.8, 0.75, 0.66, 1)
+fog_light_energy = 1.0
+fog_sun_scatter = 0.2
+fog_density = 0.006
+fog_aerial_perspective = 0.34
+fog_sky_affect = 0.25
+volumetric_fog_enabled = true
+volumetric_fog_density = 0.0032
+volumetric_fog_albedo = Color(0.86, 0.82, 0.74, 1)
+volumetric_fog_emission = Color(0, 0, 0, 1)
+volumetric_fog_gi_inject = 0.5
+volumetric_fog_anisotropy = 0.4
+volumetric_fog_length = 90.0
+adjustment_enabled = true
+adjustment_contrast = 1.07
+adjustment_saturation = 1.50
+
+[sub_resource type="CapsuleShape3D" id="capsule"]
+radius = 0.4
+height = 1.7
+
+[node name="World" type="Node3D"]
+script = ExtResource("1")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("env")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.82, -0.7, 0)
+light_color = Color(1, 0.96, 0.88, 1)
+light_energy = 1.45
+light_angular_distance = 0.85
+shadow_enabled = true
+shadow_bias = 0.05
+shadow_normal_bias = 1.5
+directional_shadow_mode = 2
+directional_shadow_blend_splits = true
+directional_shadow_max_distance = 110.0
+directional_shadow_blur = 1.7
+sky_mode = 1
+
+[node name="DayNight" type="Node" parent="."]
+script = ExtResource("3")
+
+[node name="AmbientFX" type="Node3D" parent="."]
+script = ExtResource("4")
+
+[node name="QualityTier" type="Node" parent="."]
+script = ExtResource("7")
+
+[node name="Player" type="CharacterBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3, 10)
+script = ExtResource("2")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Player"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.85, 0)
+shape = SubResource("capsule")
+
+[node name="Head" type="Node3D" parent="Player"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
+
+[node name="Camera3D" type="Camera3D" parent="Player/Head"]
+current = true
+near = 0.1
+far = 400.0
+fov = 72.0
+
+[node name="TargetRay" type="RayCast3D" parent="Player/Head"]
+target_position = Vector3(0, 0, -3)
+collide_with_areas = true
+
+[node name="Interactor" type="Node3D" parent="Player/Head"]
+script = ExtResource("6")

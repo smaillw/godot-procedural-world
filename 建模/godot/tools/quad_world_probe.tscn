@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://cquadworld01"]
+
+[ext_resource type="Script" path="res://tools/quad_world_probe.gd" id="1_qw"]
+
+[node name="QuadWorldProbe" type="Node3D"]
+script = ExtResource("1_qw")

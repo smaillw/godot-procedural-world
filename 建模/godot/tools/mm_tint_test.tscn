@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://bmmtinttest01"]
+
+[ext_resource type="Script" path="res://tools/mm_tint_test.gd" id="1_mmt"]
+
+[node name="MMTintTest" type="Node3D"]
+script = ExtResource("1_mmt")

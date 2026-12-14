@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://bprobeqimp01"]
+
+[ext_resource type="Script" path="res://tools/probe_quad_import.gd" id="1_pqi"]
+
+[node name="ProbeQuadImport" type="Node3D"]
+script = ExtResource("1_pqi")

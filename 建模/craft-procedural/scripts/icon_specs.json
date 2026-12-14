@@ -1,0 +1,32 @@
+{
+  "shovel": {
+    "parts": [
+      ["handle", {"y0": -0.30, "y1": 0.30, "hw": 0.021}],
+      ["lash", {"y": 0.268}],
+      ["head_shovel", {"y": 0.34, "w": 0.19, "len": 0.28, "t": 0.018}]
+    ],
+    "mats": ["stone", "iron", "obsidian"],
+    "icon_tilt": 24
+  },
+  "pickaxe": {
+    "parts": [
+      ["handle", {}],
+      ["head_pick", {}],
+      ["socket", {}],
+      ["lash", {"y": 0.282}]
+    ],
+    "mats": ["stone"]
+  },
+  "spear": {
+    "parts": [
+      ["handle", {"y0": -0.35, "y1": 0.86, "hw": 0.021}],
+      ["head_spear", {}]
+    ],
+    "mats": ["obsidian"],
+    "icon_tilt": 34
+  },
+  "heart":  {"parts": [["heart", {}]],  "mats": ["stone"]},
+  "food":   {"parts": [["food", {}]],   "mats": ["stone"]},
+  "water":  {"parts": [["water", {}]],  "mats": ["stone"]},
+  "thermo": {"parts": [["thermo", {}]], "mats": ["stone"]}
+}

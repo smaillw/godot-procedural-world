@@ -1,0 +1,2449 @@
+"""灏忓瀷娓告垙鏍戞湪鐢熸垚鍣?鈥?寮備笘鐣岄 路 楗ヨ崚鎻忚竟椋?路 绾?bpy 绠＄嚎銆?
+浠?world_tree.py 娲剧敓锛氬悓涓€濂楁妧鏈爤锛堢┖闂存畺姘?+ 绠￠亾妯″瀷 + Bezier 鏇茬嚎 +
+Inverted Hull 鍙嶅３鎻忚竟 + 鎵瑰鐞嗗悎骞讹級锛屽昂搴︾缉鍒版父鎴忓崟浣嶏紙2~6m 灏忔爲锛夈€?
+涓ゆ潯浜у嚭绾匡細
+    寮備笘鐣屽彉浣擄紙--variant锛夛細鍙戝厜鐏垫爲 / 绱櫠鏍?/ 鑺辨爲 / 鐒扮 绛?5 绉嶏紝5 绉嶈崏绨囬厤濂?    鐜板疄鏍戠锛?-species锛夛細鏉?/ 鏌?/ 姗?/ 鐧芥ˇ / 妯?/ 妫曟 6 绉嶏紝鍚勫甫涓撳睘鏍戝舰涓庡彾鐗囨妧鏈?
+杩愯
+====
+    blender --background --factory-startup --python game_tree.py -- --all [--seed 1] [--outdir DIR]
+    blender --background --factory-startup --python game_tree.py -- --variant glowmoon 7 --render out.png --export out.glb
+    blender --background --factory-startup --python game_tree.py -- --species pine 3 --render out.png --export out.glb
+"""
+
+import copy
+import math
+import colorsys
+import os
+import random
+import sys
+import time
+
+import bpy
+import bmesh
+from mathutils import Vector, noise
+
+# ================================================================ 鍩虹鍙傛暟
+
+BASE_PARAMS = dict(
+    trunk_h=4.2,             # 涓诲共楂樺害锛堢背锛?    trunk_bevel=0.16,        # 涓诲共绠″崐寰?    trunk_bevel_res=3,       # 绠¤竟鏁帮紙娓告垙璧勪骇鍙栦綆妯★級
+    amp=(0.16, 0.07, 0.03),  # 涓夐姝ｅ鸡鎵洸鎸箙
+    n_roots=6,               # 鏍归儴鎾戣剼鏁伴噺
+    root_bevel=0.10,         # 鏍归儴绠″崐寰?    # 绌洪棿娈栨皯绠楁硶锛堝昂搴﹀凡缂╂斁鍒板皬鏍戯級
+    sc=dict(
+        n_attractors=170,
+        n_initial=5,
+        initial_up=0.50,
+        influence_dist=1.5,
+        kill_dist=0.40,
+        step=0.26,
+        max_iter=60,
+        up_bias=0.22,
+        gravity=0.035,
+        leaf_radius=0.022,   # 鏈鏋濆崐寰?        root_radius=0.075,   # 鍒濆鏋濆崐寰勶紙涓庝富骞茶鎺ワ級
+        radius_fat=1.05,
+    ),
+    branch_start=0.55,       # 鍒嗘灊璧风偣锛堜富骞查珮搴︽瘮渚嬶紝閬垮厤鍏夌闀垮共锛?    leaf_r=(0.16, 0.32),     # 鍙跺洟鍗婂緞鑼冨洿锛堝姞澶?鈫?鏍戝啝鏇撮ケ婊★級
+    leaf_sub=0.05,           # 鍙跺洟鏁ｅ竷绯绘暟锛堢浉瀵?canopy锛?    # 鏍戝啝妞悆锛堢浉瀵?trunk_h 鐨勬瘮渚嬶級
+    canopy_dx=0.50,
+    canopy_dy=0.50,
+    canopy_dz=0.52,
+    canopy_lift=0.14,        # 鏍戝啝涓績鐩稿涓诲共椤剁殑鎶崌姣斾緥
+    # 椤剁偣鑹茶壊褰╁櫔澹帮紙COLOR_0锛岄殢 .glb 瀵煎嚭锛涜ˉ鍋挎潗璐ㄥ櫔澹颁笉瀵煎嚭鐨勯檺鍒讹級
+    color_noise_amp=0.14,     # 椤剁偣浜害鎵板姩骞呭害锛埪憋級
+    color_noise_scale=5.0,    # 鍣０棰戠巼锛堜笘鐣屽昂搴︼級
+    # 鎻忚竟锛堥ゥ鑽掗 Inverted Hull锛?    outline_bark=0.013,
+    outline_leaf=0.013,
+    outline_moss=0.006,
+    scale=1.0,                # 楂樺害妗ｄ綅锛?.0 浜氫箶鏈?/ 1.6 涔旀湪 / 2.4 浼樺娍鏈?)
+
+# ================================================================ 寮備笘鐣屽彉浣?
+VARIANTS = dict(
+    verdant=dict(
+        label="鑻嶇繝闃斿彾",
+        bark=(0.24, 0.17, 0.11), root=(0.20, 0.14, 0.09),
+        leaf=(0.26, 0.48, 0.18), leaf2=(0.52, 0.62, 0.26),
+        accent=(0.80, 0.46, 0.14), accent_p=0.10,
+        leaf_glow=0.0, accent_glow=0.0,
+        shape=dict(trunk_h=3.8, canopy_dz=0.54, canopy_lift=0.14),
+    ),
+    ember=dict(
+        label="鐒扮",
+        bark=(0.20, 0.14, 0.10), root=(0.16, 0.11, 0.08),
+        leaf=(0.70, 0.28, 0.10), leaf2=(0.84, 0.48, 0.12),
+        accent=(0.88, 0.18, 0.10), accent_p=0.16,
+        leaf_glow=0.0, accent_glow=0.0,
+        shape=dict(trunk_h=3.6, canopy_dx=0.44, canopy_dz=0.48, canopy_lift=0.12,
+                   gravity=0.05),
+    ),
+    glowmoon=dict(
+        label="钃濇湀鐏垫爲",
+        bark=(0.14, 0.18, 0.26), root=(0.11, 0.14, 0.21),
+        leaf=(0.08, 0.42, 0.48), leaf2=(0.16, 0.60, 0.60),
+        accent=(0.36, 0.96, 0.96), accent_p=0.12,
+        leaf_glow=0.35, accent_glow=1.8,
+        fruits=dict(color=(0.30, 0.85, 1.00), n=22),
+        shape=dict(gravity=0.07, canopy_dz=0.56, canopy_lift=0.16,
+                   trunk_h=4.0, canopy_dx=0.46, canopy_dy=0.46),
+    ),
+    amethyst=dict(
+        label="绱櫠鏍?,
+        bark=(0.19, 0.16, 0.23), root=(0.15, 0.13, 0.19),
+        leaf=(0.24, 0.48, 0.20), leaf2=(0.44, 0.60, 0.26),
+        accent=(0.54, 0.26, 0.80), accent_p=0.06,
+        leaf_glow=0.0, accent_glow=0.0,
+        crystals=dict(color=(0.45, 0.22, 0.85), n=14),
+        shape=dict(trunk_h=4.6, canopy_dx=0.40, canopy_dy=0.40,
+                   canopy_dz=0.58, canopy_lift=0.18),
+    ),
+    blossom=dict(
+        label="缁ū",
+        bark=(0.26, 0.19, 0.17), root=(0.21, 0.15, 0.13),
+        leaf=(0.88, 0.40, 0.52), leaf2=(0.96, 0.56, 0.64),
+        accent=(0.99, 0.78, 0.85), accent_p=0.22,
+        leaf_glow=0.0, accent_glow=0.0,
+        shape=dict(trunk_h=3.6, canopy_dx=0.50, canopy_dy=0.50,
+                   canopy_dz=0.52, canopy_lift=0.14),
+    ),
+)
+
+# 鐜板疄鏍戠涓撳睘璋冭壊鏉匡紙浠呯敱 SPECIES 寮曠敤锛氭澗/鐧芥ˇ/妫曟涓夊锛涙煶/姗?妯卞鐢ㄤ笂闈㈢殑
+# verdant / ember / blossom锛夈€傚苟鍏?VARIANTS 浠ヤ究澶嶇敤 build_materials銆?VARIANTS.update(
+    pine=dict(
+        label="鏉炬爲",
+        bark=(0.23, 0.16, 0.10), root=(0.19, 0.13, 0.08),
+        leaf=(0.08, 0.34, 0.14), leaf2=(0.16, 0.46, 0.16),
+        accent=(0.58, 0.40, 0.14), accent_p=0.06,
+        leaf_glow=0.0, accent_glow=0.0,
+        shape=dict(trunk_h=4.2),
+    ),
+    birch=dict(
+        label="鐧芥ˇ",
+        bark=(0.86, 0.83, 0.75), root=(0.72, 0.68, 0.58),
+        leaf=(0.34, 0.60, 0.16), leaf2=(0.48, 0.72, 0.20),
+        accent=(0.95, 0.93, 0.86), accent_p=0.10,
+        leaf_glow=0.0, accent_glow=0.0,
+        shape=dict(trunk_h=3.6),
+    ),
+    palm=dict(
+        label="妫曟",
+        bark=(0.32, 0.24, 0.14), root=(0.27, 0.20, 0.11),
+        leaf=(0.18, 0.56, 0.12), leaf2=(0.32, 0.66, 0.16),
+        accent=(0.68, 0.50, 0.16), accent_p=0.08,
+        leaf_glow=0.0, accent_glow=0.0,
+        shape=dict(trunk_h=4.2),
+    ),
+)
+
+# --all 閬嶅巻鐢ㄧ殑鍩虹鍙樹綋锛? 绉嶏紝涓庤崏绨囦竴涓€閰嶅锛夛紱鏍戠鍗曠嫭鐢?SPECIES 椹卞姩銆?BASE_VARIANTS = ["verdant", "ember", "glowmoon", "amethyst", "blossom"]
+
+PARAMS = BASE_PARAMS  # build_tree 鏃舵寜鍙樹綋瑕嗙洊
+
+# ================================================================ 鏉愯川绯荤粺
+
+# ================================================================ 鑹插僵瀵规瘮搴﹀鐩?
+# 鍏ㄥ眬鑹插僵瀵规瘮搴﹀鐩婏細楗卞拰搴︽彁鍗?+ 鏄庡害瀵规瘮鎷変几锛堥粦鎻忚竟/楂樺厜鑷姩鏀舵暃锛夈€?# 鍙傛暟涓?grass 绠＄嚎淇濇寔涓€鑷达紝淇濊瘉鍏ㄨ祫浜ч鏍肩粺涓€銆?COLOR_SAT_BOOST = 1.40
+COLOR_VAL_CONTRAST = 1.22
+COLOR_VAL_PIVOT = 0.50
+
+
+def _srgb(c):
+    c = min(1.0, max(0.0, c))
+    return 12.92 * c if c <= 0.0031308 else 1.055 * c ** (1.0 / 2.4) - 0.055
+
+
+def _lin(c):
+    c = min(1.0, max(0.0, c))
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def boost_color(color):
+    """鎻愰珮鑹插僵瀵规瘮搴︼細sRGB 鎰熺煡鍩熼ケ鍜屽害澧炵泭 + 鏄庡害瀵规瘮鎷変几銆?""
+    r, g, b = _srgb(color[0]), _srgb(color[1]), _srgb(color[2])
+    h, s, v = colorsys.rgb_to_hsv(r, g, b)
+    s = min(1.0, s * COLOR_SAT_BOOST)
+    v = min(1.0, max(0.0, COLOR_VAL_PIVOT + (v - COLOR_VAL_PIVOT)
+                       * COLOR_VAL_CONTRAST))
+    r, g, b = colorsys.hsv_to_rgb(h, s, v)
+    a = color[3] if len(color) > 3 else 1.0
+    return (_lin(r), _lin(g), _lin(b), a)
+
+
+def make_mat(name, color, rough=0.85, emission=None, emission_strength=1.0):
+    """Principled BSDF 绾壊鏉愯川锛圔lender 鍘熺敓鑺傜偣锛岄浂澶栭儴渚濊禆锛夈€?""
+    if len(color) == 3:
+        color = (*color, 1.0)
+    if emission is not None and len(emission) == 3:
+        emission = (*emission, 1.0)
+    color = boost_color(color)                       # 鍏ㄥ眬鑹插僵瀵规瘮搴﹀鐩?    m = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    m.use_nodes = True
+    bsdf = m.node_tree.nodes.get("Principled BSDF")
+    bsdf.inputs["Base Color"].default_value = color
+    bsdf.inputs["Roughness"].default_value = rough
+    if emission is not None:
+        bsdf.inputs["Emission Color"].default_value = boost_color(emission)
+        bsdf.inputs["Emission Strength"].default_value = emission_strength
+    return m
+
+
+def build_materials(v):
+    mats = dict(
+        bark=make_mat("GT_Bark", v["bark"], 0.9),
+        root=make_mat("GT_Root", v["root"], 0.95),
+        leaf=make_mat("GT_Leaf", v["leaf"], 0.8,
+                      emission=v["leaf"], emission_strength=v["leaf_glow"]),
+        leaf2=make_mat("GT_Leaf2", v["leaf2"], 0.8,
+                       emission=v["leaf2"], emission_strength=v["leaf_glow"]),
+        accent=make_mat("GT_Accent", v["accent"], 0.75,
+                        emission=v["accent"], emission_strength=v["accent_glow"]),
+        moss=make_mat("GT_Moss", (0.22, 0.44, 0.12), 0.85),
+        ground=make_mat("GT_Ground", (0.36, 0.38, 0.25), 0.95),
+    )
+    _add_bark_noise(mats["bark"])
+    # 椤剁偣鑹茶皟鍒讹紙COLOR_0锛夛細鑹茶皟寰樊闅?.glb 瀵煎嚭锛堟潗璐ㄥ櫔澹颁笉瀵煎嚭锛?    for key in ("bark", "root", "leaf", "leaf2", "accent", "moss"):
+        _add_vcol_mul(mats[key])
+    # 鎻忚竟鏉愯川锛氱函榛?emission锛屼笉鍙楀厜鐓э紱閰嶅悎鑳岄潰鍓旈櫎鍙覆鏌撳灞傞粦杈?    outline = make_mat("GT_Outline", (0.02, 0.02, 0.02, 1.0), rough=1.0,
+                       emission=(0.02, 0.02, 0.02, 1.0), emission_strength=1.0)
+    outline.use_backface_culling = True
+    mats["outline"] = outline
+    if v.get("fruits"):
+        c = v["fruits"]["color"]
+        mats["fruit"] = make_mat("GT_Fruit", c, 0.5, emission=c, emission_strength=6.0)
+        _add_vcol_mul(mats["fruit"])
+    if v.get("crystals"):
+        c = v["crystals"]["color"]
+        mats["crystal"] = make_mat("GT_Crystal", c, 0.25, emission=c, emission_strength=1.2)
+        _add_vcol_mul(mats["crystal"])
+    return mats
+
+
+def _add_bark_noise(mat):
+    """鏍戠毊绋嬪簭鍖栧嚬鍑革細浣庨澶ц绾?+ 楂橀缁嗙汗锛堝昂搴﹂€傞厤灏忔爲锛夈€?""
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    noise1 = nt.nodes.new("ShaderNodeTexNoise")
+    noise1.inputs["Scale"].default_value = 12.0
+    noise1.inputs["Detail"].default_value = 8.0
+    noise2 = nt.nodes.new("ShaderNodeTexNoise")
+    noise2.inputs["Scale"].default_value = 45.0
+    noise2.inputs["Detail"].default_value = 4.0
+    mix = nt.nodes.new("ShaderNodeMixRGB")
+    mix.blend_type = "MULTIPLY"
+    mix.inputs["Fac"].default_value = 0.6
+    nt.links.new(noise1.outputs["Fac"], mix.inputs[1])
+    nt.links.new(noise2.outputs["Fac"], mix.inputs[2])
+    bump = nt.nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.5
+    bump.inputs["Distance"].default_value = 0.02
+    nt.links.new(mix.outputs["Color"], bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+
+
+# ---------------------------------------------------------------- 椤剁偣鑹插櫔澹?# 娉ㄦ剰锛歡lTF 瀵煎嚭鍣ㄤ笉瀵煎嚭绋嬪簭鍖栨潗璐ㄥ櫔澹帮紙Noise Texture / Bump锛夛紝
+# 瑕佽鑹茶皟寰樊闅?.glb 鐢熸晥锛屽繀椤诲啓鍏ラ《鐐硅壊灞傦紙瀵煎嚭涓?glTF COLOR_0锛夈€?
+def _hash3(i, j, k, seed=0):
+    """鏁存暟鍝堝笇 鈫?[-1,1]銆傜函鏁存暟杩愮畻锛岃法杩涚▼瀹屽叏鍙鐜般€?""
+    n = (i * 0x27D4EB2D) ^ (j * 0x165667B1) ^ (k * 0x9E3779B1) ^ (seed * 0x85EBCA6B)
+    n &= 0xFFFFFFFF
+    n = ((n ^ (n >> 15)) * 0x2C1B3C6D) & 0xFFFFFFFF
+    n = ((n ^ (n >> 12)) * 0x297A2D39) & 0xFFFFFFFF
+    n ^= n >> 15
+    return (n / 4294967295.0) * 2.0 - 1.0
+
+
+def _vnoise3(x, y, z, seed=0):
+    """纭畾鎬?3D value noise锛堜笁绾挎€?+ smoothstep锛夈€?
+    鏇夸唬 mathutils.noise.noise_vector锛氬悗鑰呰法 Blender 杩涚▼涓嶅彲澶嶇幇
+    锛堝疄娴嬪悓涓€鍧愭爣涓ゆ杩愯鍝堝笇涓嶅悓锛夛紝浼氳鍚?seed 涓ゆ瀵煎嚭 sha256 涓嶄竴鑷淬€?    """
+    fi, fj, fk = math.floor(x), math.floor(y), math.floor(z)
+    fx, fy, fz = x - fi, y - fj, z - fk
+    ux = fx * fx * (3.0 - 2.0 * fx)
+    uy = fy * fy * (3.0 - 2.0 * fy)
+    uz = fz * fz * (3.0 - 2.0 * fz)
+    i, j, k = int(fi), int(fj), int(fk)
+    c000 = _hash3(i, j, k, seed)
+    c100 = _hash3(i + 1, j, k, seed)
+    c010 = _hash3(i, j + 1, k, seed)
+    c110 = _hash3(i + 1, j + 1, k, seed)
+    c001 = _hash3(i, j, k + 1, seed)
+    c101 = _hash3(i + 1, j, k + 1, seed)
+    c011 = _hash3(i, j + 1, k + 1, seed)
+    c111 = _hash3(i + 1, j + 1, k + 1, seed)
+    x00 = c000 + (c100 - c000) * ux
+    x10 = c010 + (c110 - c010) * ux
+    x01 = c001 + (c101 - c001) * ux
+    x11 = c011 + (c111 - c011) * ux
+    y0 = x00 + (x10 - x00) * uy
+    y1 = x01 + (x11 - x01) * uy
+    return y0 + (y1 - y0) * uz
+
+
+def _apply_vcol(mesh, amp, scale, off=0.0):
+    """鎸夐《鐐逛綅缃?fBm 鍣０鍐欏叆 `Col` 椤剁偣鑹插眰锛堝洿缁?1.0 鐨勪寒搴﹀井宸級銆?
+    鍐欏叆 POINT 鍩熺殑 FLOAT_COLOR锛屾潗璐ㄧ銆岄《鐐硅壊 脳 鏈壊銆嶈皟鍒跺熀纭€鑹层€?    瀵煎嚭鍚庝负 glTF COLOR_0锛孊lender 棰勮涓?Godot 鍐呮晥鏋滀竴鑷淬€?    """
+    if amp <= 0.0 or len(mesh.vertices) == 0:
+        return
+    ca = mesh.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
+    ph = (off * 0.7, off * 1.3, off * 2.1)
+    for i, vert in enumerate(mesh.vertices):
+        n = _vnoise3(vert.co.x * scale + ph[0], vert.co.y * scale + ph[1],
+                     vert.co.z * scale + ph[2], 7)
+        f = 1.0 + n * amp
+        ca.data[i].color = (f, f, f, 1.0)
+
+
+def _add_vcol_mul(mat):
+    """鏉愯川绔細椤剁偣鑹?脳 鏈壊 鈫?Base Color锛堥《鐐硅壊灞傜己澶辨椂閫€鍖栦负鏈壊锛夈€?""
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    base = tuple(bsdf.inputs["Base Color"].default_value)
+    vcol = nt.nodes.new("ShaderNodeVertexColor")
+    vcol.layer_name = "Col"
+    mix = nt.nodes.new("ShaderNodeMixRGB")
+    mix.blend_type = "MULTIPLY"
+    mix.inputs["Fac"].default_value = 1.0
+    mix.inputs[1].default_value = base
+    nt.links.new(vcol.outputs["Color"], mix.inputs[2])
+    nt.links.new(mix.outputs["Color"], bsdf.inputs["Base Color"])
+
+
+def _vcol_mul_info(mat):
+    """璇嗗埆 Base Color 鈫?[BrightContrast] 鈫?MixRGB(MULTIPLY: VertexColor'Col' 脳 甯搁噺鏈壊)銆?
+    鍏佽 Base Color 涓?MixRGB 涔嬮棿瀛樺湪 BrightContrast/Gamma/HueSat 绛夊崟杈撳叆
+    鑹茶皟鑺傜偣锛堝叏灞€瀵规瘮搴﹀鐩婁細鎻掑叆 BrightContrast锛夈€?    杩斿洖 (vertex_color_node, mix_node, base_rgba)锛涗笉鍖归厤杩斿洖 None銆?    """
+    if mat is None or not mat.use_nodes:
+        return None
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    if bsdf is None or not bsdf.inputs["Base Color"].is_linked:
+        return None
+    # 鍥炴函绌胯繃鑹茶皟鑺傜偣锛屾壘鍒?MixRGB(MULTIPLY)
+    node = bsdf.inputs["Base Color"].links[0].from_node
+    while node is not None and node.type != "MIX_RGB":
+        if node.type in ("BRIGHTCONTRAST", "BRIGHT_CONTRAST", "GAMMA", "HUE_SAT", "CURVE_RGB", "CURVES"):
+            cin = node.inputs.get("Color")
+            if cin is None or not cin.is_linked:
+                return None
+            node = cin.links[0].from_node
+        else:
+            return None
+    if node is None or node.type != "MIX_RGB" or node.blend_type != "MULTIPLY":
+        return None
+    vc_node = None
+    base = None
+    for k in (1, 2):
+        sock = node.inputs[k]
+        if sock.is_linked:
+            fn = sock.links[0].from_node
+            if fn.type == "VERTEX_COLOR" and fn.layer_name == "Col":
+                vc_node = fn
+        else:
+            base = tuple(sock.default_value)
+    if vc_node is None or base is None:
+        return None
+    return vc_node, node, base
+
+
+def flatten_vcol_for_export():
+    """瀵煎嚭鍓嶆妸銆岀櫧鑹插井宸《鐐硅壊 脳 鏈壊銆嶇儤鐒欒繘 Col 灞傦紝鏉愯川鏀?VertexColor 鐩磋繛銆?
+    glTF 瀵煎嚭鍣ㄤ笉璇嗗埆 MixRGB 涔樻硶锛欱ase Color 琚箻娉曞崰鐢ㄦ椂鏈壊涓㈠け
+    锛坆aseColorFactor 涓嶅啓鍏ワ級锛岃€?COLOR_0 鍙槸鐧借壊寰樊 鈫?Godot 鐧芥ā銆?    鐑樼剻鍚?COLOR_0 鍗虫渶缁堣壊锛岀洿杩炶妭鐐瑰鍑哄櫒鍙瘑鍒紱棰勮娓叉煋涓嶈蛋姝ゅ嚱鏁般€?    """
+    # 绗竴瓒燂細鏀堕泦姣忎釜鏉愯川鐨勬湰鑹?    base_by_mat = {}
+    for mat in bpy.data.materials:
+        info = _vcol_mul_info(mat)
+        if info:
+            base_by_mat[mat.name] = info[2]
+    # 绗簩瓒燂細鎸夋潗璐?slot 鐑樼剻椤剁偣锛堟弿杈瑰３绛夊叾瀹?slot 鐨勭櫧鑹?Col 涓嶅姩锛?    for mesh in bpy.data.meshes:
+        ca = mesh.color_attributes.get("Col")
+        if ca is None or not mesh.materials:
+            continue
+        slot_verts = {}
+        for poly in mesh.polygons:
+            slot_verts.setdefault(poly.material_index, set()).update(poly.vertices)
+        for slot_idx, mat in enumerate(mesh.materials):
+            if mat is None or mat.name not in base_by_mat:
+                continue
+            col = base_by_mat[mat.name]
+            for vi in slot_verts.get(slot_idx, ()):
+                c = ca.data[vi].color
+                ca.data[vi].color = (c[0] * col[0], c[1] * col[1],
+                                     c[2] * col[2], 1.0)
+    # 绗笁瓒燂細涔樻硶鑺傜偣鏀圭洿杩烇紙姣忔潗璐ㄤ粎涓€娆★級
+    for mat in bpy.data.materials:
+        info = _vcol_mul_info(mat)
+        if info is None:
+            continue
+        vc, mix, _base = info
+        nt = mat.node_tree
+        bsdf = nt.nodes.get("Principled BSDF")
+        nt.links.new(vc.outputs["Color"], bsdf.inputs["Base Color"])
+        nt.nodes.remove(mix)
+
+
+# ================================================================ 鍦烘櫙娓呯悊
+
+def clear_scene():
+    for obj in list(bpy.data.objects):
+        bpy.data.objects.remove(obj, do_unlink=True)
+    for coll in (bpy.data.meshes, bpy.data.curves, bpy.data.materials,
+                 bpy.data.lights, bpy.data.cameras):
+        for block in list(coll):
+            coll.remove(block)
+
+
+# ================================================================ 鎵瑰鐞嗗嚑浣?
+class MeshBatch:
+    """鍚屾潗璐ㄥ嚑浣曞悎骞讹細flush 鏃舵瘡鏉愯川鍙缓 1 涓璞°€?
+    椤剁偣鍔犲叆鏃舵寜 loc/scale/rz 鍙樻崲濂斤紝瀵硅薄鏃犲彉鎹紝鍖呭洿鐩掑嵆鐪熷疄鍖呭洿鐩掋€?    """
+
+    def __init__(self, vcol_amp=0.0, vcol_scale=5.0):
+        self.groups = {}
+        self.vcol_amp = vcol_amp
+        self.vcol_scale = vcol_scale
+
+    def add(self, mat, verts, faces, loc=(0.0, 0.0, 0.0),
+            scale=(1.0, 1.0, 1.0), rz=0.0):
+        g = self.groups.setdefault(mat.name, {"mat": mat, "verts": [], "faces": []})
+        off = len(g["verts"])
+        c, s = math.cos(rz), math.sin(rz)
+        for v in verts:
+            x = v[0] * scale[0]
+            y = v[1] * scale[1]
+            z = v[2] * scale[2]
+            if rz:
+                x, y = x * c - y * s, x * s + y * c
+            g["verts"].append((x + loc[0], y + loc[1], z + loc[2]))
+        for f in faces:
+            g["faces"].append(tuple(i + off for i in f))
+
+    def flush(self):
+        objs = []
+        for key, g in self.groups.items():
+            mesh = bpy.data.meshes.new("GT_M_" + key)
+            mesh.from_pydata(g["verts"], [], g["faces"])
+            mesh.update()
+            _apply_vcol(mesh, self.vcol_amp, self.vcol_scale)
+            mesh.materials.append(g["mat"])
+            obj = bpy.data.objects.new("GT_M_" + key, mesh)
+            bpy.context.scene.collection.objects.link(obj)
+            objs.append(obj)
+        self.groups.clear()
+        return objs
+
+
+class CurveBatch:
+    """鍚屾潗璐ㄦ洸绾垮悎骞讹細澶氭 spline 杩涘悓涓€浠?curve 鏁版嵁銆?
+    bevel_depth 鍥哄畾 1.0锛岀粷瀵瑰崐寰勫啓杩?bezier_point.radius銆?    """
+
+    def __init__(self, name, bevel_res):
+        self.name = name
+        self.bevel_res = bevel_res
+        self.splines = []
+
+    def add(self, points, radii):
+        self.splines.append((points, radii))
+
+    def finish(self, mat):
+        cd = bpy.data.curves.new(self.name, type='CURVE')
+        cd.dimensions = '3D'
+        cd.bevel_depth = 1.0
+        cd.bevel_resolution = self.bevel_res
+        cd.fill_mode = 'FULL'
+        for points, radii in self.splines:
+            sp = cd.splines.new('BEZIER')
+            sp.bezier_points.add(len(points) - 1)
+            for i, (co, r) in enumerate(zip(points, radii)):
+                bp = sp.bezier_points[i]
+                bp.co = co
+                bp.handle_left_type = 'AUTO'
+                bp.handle_right_type = 'AUTO'
+                bp.radius = r
+        cd.materials.append(mat)
+        obj = bpy.data.objects.new(self.name, cd)
+        bpy.context.scene.collection.objects.link(obj)
+        self.splines.clear()
+        return obj
+
+
+def curves_to_mesh(curve_obj):
+    """鏇茬嚎瀵硅薄 鈫?mesh 瀵硅薄锛坱o_mesh + bmesh锛屼笉鐢?bpy.ops锛夈€?""
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    eval_mesh = curve_obj.to_mesh(depsgraph=depsgraph)
+    bm = bmesh.new()
+    bm.from_mesh(eval_mesh)
+    bm.normal_update()
+    new_mesh = bpy.data.meshes.new(curve_obj.name)
+    bm.to_mesh(new_mesh)
+    bm.free()
+    curve_obj.to_mesh_clear()
+
+    new_obj = bpy.data.objects.new(curve_obj.name, new_mesh)
+    new_obj.matrix_world = curve_obj.matrix_world.copy()
+    for mat in curve_obj.data.materials:
+        new_mesh.materials.append(mat)
+
+    coll = curve_obj.users_collection[0]
+    coll.objects.link(new_obj)
+    coll.objects.unlink(curve_obj)
+    bpy.data.objects.remove(curve_obj, do_unlink=True)
+    return new_obj
+
+
+def add_inverted_hull(mesh_obj, outline_mat, width):
+    """Inverted Hull 鍙嶅３鎻忚竟锛氶《鐐规部娉曠嚎澶栫Щ width 鈫?闈㈢粫搴忕炕杞?鈫?榛戣壊鏉愯川銆?
+    鎻忚竟澹充笌鍘?mesh 鍏卞璞＄殑涓や釜鏉愯川妲斤紝瀵煎嚭 .glb 鏃舵弿杈瑰嚑浣曞唴缃叾涓€?    閲嶅缓 mesh 鍚庤ˉ鍥為《鐐硅壊灞傦紙鑹插僵鍣０锛夛紝閬垮厤鎻忚竟瀵艰嚧椤剁偣鑹蹭涪澶便€?    """
+    bm = bmesh.new()
+    bm.from_mesh(mesh_obj.data)
+    bm.normal_update()
+
+    # 澶囦唤椤剁偣鑹插眰锛堥噸寤?mesh 浼氫涪澶憋級
+    prev_ca = mesh_obj.data.color_attributes.get("Col")
+    prev_cols = [tuple(d.color) for d in prev_ca.data] if prev_ca else None
+
+    verts = [v.co.copy() for v in bm.verts]
+    norms = [v.normal.copy() for v in bm.verts]
+    n = len(verts)
+    outline_verts = [v + no * width for v, no in zip(verts, norms)]
+
+    faces = [[v.index for v in f.verts] for f in bm.faces]
+    outline_faces = [list(reversed(f)) for f in faces]
+    bm.free()
+
+    all_verts = verts + outline_verts
+    all_faces = faces + [tuple(i + n for i in f) for f in outline_faces]
+
+    mesh = bpy.data.meshes.new(mesh_obj.name + "_outlined")
+    mesh.from_pydata(all_verts, [], all_faces)
+    mesh.update()
+
+    # 閲嶅缓鍚庤ˉ鍥為《鐐硅壊灞傦細鏈綋椤剁偣娌跨敤鍘熻壊锛屾弿杈归《鐐圭粰鐧?    if prev_cols:
+        ca = mesh.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
+        for i in range(len(all_verts)):
+            ca.data[i].color = (prev_cols[i] if i < n else (1.0, 1.0, 1.0, 1.0))
+
+    mesh.materials.append(mesh_obj.data.materials[0] if mesh_obj.data.materials else None)
+    mesh.materials.append(outline_mat)
+
+    for i in range(len(faces), len(all_faces)):
+        mesh.polygons[i].material_index = 1
+
+    old = mesh_obj.data
+    mesh_obj.data = mesh
+    if old.users == 0:
+        bpy.data.meshes.remove(old)
+    return mesh_obj
+
+
+# ================================================================ 鍩虹鍑犱綍锛堢函鏁版嵁锛?
+def sphere_geo(lat=6, lon=8):
+    verts, faces = [], []
+    for i in range(lat + 1):
+        th = math.pi * i / lat
+        for j in range(lon):
+            ph = 2.0 * math.pi * j / lon
+            verts.append((math.sin(th) * math.cos(ph),
+                          math.sin(th) * math.sin(ph),
+                          math.cos(th)))
+    for i in range(lat):
+        for j in range(lon):
+            a = i * lon + j
+            b = i * lon + (j + 1) % lon
+            c = (i + 1) * lon + (j + 1) % lon
+            d = (i + 1) * lon + j
+            # 缁曞簭蹇呴』鏈濆锛?a,d,c,b) 椤烘椂閽堬紝鍚﹀垯娉曠嚎鏈濆唴瀵艰嚧
+            # Inverted Hull 鎻忚竟澹崇缉杩涗綋鍐呭畬鍏ㄥけ鏁堬紙涓?game_grass.py 鍚屾簮缂洪櫡锛?            faces.append((a, d, c, b))
+    return verts, faces
+
+
+def icosphere_geo(subdiv=1):
+    """浜屽崄闈綋鐞冿細闈㈠垎甯冨潎鍖€锛屾棤 UV 鐞冧袱鏋佹眹鑱氥€?""
+    t = (1.0 + math.sqrt(5.0)) / 2.0
+    verts = [
+        (-1, t, 0), (1, t, 0), (-1, -t, 0), (1, -t, 0),
+        (0, -1, t), (0, 1, t), (0, -1, -t), (0, 1, -t),
+        (t, 0, -1), (t, 0, 1), (-t, 0, -1), (-t, 0, 1),
+    ]
+    verts = [tuple(vi / math.sqrt(v[0]**2 + v[1]**2 + v[2]**2) for vi in v)
+             for v in verts]
+    faces = [
+        (0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11),
+        (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6), (7, 1, 8),
+        (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9),
+        (4, 9, 5), (2, 4, 11), (6, 2, 10), (8, 6, 7), (9, 8, 1),
+    ]
+    for _ in range(subdiv):
+        mid_cache = {}
+        new_faces = []
+        def mid(a, b):
+            key = (min(a, b), max(a, b))
+            if key in mid_cache:
+                return mid_cache[key]
+            va, vb = verts[a], verts[b]
+            m = ((va[0]+vb[0])*0.5, (va[1]+vb[1])*0.5, (va[2]+vb[2])*0.5)
+            l = math.sqrt(m[0]**2 + m[1]**2 + m[2]**2)
+            m = (m[0]/l, m[1]/l, m[2]/l)
+            verts.append(m)
+            idx = len(verts) - 1
+            mid_cache[key] = idx
+            return idx
+        for a, b, c in faces:
+            ab, bc, ca = mid(a, b), mid(b, c), mid(c, a)
+            new_faces.extend([(a, ab, ca), (b, bc, ab), (c, ca, bc), (ab, bc, ca)])
+        faces = new_faces
+    return verts, faces
+
+
+def octa_geo():
+    """鍏潰浣擄紙鏅朵綋纰庣墖锛夛紝娉曠嚎鏈濆銆?""
+    verts = [(0, 0, 1), (1, 0, 0), (0, 1, 0), (-1, 0, 0), (0, -1, 0), (0, 0, -1)]
+    faces = [(0, 1, 2), (0, 2, 3), (0, 3, 4), (0, 4, 1),
+             (5, 2, 1), (5, 3, 2), (5, 4, 3), (5, 1, 4)]
+    return verts, faces
+
+
+def add_sphere(batch, mat, loc, scale, lat=6, lon=8):
+    batch.add(mat, *sphere_geo(lat, lon), loc=loc, scale=scale)
+
+
+_ICOSPHERE_CACHE = None
+
+
+def add_icosphere(batch, mat, loc, scale):
+    global _ICOSPHERE_CACHE
+    if _ICOSPHERE_CACHE is None:
+        _ICOSPHERE_CACHE = icosphere_geo(subdiv=1)
+    batch.add(mat, *_ICOSPHERE_CACHE, loc=loc, scale=scale)
+
+
+# ================================================================ 鏇茬嚎寤烘ā
+
+def _twist(t, phase, amps):
+    """涓夐姝ｅ鸡鍙犲姞锛屾暣浣撲箻 t 璁╁熀閮ㄤ綅绉讳负 0銆?""
+    return (math.sin(t * math.pi * 1.3 + phase[0]) * amps[0]
+            + math.sin(t * math.pi * 2.7 + phase[1]) * amps[1]
+            + math.sin(t * math.pi * 4.8 + phase[2]) * amps[2]) * t
+
+
+def make_trunk(rng, curves):
+    """涓诲共锛? 娈甸噰鏍风殑鎵洸 Bezier 鏇茬嚎锛屽簳閮ㄧ矖銆侀《閮ㄧ粏銆?""
+    h = PARAMS["trunk_h"]
+    bevel = PARAMS["trunk_bevel"]
+    ph_x = [rng.uniform(0, 6.283) for _ in range(3)]
+    ph_y = [rng.uniform(0, 6.283) for _ in range(3)]
+    amps = PARAMS["amp"]
+    segs = 8
+    pts, radii = [], []
+    for i in range(segs + 1):
+        t = i / segs
+        x = _twist(t, ph_x, amps)
+        y = _twist(t, ph_y, amps)
+        pts.append(Vector((x, y, h * t)))
+        radii.append(bevel * (1.15 - 0.62 * t))   # 鍩洪儴寰墿锛岄《閮?0.53*bevel
+    curves.add(pts, radii)
+    return pts
+
+
+def make_roots(rng, curves):
+    """鏍归儴鎾戣剼锛氫粠涓诲共鍩洪儴鍚戝寮х嚎钀藉湴锛堝皬鏍戞瘮渚嬶級銆?""
+    n = PARAMS["n_roots"]
+    bevel = PARAMS["root_bevel"]
+    r_base = PARAMS["trunk_bevel"]
+    for k in range(n):
+        a = 2.0 * math.pi * k / n + rng.uniform(-0.25, 0.25)
+        ux, uy = math.cos(a), math.sin(a)
+        reach = r_base * rng.uniform(2.2, 3.4)
+        pts = [
+            Vector((ux * r_base * 0.7, uy * r_base * 0.7, 0.22)),
+            Vector((ux * reach * 0.55, uy * reach * 0.55, 0.06)),
+            Vector((ux * reach, uy * reach, 0.01)),
+        ]
+        curves.add(pts, [bevel * r for r in (0.9, 0.5, 0.12)])
+
+
+# ================================================================ 绌洪棿娈栨皯绠楁硶
+
+def _sample_ellipsoid(rng, center, rx, ry, rz):
+    """妞悆鍐呭潎鍖€閲囨牱涓€涓偣銆?""
+    u = rng.random()
+    v = rng.random()
+    theta = 2.0 * math.pi * u
+    phi = math.acos(2.0 * v - 1.0)
+    r = rng.uniform(0.3, 1.0) ** (1.0 / 3.0)
+    return Vector((
+        center[0] + r * rx * math.sin(phi) * math.cos(theta),
+        center[1] + r * ry * math.sin(phi) * math.sin(theta),
+        center[2] + r * rz * math.cos(phi),
+    ))
+
+
+def space_colonization(rng, origin, canopy_center, canopy_size, curves):
+    """绌洪棿娈栨皯绠楁硶锛圧unions 2007锛? 绠￠亾妯″瀷绮楃粏锛岀敓鎴愯嚜鐒舵爲鍐犮€?""
+    rx, ry, rz = canopy_size
+    cfg = PARAMS["sc"]
+
+    # 鍚稿紩瀛愰伩寮€涓诲共杞寸嚎锛岄槻姝㈠彾鍥?鏋濇潯瑁瑰共褰㈡垚榧撳寘
+    attractors = []
+    guard = 0
+    while len(attractors) < cfg["n_attractors"] and guard < cfg["n_attractors"] * 20:
+        guard += 1
+        a = _sample_ellipsoid(rng, canopy_center, rx, ry, rz)
+        if math.hypot(a.x, a.y) < 0.50:
+            continue
+        attractors.append(a)
+
+    # 妗ユ帴鍚稿紩瀛愶細鍒濆鑺傜偣闄勮繎蹇呮湁鐐圭伀鍚稿紩瀛愶紝閬垮厤 seed 鐩稿叧鐨勭敓闀挎閿?    if attractors:
+        nearest = min((a - origin).length for a in attractors)
+        if nearest > cfg["influence_dist"] * 0.8:
+            for k in range(8):
+                ang = 2.0 * math.pi * k / 8
+                attractors.append(origin + Vector(
+                    (math.cos(ang) * 0.9, math.sin(ang) * 0.9, 0.7)))
+
+    nodes = []
+    for k in range(cfg["n_initial"]):
+        a = 2.0 * math.pi * k / cfg["n_initial"] + rng.uniform(-0.3, 0.3)
+        d = Vector((math.cos(a), math.sin(a), cfg["initial_up"])).normalized()
+        nodes.append({"pos": origin.copy(), "dir": d, "parent": None,
+                      "children": [], "depth": 0})
+
+    for _ in range(cfg["max_iter"]):
+        if not attractors:
+            break
+        influenced = {}
+        for att in attractors:
+            best, best_d = None, cfg["influence_dist"]
+            for node in nodes:
+                d = (att - node["pos"]).length
+                if d < best_d:
+                    best_d, best = d, node
+            if best is not None:
+                influenced.setdefault(id(best), []).append(att)
+        if not influenced:
+            break
+
+        new_nodes = []
+        for node in nodes:
+            atts = influenced.get(id(node), [])
+            if not atts:
+                continue
+            avg_dir = Vector((0, 0, 0))
+            for att in atts:
+                avg_dir += (att - node["pos"]).normalized()
+            avg_dir = avg_dir.normalized()
+            avg_dir = (avg_dir + Vector((0, 0, cfg["up_bias"]))).normalized()
+            avg_dir = (avg_dir * 0.85 + node["dir"] * 0.15).normalized()
+
+            new_pos = node["pos"] + avg_dir * cfg["step"]
+            drop = Vector((0, 0, -cfg["gravity"] * (new_pos - origin).length))
+            new_pos += drop * 0.02
+
+            nn = {"pos": new_pos, "dir": avg_dir, "parent": node,
+                  "children": [], "depth": node["depth"] + 1}
+            node["children"].append(nn)
+            new_nodes.append(nn)
+        nodes.extend(new_nodes)
+
+        attractors = [a for a in attractors
+                      if all((a - n["pos"]).length >= cfg["kill_dist"]
+                             for n in new_nodes)]
+
+    # 绠￠亾妯″瀷锛歳adius虏 = 危(children radius虏)锛屼粠鍙跺悜鏍瑰洖婧?    leaf_r = cfg["leaf_radius"]
+    for node in nodes:
+        if not node["children"]:
+            node["radius"] = leaf_r
+    for _ in range(cfg["max_iter"]):
+        done = True
+        for node in nodes:
+            if "radius" in node:
+                continue
+            if all("radius" in c for c in node["children"]):
+                r2 = sum(c["radius"] ** 2 for c in node["children"])
+                node["radius"] = math.sqrt(r2) * cfg["radius_fat"]
+            else:
+                done = False
+        if done:
+            break
+    for node in nodes:
+        if node["parent"] is None and "radius" not in node:
+            node["radius"] = cfg["root_radius"]
+
+    # 杈撳嚭鏇茬嚎娈?+ 鏀堕泦鍙剁偣
+    leaf_points = []
+    for node in nodes:
+        if node["parent"] is not None:
+            s, e = node["parent"]["pos"], node["pos"]
+            mid = s.lerp(e, 0.5)
+            seg_dir = (e - s).normalized()
+            tmp = Vector((0, 0, 1)) if abs(seg_dir.z) < 0.9 else Vector((1, 0, 0))
+            bend_axis = seg_dir.cross(tmp).normalized()
+            bend = bend_axis * rng.uniform(-0.4, 0.4) * (e - s).length
+            curves.add([s, mid + bend, e],
+                       [node["parent"]["radius"],
+                        (node["parent"]["radius"] + node["radius"]) * 0.5,
+                        node["radius"]])
+        if not node["children"]:
+            leaf_points.append(node["pos"])
+    return leaf_points
+
+
+def _grow_leaves(leaf_points, rng, mats, mesh, v):
+    """鏈鍙跺洟锛歩cosphere + 寮傝壊鐐圭潧锛屽昂搴﹂€傞厤灏忔爲銆?""
+    r_lo, r_hi = PARAMS["leaf_r"]
+    spread = PARAMS["leaf_sub"]
+    for p in leaf_points:
+        n = rng.randint(4, 7)
+        for _ in range(n):
+            off = Vector((rng.uniform(-1, 1), rng.uniform(-1, 1),
+                          rng.uniform(-0.6, 0.9))) * rng.uniform(1.5, 3.0) * spread
+            r = rng.uniform(r_lo, r_hi)
+            roll = rng.random()
+            if roll < v["accent_p"]:
+                mat = mats["accent"]
+            elif roll < 0.5 + v["accent_p"] * 0.5:
+                mat = mats["leaf"]
+            else:
+                mat = mats["leaf2"]
+            add_icosphere(mesh, mat, tuple(p + off),
+                          (r, r, r * rng.uniform(0.75, 0.95)))
+
+
+# ================================================================ 鐜板疄鏍戠
+
+# 娉淮鍙剁墖锛堝眬閮ㄥ潗鏍囷細x=闀垮害鏂瑰悜锛寉=瀹藉害锛寊=寰姌鍙狅級锛屽崟浣嶆瘮渚?_CARD = [
+    (0.00, 0.00, 0.00),
+    (0.30, 0.42, 0.10),
+    (0.72, 0.34, -0.06),
+    (1.00, 0.00, 0.06),
+    (0.72, -0.34, -0.06),
+    (0.30, -0.42, 0.10),
+]
+_CARD_FACE = [(0, 1, 2, 3, 4, 5)]
+
+
+def _frame(dirv):
+    """鐢辨柟鍚戝悜閲忔瀯寤烘浜ゅ熀 (x=dir, y, z)銆?""
+    tmp = Vector((0, 0, 1)) if abs(dirv.z) < 0.9 else Vector((1, 0, 0))
+    side = dirv.cross(tmp).normalized()
+    up = side.cross(dirv).normalized()
+    return dirv, side, up
+
+
+def _pick_leaf_mat(rng, mats, v):
+    roll = rng.random()
+    if roll < v["accent_p"]:
+        return mats["accent"]
+    if roll < 0.5 + v["accent_p"] * 0.5:
+        return mats["leaf"]
+    return mats["leaf2"]
+
+
+def _place_card(mesh, rng, mats, v, base, dirv, length, w_ratio):
+    """鍦?base 澶勬寜 dirv 鎽嗕竴鐗囨唱婊村彾鍗＄墖锛堝惈闅忔満瀹藉害姣斾緥锛夈€?""
+    ux, sx, vx = _frame(dirv)
+    L = length
+    W = L * w_ratio
+    local = [(x * L, y * W, z * W) for x, y, z in _CARD]
+    wv = [tuple(base + ux * lx + sx * ly + vx * lz) for lx, ly, lz in local]
+    mesh.add(_pick_leaf_mat(rng, mats, v), wv, _CARD_FACE)
+
+
+def _leaves_faceted(tips, rng, mats, mesh, v):
+    """妫遍潰纰庡潡鍙跺洟锛歴ubdiv2 icosphere + 閫愰《鐐归殢鏈轰綅绉?鈫?涓嶈鍒欎綆妯″潡銆?""
+    verts0, faces0 = icosphere_geo(subdiv=2)
+    n_blob = 0
+    for tp in tips:
+        for _ in range(rng.randint(3, 5)):
+            off = Vector((rng.uniform(-1, 1), rng.uniform(-1, 1),
+                          rng.uniform(-0.5, 0.8))) * rng.uniform(0.08, 0.22)
+            r = rng.uniform(0.17, 0.32)
+            amp = rng.uniform(0.14, 0.42)
+            lrng = random.Random(rng.getrandbits(32))
+            dv = [1.0 + lrng.uniform(-amp, amp) for _ in verts0]
+            vts = [tuple(c * d for c, d in zip(base, dv)) for base in verts0]
+            mesh.add(_pick_leaf_mat(rng, mats, v), vts, faces0,
+                     loc=tuple(tp + off),
+                     scale=(r, r, r * rng.uniform(0.72, 0.95)))
+            n_blob += 1
+    return n_blob
+
+
+def _leaves_cards(tips, rng, mats, mesh, v):
+    """鍙跺崱鐗囨墖锛氭瘡涓灊姊㈣緪灏勮嫢骞叉墎骞冲彾鐗囷紙妯辫姳/妫曟鍏辩敤锛夈€?""
+    l_lo, l_hi = PARAMS.get("card_l", (0.42, 0.64))
+    n_card = 0
+    for tp in tips:
+        for _ in range(rng.randint(10, 15)):
+            d = Vector((rng.uniform(-1, 1), rng.uniform(-1, 1),
+                        rng.uniform(-0.7, 0.6))).normalized()
+            base = tp + Vector((rng.uniform(-0.10, 0.10),
+                                rng.uniform(-0.10, 0.10),
+                                rng.uniform(-0.08, 0.12)))
+            _place_card(mesh, rng, mats, v, base, d,
+                        rng.uniform(l_lo, l_hi), rng.uniform(0.50, 0.75))
+            n_card += 1
+    return n_card
+
+
+def _leaves_scatter(segments, tips, rng, mats, mesh, v, z_min=0.0):
+    """鍗曞彾鏁ｅ竷锛氭灊姊㈠彾浜戠皣涓轰富 + 澶栨鏍戞灊鍨傛寕涓鸿緟锛坙eaf_droop 鎺у埗涓嬪瀭锛夈€?""
+    seg_hi = [s for s in segments
+              if (s[0].z + s[2].z) * 0.5 >= z_min - 0.25] or segments
+    droop = PARAMS.get("leaf_droop", 0.0)
+    n_leaf = 0
+    for _ in range(820):
+        if seg_hi and rng.random() < 0.4:
+            s, m, e = seg_hi[rng.randrange(len(seg_hi))]
+            t = rng.uniform(0.65, 1.0)
+            pos = s * ((1 - t) ** 2) + m * (2 * (1 - t) * t) + e * (t * t)
+            pos += Vector((rng.uniform(-0.10, 0.10),
+                           rng.uniform(-0.10, 0.10),
+                           rng.uniform(-0.14, 0.02)))
+        else:
+            pos = tips[rng.randrange(len(tips))] + Vector((
+                rng.uniform(-0.32, 0.32), rng.uniform(-0.32, 0.32),
+                rng.uniform(-0.24 - droop, 0.30 - droop * 0.5)))
+        for _ in range(rng.randint(2, 4)):
+            d = Vector((rng.uniform(-1, 1), rng.uniform(-1, 1),
+                        rng.uniform(-0.7, 0.7))).normalized()
+            _place_card(mesh, rng, mats, v, pos, d,
+                        rng.uniform(0.15, 0.23), rng.uniform(0.55, 0.75))
+            n_leaf += 1
+    return n_leaf
+
+
+# ---------------------------------------------------------------- 涓撳睘鏍戝舰鏋勫缓鍣?
+def _build_pine(rng, mats, mesh, bark_curves):
+    """鏉炬爲锛氳疆鐢熸灊 鈥?涓诲共鍒嗗眰鏋濆湀锛屼笅灞備笅鍨傘€佷笂灞備笂缈橈紝閿ュ舰杞粨銆?""
+    p = PARAMS
+    S = p.get("scale", 1.0)
+    h = p["trunk_h"]
+    bevel = p["trunk_bevel"]
+    ph = [rng.uniform(0, 6.283) for _ in range(2)]
+    segs = 8
+    pts, radii = [], []
+    for i in range(segs + 1):
+        t = i / segs
+        pts.append(Vector((math.sin(t * 3.1 + ph[0]) * 0.05 * S * t,
+                           math.cos(t * 2.3 + ph[1]) * 0.04 * S * t, h * t)))
+        radii.append(bevel * (1.10 - 0.55 * t))
+    bark_curves.add(pts, radii)
+
+    leaf_pts = []
+    z0, z1 = h * 0.30, h * 0.92
+    n_whorl = 7
+    for w in range(n_whorl):
+        frac = w / (n_whorl - 1)
+        z = z0 + (z1 - z0) * frac
+        L = (1.15 * (1 - 0.72 * frac) + 0.25) * S
+        n_b = 6 if w % 2 == 0 else 5
+        for k in range(n_b):
+            a = 2 * math.pi * k / n_b + (math.pi / n_b if w % 2 else 0) \
+                + rng.uniform(-0.10, 0.10)
+            ux, uy = math.cos(a), math.sin(a)
+            droop = -0.16 + 0.30 * frac
+            s = Vector((ux * 0.16 * S, uy * 0.16 * S, z))
+            m1 = Vector((ux * L * 0.45, uy * L * 0.45, z + droop * L * 0.3 + 0.08 * S))
+            e = Vector((ux * L, uy * L, z + droop * L + rng.uniform(0.0, 0.14) * S))
+            bark_curves.add([s, m1, e],
+                            [0.050 * S * (1 - 0.4 * frac), 0.028 * S, 0.011 * S])
+            for j in range(rng.randint(2, 3)):
+                tt = min(0.55 + 0.45 * j / 2 + rng.uniform(-0.05, 0.05), 1.0)
+                pos = s * ((1 - tt) ** 2) + m1 * (2 * (1 - tt) * tt) + e * (tt * tt)
+                off = Vector((rng.uniform(-0.10, 0.10) * S,
+                              rng.uniform(-0.10, 0.10) * S,
+                              rng.uniform(-0.12, 0.12) * S))
+                r = rng.uniform(0.11, 0.19) * (1 - 0.35 * frac) * S
+                mat = mats["leaf"] if rng.random() < 0.6 else mats["leaf2"]
+                add_icosphere(mesh, mat, tuple(pos + off), (r, r, r * 0.8))
+                leaf_pts.append(pos)
+
+    # 椤舵ⅱ
+    top = pts[-1]
+    bark_curves.add([top, top * Vector((0.5, 0.5, 1.0)) + Vector((0, 0, h * 0.05)),
+                     Vector((0, 0, h * 1.06))], [0.02 * S, 0.015 * S, 0.010 * S])
+    for _ in range(3):
+        r = rng.uniform(0.12, 0.17) * S
+        pos = Vector((rng.uniform(-0.10, 0.10) * S, rng.uniform(-0.10, 0.10) * S,
+                      h * rng.uniform(0.96, 1.04)))
+        add_icosphere(mesh, mats["leaf"], tuple(pos), (r, r, r * 0.85))
+    return leaf_pts
+
+
+def _build_palm(rng, mats, mesh, bark_curves):
+    """妫曟锛氫富骞查《绔斁灏勫彾鏋濓紝娌挎灊涓や晶閾哄彾鍗＄墖鎴愮窘鐘跺彾銆?""
+    p = PARAMS
+    S = p.get("scale", 1.0)
+    h = p["trunk_h"]
+    ph = rng.uniform(0, 6.283)
+    lean_a = rng.uniform(0, 6.283)
+    segs = 8
+    pts, radii = [], []
+    for i in range(segs + 1):
+        t = i / segs
+        x = math.cos(lean_a) * 0.05 * h * t + math.sin(t * 2.5 + ph) * 0.04 * S
+        y = math.sin(lean_a) * 0.05 * h * t + math.cos(t * 2.1 + ph) * 0.04 * S
+        pts.append(Vector((x, y, h * t)))
+        radii.append(p["trunk_bevel"] * (1.05 - 0.62 * t))
+    bark_curves.add(pts, radii)
+
+    crown = pts[-1]
+    leaf_pts = []
+    n_f = 9
+    for k in range(n_f):
+        a = 2 * math.pi * k / n_f + rng.uniform(-0.12, 0.12)
+        ux, uy = math.cos(a), math.sin(a)
+        L = rng.uniform(1.6, 2.1) * S
+        rise = rng.uniform(0.5, 0.75) * S
+        fall = rng.uniform(0.55, 0.95) * S
+        s = crown + Vector((ux * 0.10 * S, uy * 0.10 * S, 0.05 * S))
+        m = crown + Vector((ux * L * 0.45, uy * L * 0.45, rise))
+        e = crown + Vector((ux * L, uy * L, rise - fall))
+        bark_curves.add([s, m, e], [0.040 * S, 0.020 * S, 0.009 * S])
+        for j in range(9):
+            tt = 0.22 + 0.78 * j / 8
+            pos = s * ((1 - tt) ** 2) + m * (2 * (1 - tt) * tt) + e * (tt * tt)
+            tan = ((m - s) * (2 * (1 - tt)) + (e - m) * (2 * tt)).normalized()
+            side_off = tan.cross(Vector((0, 0, 1))).normalized() * 0.03 * S
+            for sgn in (1, -1):
+                d = (tan + Vector((0, 0, sgn * 0.22))).normalized()
+                _place_card(mesh, rng, mats, VARIANTS["palm"],
+                            pos + side_off * sgn, d,
+                            rng.uniform(0.34, 0.48) * S,
+                            rng.uniform(0.42, 0.58))
+            leaf_pts.append(pos)
+    return leaf_pts
+
+
+# ---------------------------------------------------------------- 鏍戠娉ㄥ唽琛?# variant : 寮曠敤鐨勮皟鑹叉澘            builder : trunk/sc/pine/palm 鐢熸垚鏂规
+# foliage : sc 鏍戝啝鐨勫彾鐗囨妧鏈?       hull    : 鍙跺洟鏄惁鍔犲弽澹虫弿杈?#           锛坈ards/scatter 涓哄紑鏀鹃潰鐗囷紝缁濅笉鑳藉姞鍙嶅３ 鈫?hull=False锛?# form    : 鏍戝舰瑕嗙洊锛堝惈 sc 瀛愯鐩栵級
+
+SPECIES = {
+    "pine": dict(variant="pine", builder="pine", hull=True),
+    "willow": dict(variant="verdant", builder="sc", foliage="scatter",
+                   hull=False,
+                   form=dict(trunk_h=3.4, branch_start=0.50, n_roots=8,
+                             canopy_dx=0.58, canopy_dy=0.58, canopy_dz=0.56,
+                             canopy_lift=0.08, leaf_droop=0.45,
+                             sc=dict(gravity=0.16, up_bias=0.08,
+                                     n_attractors=230))),
+    "oak": dict(variant="ember", builder="sc", foliage="faceted", hull=True,
+                form=dict(trunk_h=3.4, branch_start=0.42, n_roots=7,
+                          trunk_bevel=0.20,
+                          canopy_dx=0.665, canopy_dy=0.665, canopy_dz=0.34,
+                          canopy_lift=0.13,
+                          sc=dict(gravity=0.05, n_initial=7))),
+    "birch": dict(variant="birch", builder="sc", foliage="sphere", hull=True,
+                  form=dict(trunk_h=3.6, branch_start=0.58, n_roots=4,
+                            trunk_bevel=0.09,
+                            canopy_dx=0.26, canopy_dy=0.26, canopy_dz=0.42,
+                            canopy_lift=0.12, leaf_r=(0.13, 0.21),
+                            leaf_sub=0.05,
+                            sc=dict(n_attractors=280, kill_dist=0.30))),
+    "cherry": dict(variant="blossom", builder="sc", foliage="cards",
+                   hull=False,
+                   form=dict(trunk_h=3.0, branch_start=0.48,
+                             canopy_dx=0.60, canopy_dy=0.60, canopy_dz=0.44,
+                             canopy_lift=0.06, card_l=(0.34, 0.52),
+                             sc=dict(gravity=0.07))),
+    "palm": dict(variant="palm", builder="palm", hull=False),
+}
+
+
+# ================================================================ 寮備笘鐣岃楗?
+def add_fruits(leaf_points, rng, mats, mesh, spec):
+    """鍙戝厜鏋滃疄锛氭偓鍦ㄦ爲鍐犲灞傚彾鐐逛笅鏂广€?""
+    n = min(spec["n"], len(leaf_points))
+    if n <= 0:
+        return 0
+    count = 0
+    for p in rng.sample(list(leaf_points), n):
+        for _ in range(rng.randint(1, 2)):
+            loc = p + Vector((rng.uniform(-0.15, 0.15),
+                              rng.uniform(-0.15, 0.15),
+                              -rng.uniform(0.16, 0.34)))
+            r = rng.uniform(0.07, 0.10)
+            add_sphere(mesh, mats["fruit"], tuple(loc), (r, r, r), lat=4, lon=6)
+            count += 1
+    return count
+
+
+def add_crystals(leaf_points, rng, mats, mesh, spec, trunk_h):
+    """鏅朵綋纰庣墖锛氭爲鍐犲灞?+ 鏍归儴涓€绨囷紝绔栫洿鍏潰浣撱€?""
+    n = min(spec["n"], len(leaf_points))
+    count = 0
+    if n > 0:
+        for p in rng.sample(list(leaf_points), n):
+            for _ in range(rng.randint(2, 4)):
+                s = rng.uniform(0.08, 0.16)
+                loc = p + Vector((rng.uniform(-0.22, 0.22),
+                                  rng.uniform(-0.22, 0.22),
+                                  rng.uniform(0.0, 0.15)))
+                mesh.add(mats["crystal"], *octa_geo(), loc=tuple(loc),
+                         scale=(s, s, s * rng.uniform(2.2, 3.4)),
+                         rz=rng.uniform(0, 6.283))
+                count += 1
+    # 鏍归儴鏅剁皣
+    for _ in range(4):
+        a = rng.uniform(0, 6.283)
+        d = PARAMS["trunk_bevel"] * rng.uniform(1.2, 2.2)
+        s = rng.uniform(0.09, 0.16)
+        loc = Vector((math.cos(a) * d, math.sin(a) * d, 0.02))
+        mesh.add(mats["crystal"], *octa_geo(), loc=tuple(loc),
+                 scale=(s, s, s * rng.uniform(1.6, 2.6)), rz=rng.uniform(0, 6.283))
+        count += 1
+    return count
+
+
+def add_moss(rng, mats, mesh):
+    """鑻旇棑锛氫富骞蹭腑涓嬫灏忔枒鍧椼€?""
+    h = PARAMS["trunk_h"]
+    n_patches = rng.randint(6, 14)
+    for _ in range(n_patches):
+        t = rng.uniform(0.05, 0.55)
+        z = h * t
+        a = rng.gauss(math.pi * 1.5, 0.9)
+        r = PARAMS["trunk_bevel"] * (1.15 - 0.62 * t) * rng.uniform(0.85, 1.05)
+        x = math.cos(a) * r
+        y = math.sin(a) * r
+        size = rng.uniform(0.03, 0.07)
+        add_sphere(mesh, mats["moss"], (x, y, z),
+                   (size, size * 0.4, size), lat=4, lon=6)
+
+
+def add_ground(mats, mesh, radius):
+    """鍦伴潰锛氬ぇ鎵佸渾鐩橈紙浠呮覆鏌撻瑙堢敤锛屽鍑烘椂鍒犻櫎锛夈€?""
+    r, h = radius, 0.3
+    verts, faces = [], []
+    n = 48
+    for i in range(n):
+        a = 2.0 * math.pi * i / n
+        verts.append((math.cos(a) * r, math.sin(a) * r, 0.0))
+        verts.append((math.cos(a) * r, math.sin(a) * r, -h))
+    verts.append((0, 0, 0.0))
+    verts.append((0, 0, -h))
+    top_c, bot_c = 2 * n, 2 * n + 1
+    for i in range(n):
+        j = (i + 1) % n
+        a0, b0 = 2 * i, 2 * i + 1
+        a1, b1 = 2 * j, 2 * j + 1
+        faces.append((top_c, a0, a1))
+        faces.append((bot_c, b1, b0))
+        faces.append((a0, b0, b1, a1))
+    mesh.add(mats["ground"], verts, faces)
+
+
+# ================================================================ 鐩告満鐏厜
+
+def setup_camera_lights(bbox_z, span_xy):
+    cam_data = bpy.data.cameras.new("GT_Cam")
+    cam_data.lens = 44.0
+    cam_data.clip_start = 0.05
+    cam_data.clip_end = 500.0
+    cam = bpy.data.objects.new("GT_Cam", cam_data)
+    bpy.context.scene.collection.objects.link(cam)
+    dist = max(span_xy, bbox_z) * 1.35 + 0.8
+    a = math.radians(24.0)
+    cam.location = (math.cos(a) * dist, math.sin(a) * dist, bbox_z * 0.52)
+    target = Vector((0.0, 0.0, bbox_z * 0.42))
+    dirv = target - cam.location
+    cam.rotation_euler = dirv.to_track_quat('-Z', 'Y').to_euler()
+    bpy.context.scene.camera = cam
+
+    sun_data = bpy.data.lights.new("GT_Sun", type="SUN")
+    sun_data.energy = 3.0
+    sun_data.color = (1.0, 0.92, 0.78)
+    sun = bpy.data.objects.new("GT_Sun", sun_data)
+    sun.rotation_euler = (math.radians(32), 0.0, math.radians(35))
+    bpy.context.scene.collection.objects.link(sun)
+
+    fill_data = bpy.data.lights.new("GT_Fill", type="SUN")
+    fill_data.energy = 0.9
+    fill_data.color = (0.65, 0.78, 1.0)
+    fill = bpy.data.objects.new("GT_Fill", fill_data)
+    fill.rotation_euler = (math.radians(50), 0.0, math.radians(-145))
+    bpy.context.scene.collection.objects.link(fill)
+
+    w = bpy.context.scene.world
+    if w is None:
+        w = bpy.data.worlds.new("GT_World")
+        bpy.context.scene.world = w
+    w.use_nodes = True
+    nt = w.node_tree
+    bg = nt.nodes.get("Background")
+    tex = nt.nodes.new("ShaderNodeTexGradient")
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position = 0.0
+    ramp.color_ramp.elements[0].color = (0.42, 0.58, 0.82, 1.0)
+    ramp.color_ramp.elements[1].position = 1.0
+    ramp.color_ramp.elements[1].color = (0.88, 0.84, 0.78, 1.0)
+    nt.links.new(tex.outputs["Color"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], bg.inputs[0])
+    bg.inputs[1].default_value = 1.0
+    mapping = nt.nodes.new("ShaderNodeMapping")
+    coord = nt.nodes.new("ShaderNodeTexCoord")
+    nt.links.new(coord.outputs["Generated"], mapping.inputs["Vector"])
+    nt.links.new(mapping.outputs["Vector"], tex.inputs["Vector"])
+
+
+def render_preview(path, res=(780, 900)):
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    sc = bpy.context.scene
+    engines = [i.identifier for i in
+               bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items]
+    sc.render.engine = ("BLENDER_EEVEE_NEXT" if "BLENDER_EEVEE_NEXT" in engines
+                        else "BLENDER_EEVEE")
+    try:
+        sc.eevee.use_gtao = True
+        sc.eevee.gtao_distance = 2.0
+    except Exception:
+        pass
+    sc.render.resolution_x, sc.render.resolution_y = res
+    # Standard 鍙樻崲淇濇寔鑹插僵楗卞拰涓庢槑鏆楀姣旓紙AgX 浼氭妸楗卞拰鑹插帇鍚戠伆鐧斤紝鐢婚潰鍙戠伆锛夛紱
+    # 閰嶅悎闄嶄綆鐏厜寮哄害閬垮厤楂樺厜瑁佸壀銆?    try:
+        sc.view_settings.view_transform = "Standard"
+    except Exception:
+        pass
+    sc.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+
+
+# ================================================================ 涓绘祦绋?
+def _measure_scene():
+    """閲忓彇鍦烘櫙灏哄锛堣烦杩囧湴闈級锛岃繑鍥?(maxz, span_xy, n_vert)銆?""
+    minx = miny = minz = 1e9
+    maxx = maxy = maxz = -1e9
+    n_vert = 0
+    for obj in bpy.context.scene.objects:
+        if obj.type != "MESH" or "GT_Ground" in obj.name:
+            continue
+        obj.data.update()
+        n_vert += len(obj.data.vertices)
+        for vco in obj.data.vertices:
+            pco = obj.matrix_world @ vco.co
+            minx = min(minx, pco.x); maxx = max(maxx, pco.x)
+            miny = min(miny, pco.y); maxy = max(maxy, pco.y)
+            minz = min(minz, pco.z); maxz = max(maxz, pco.z)
+    return maxz, max(maxx - minx, maxy - miny), n_vert
+
+
+def _render_and_export(mats, mesh, maxz, span, render_path, export_path):
+    """棰勮娓叉煋锛堜复鏃跺湴闈㈡覆鏌撳悗绉婚櫎锛? 瀵煎嚭 .glb锛堝鍑哄墠鍓旈櫎鐩告満/鐏厜/鍦伴潰锛夈€?""
+    if render_path:
+        ground_r = max(span * 0.8, 1.8) + 8.0   # 閾哄ぇ鍦伴潰濉厖鑳屾櫙
+        add_ground(mats, mesh, ground_r)
+        ground_objs = [o for o in mesh.flush() if "GT_Ground" in o.name]
+        setup_camera_lights(maxz, span)
+        render_preview(render_path)
+        print(f"[game_tree] rendered {render_path}")
+        for obj in ground_objs:
+            bpy.data.objects.remove(obj, do_unlink=True)
+    if export_path:
+        for obj in list(bpy.context.scene.objects):
+            if obj.type in ("CAMERA", "LIGHT") or "GT_Ground" in obj.name:
+                bpy.data.objects.remove(obj, do_unlink=True)
+        os.makedirs(os.path.dirname(os.path.abspath(export_path)), exist_ok=True)
+        flatten_vcol_for_export()
+        bpy.ops.export_scene.gltf(
+            filepath=export_path, export_format="GLB",
+            export_apply=True, use_selection=False)
+        print(f"[game_tree] exported {export_path}")
+
+
+def _apply_scale(p, s):
+    """瀵?PARAMS 鍋氬昂搴︾瓑姣旀斁澶?鈥斺€?scale 妗ｄ綅绯荤粺鐨勬牳蹇冦€?
+    涓夋。妗ｄ綅锛?.0x 浜氫箶鏈ㄥ眰锛?~5m锛? 1.6x 涔旀湪灞傦紙5.5~8m锛? 2.4x 浼樺娍鏈ㄥ眰锛?~12m锛夈€?    浠ヤ笅缁濆鍊煎弬鏁伴殢 s 鏀惧ぇ锛歵runk_h銆乼runk_bevel銆乺oot_bevel銆乤mp銆乴eaf_r銆?    sc.influence_dist/kill_dist/step/leaf_radius/root_radius銆?    outline 鍘氬害鍋氶潪绾挎€ф斁澶э紙s^0.7锛夛紝鏈変笂闄愰伩鍏嶅ぇ鏍戞弿杈硅繃绮椼€?    姣斾緥鍙傛暟锛坈anopy_dx/dy/dz銆乧anopy_lift銆乥ranch_start銆乬ravity 绛夛級淇濇寔涓嶅彉锛?    鍥犱负 trunk_h 鏀惧ぇ鍚?canopy_size = h*dx 浼氳嚜鍔ㄧ瓑姣旀斁澶с€?    棰滆壊鍣０銆佺杈规暟绛夎窡灏哄害鏃犲叧鐨勫弬鏁颁篃淇濇寔涓嶅彉銆?    """
+    if s == 1.0:
+        p["scale"] = 1.0
+        return p
+    p["trunk_h"] *= s
+    p["trunk_bevel"] *= s
+    p["root_bevel"] *= s
+    p["amp"] = tuple(a * s for a in p["amp"])
+    lo, hi = p["leaf_r"]
+    p["leaf_r"] = (lo * s, hi * s)
+    sc = p["sc"]
+    for k in ("influence_dist", "kill_dist", "step", "leaf_radius", "root_radius"):
+        if k in sc:
+            sc[k] *= s
+    # outline 闈炵嚎鎬э細瑙嗚涓婃弿杈瑰帤搴︿笉璇ラ殢鏍戦珮绾挎€у闀?    pow7 = s ** 0.7
+    p["outline_bark"] = min(p["outline_bark"] * pow7, 0.035)
+    p["outline_leaf"] = min(p["outline_leaf"] * pow7, 0.035)
+    p["outline_moss"] = min(p["outline_moss"] * pow7, 0.020)
+    p["scale"] = s
+    return p
+
+
+def build_tree(seed, variant_key, render_path=None, export_path=None, scale=1.0):
+    """鐢熸垚涓€妫靛皬鏍戙€傝繑鍥炵粺璁?dict銆?""
+    global PARAMS
+    v = VARIANTS[variant_key]
+    p = copy.deepcopy(BASE_PARAMS)
+    p.update(v["shape"])
+    p = _apply_scale(p, scale)
+    PARAMS = p
+
+    t0 = time.time()
+    rng = random.Random(seed)
+    print(f"[game_tree] variant={variant_key}({v['label']}) seed={seed}")
+
+    clear_scene()
+    mats = build_materials(v)
+
+    bark_curves = CurveBatch("GT_TrunkBranches", PARAMS["trunk_bevel_res"])
+    root_curves = CurveBatch("GT_Roots", PARAMS["trunk_bevel_res"])
+    mesh = MeshBatch(PARAMS["color_noise_amp"], PARAMS["color_noise_scale"])
+
+    trunk_pts = make_trunk(rng, bark_curves)
+    make_roots(rng, root_curves)
+
+    h = PARAMS["trunk_h"]
+    # 鍒嗘灊璧风偣鍙栦富骞蹭腑涓婃锛岄伩鍏嶅厜绉冮暱骞?    sc_origin = trunk_pts[max(1, int(len(trunk_pts) * PARAMS["branch_start"]))]
+    canopy_center = trunk_pts[-1] + Vector((0, 0, h * PARAMS["canopy_lift"]))
+    canopy_size = (h * PARAMS["canopy_dx"], h * PARAMS["canopy_dy"],
+                   h * PARAMS["canopy_dz"])
+    leaf_points = space_colonization(
+        rng, sc_origin, canopy_center, canopy_size, bark_curves)
+    # 浣庝簬鏍戝啝涓嬫部鐨勬灊姊笉闀垮彾/涓嶆寕瑁呴グ锛堥伩鍏嶅彾鐞冪矘鍦ㄦ爲骞蹭笂锛夛紝淇濈暀瑁告灊
+    z_min = canopy_center.z - canopy_size[2] * 0.55
+    high_tips = [p for p in leaf_points if p.z >= z_min] or leaf_points
+    _grow_leaves(high_tips, rng, mats, mesh, v)
+
+    deco = {}
+    if v.get("fruits"):
+        deco["fruits"] = add_fruits(high_tips, rng, mats, mesh, v["fruits"])
+    if v.get("crystals"):
+        deco["crystals"] = add_crystals(high_tips, rng, mats, mesh,
+                                        v["crystals"], h)
+    add_moss(rng, mats, mesh)
+
+    # 鏇茬嚎 鈫?mesh + 鍙嶅３鎻忚竟锛堥ゥ鑽掗纭害鏉燂級
+    bark_obj = curves_to_mesh(bark_curves.finish(mats["bark"]))
+    root_obj = curves_to_mesh(root_curves.finish(mats["root"]))
+    # 鏇茬嚎杞?mesh 鍚庡啓鍏ラ《鐐硅壊锛涢殢鍚?add_inverted_hull 閲嶅缓 mesh 鏃朵細鑷姩淇濈暀 Col
+    _apply_vcol(bark_obj.data, PARAMS["color_noise_amp"],
+                PARAMS["color_noise_scale"], off=1.0)
+    _apply_vcol(root_obj.data, PARAMS["color_noise_amp"],
+                PARAMS["color_noise_scale"], off=2.0)
+    add_inverted_hull(bark_obj, mats["outline"], PARAMS["outline_bark"])
+    add_inverted_hull(root_obj, mats["outline"], PARAMS["outline_bark"])
+    mesh_objs = mesh.flush()
+    for obj in mesh_objs:
+        key = obj.data.materials[0].name if obj.data.materials else ""
+        if key in ("GT_Leaf", "GT_Leaf2", "GT_Accent"):
+            add_inverted_hull(obj, mats["outline"], PARAMS["outline_leaf"])
+        elif key == "GT_Moss":
+            add_inverted_hull(obj, mats["outline"], PARAMS["outline_moss"])
+
+    # 閲忓昂瀵革紙璺宠繃鍦伴潰锛? 鐩告満鐏厜 + 娓叉煋/瀵煎嚭
+    n_obj = len(bpy.context.scene.objects)
+    maxz, span, n_vert = _measure_scene()
+    print(f"[game_tree] objects={n_obj} verts={n_vert} "
+          f"leaf_tips={len(leaf_points)} deco={deco}")
+    print(f"[game_tree] size: h={maxz:.2f}m span={span:.2f}m")
+
+    _render_and_export(mats, mesh, maxz, span, render_path, export_path)
+
+    print(f"[game_tree] done in {time.time() - t0:.1f}s")
+    return dict(variant=variant_key, seed=seed, h=round(maxz, 2),
+                span=round(span, 2), verts=n_vert, deco=deco)
+
+
+def build_species(seed, species_key, render_path=None, export_path=None, scale=1.0):
+    """鎸夌幇瀹炴爲绉嶏紙SPECIES锛夌敓鎴愪竴妫靛皬鏍戙€傝繑鍥炵粺璁?dict銆?
+    涓?build_tree 鐨勫樊鍒細鏍戝舰鐢?builder 鍒嗘淳锛坧ine/palm 涓撳睘锛宻c 璧扮┖闂存畺姘戯級锛?    鍙剁墖鎶€鏈敱 foliage 鍒嗘淳锛宑ards/scatter 涓哄紑鏀鹃潰鐗囦笉鍔犲弽澹虫弿杈癸紙hull=False锛夈€?    """
+    global PARAMS
+    if species_key in REAL_SPECIES and not PLAIN:
+        return _build_species_realistic(seed, species_key, render_path,
+                                        export_path, scale)
+    sp = SPECIES[species_key]
+    v = VARIANTS[sp["variant"]]
+    p = copy.deepcopy(BASE_PARAMS)
+    p.update(v.get("shape", {}))
+    form = dict(sp.get("form", {}))
+    sc_over = form.pop("sc", None)
+    p.update(form)
+    if sc_over:
+        p["sc"].update(sc_over)
+    p = _apply_scale(p, scale)
+    PARAMS = p
+
+    t0 = time.time()
+    rng = random.Random(seed)
+    print(f"[game_tree] species={species_key}({v['label']}) seed={seed}")
+
+    clear_scene()
+    mats = build_materials(v)
+
+    bark_curves = CurveBatch("GT_TrunkBranches", PARAMS["trunk_bevel_res"])
+    root_curves = CurveBatch("GT_Roots", PARAMS["trunk_bevel_res"])
+    mesh = MeshBatch(PARAMS["color_noise_amp"], PARAMS["color_noise_scale"])
+
+    builder = sp["builder"]
+    if builder in ("pine", "palm"):
+        build_fn = _build_pine if builder == "pine" else _build_palm
+        leaf_points = build_fn(rng, mats, mesh, bark_curves)
+        make_roots(rng, root_curves)
+        segments, z_min = [], 0.0
+    else:
+        trunk_pts = make_trunk(rng, bark_curves)
+        make_roots(rng, root_curves)
+        h = PARAMS["trunk_h"]
+        sc_origin = trunk_pts[max(1, int(len(trunk_pts) * PARAMS["branch_start"]))]
+        canopy_center = trunk_pts[-1] + Vector((0, 0, h * PARAMS["canopy_lift"]))
+        canopy_size = (h * PARAMS["canopy_dx"], h * PARAMS["canopy_dy"],
+                       h * PARAMS["canopy_dz"])
+        # 璁板綍绌洪棿娈栨皯杈撳嚭鐨勬洸绾挎锛屼緵 scatter 鍙剁墖鍨傛寕
+        segments = []
+        orig_add = bark_curves.add
+        def rec_add(points, radii):
+            segments.append([Vector(q) for q in points])
+            orig_add(points, radii)
+        bark_curves.add = rec_add
+        leaf_points = space_colonization(
+            rng, sc_origin, canopy_center, canopy_size, bark_curves)
+        z_min = canopy_center.z - canopy_size[2] * 0.55
+
+    tips = [q for q in leaf_points if q.z >= z_min] or leaf_points
+
+    if builder == "sc":
+        foliage = sp["foliage"]
+        if foliage == "sphere":
+            _grow_leaves(tips, rng, mats, mesh, v)
+            n_leaf = len(tips)
+        elif foliage == "faceted":
+            n_leaf = _leaves_faceted(tips, rng, mats, mesh, v)
+        elif foliage == "cards":
+            n_leaf = _leaves_cards(tips, rng, mats, mesh, v)
+        else:   # scatter
+            n_leaf = _leaves_scatter(segments, tips, rng, mats, mesh, v, z_min)
+    else:
+        n_leaf = len(leaf_points)
+
+    deco = {}
+    if v.get("fruits"):
+        deco["fruits"] = add_fruits(tips, rng, mats, mesh, v["fruits"])
+    if v.get("crystals"):
+        deco["crystals"] = add_crystals(tips, rng, mats, mesh,
+                                        v["crystals"], PARAMS["trunk_h"])
+    if builder != "palm":       # 妫曟鍏夊共锛屾棤鑻旇棑
+        add_moss(rng, mats, mesh)
+
+    bark_obj = curves_to_mesh(bark_curves.finish(mats["bark"]))
+    root_obj = curves_to_mesh(root_curves.finish(mats["root"]))
+    _apply_vcol(bark_obj.data, PARAMS["color_noise_amp"],
+                PARAMS["color_noise_scale"], off=1.0)
+    _apply_vcol(root_obj.data, PARAMS["color_noise_amp"],
+                PARAMS["color_noise_scale"], off=2.0)
+    add_inverted_hull(bark_obj, mats["outline"], PARAMS["outline_bark"])
+    add_inverted_hull(root_obj, mats["outline"], PARAMS["outline_bark"])
+    for obj in mesh.flush():
+        key = obj.data.materials[0].name if obj.data.materials else ""
+        if key in ("GT_Leaf", "GT_Leaf2", "GT_Accent") and sp.get("hull"):
+            add_inverted_hull(obj, mats["outline"], PARAMS["outline_leaf"])
+        elif key == "GT_Moss":
+            add_inverted_hull(obj, mats["outline"], PARAMS["outline_moss"])
+
+    maxz, span, n_vert = _measure_scene()
+    print(f"[game_tree] species={species_key} leaf_units={n_leaf} verts={n_vert} "
+          f"h={maxz:.2f}m span={span:.2f}m deco={deco}")
+
+    _render_and_export(mats, mesh, maxz, span, render_path, export_path)
+
+    print(f"[game_tree] done in {time.time() - t0:.1f}s")
+    return dict(species=species_key, seed=seed, h=round(maxz, 2),
+                span=round(span, 2), verts=n_vert, deco=deco)
+
+
+# =====================================================================
+# 鍐欏疄绠＄嚎锛坥ak pilot锛?# ---------------------------------------------------------------------
+# 杈撳嚭濂戠害涓庢棫璺緞瀹屽叏涓€鑷达紙绾《鐐硅壊鍑犱綍锛氶浂璐村浘 / 闆?UV / 闆跺垏绾?/
+# 闆?billboard / 鍙嶅３鎻忚竟锛夛紝鍙妸銆屽褰?+ 鍑犱綍鏋勬垚銆嶆崲鎴愬啓瀹炵粨鏋勫苟鎶婇潰鏁板帇杩涢绠椼€?#
+# 鏈哄埗 1  鐒婃帴 + 骞虫粦鐫€鑹诧細鏇茬嚎浜у嚭鐨勬湰鏉ュ氨鏄剨鎺ョ綉鏍硷紙鏃т唬鐮佹槸鎶婂畠骞抽潰鐫€鑹插鍑虹殑锛夛紝
+#         杩欓噷鎸夎搴﹂槇鍊煎钩婊戠潃鑹层€傞槇鍊煎繀椤?> 绠″懆鍚戣锛? 杈?60掳 / 8 杈?45掳锛夛紝
+#         鍚﹀垯鍛ㄥ悜杈硅褰撶‖杈?鈫?瀵煎嚭椤剁偣缈绘暟鍊嶃€傚彇 75掳銆?# 鏈哄埗 2  鐙珛鎻忚竟澹筹細GT_Outline 涓哄崟鐙璞★紝鍙寘骞?鏋?鏍癸紙鑻旇棑涓嶅寘锛夛紝瀹藉害 0.017銆?#         LOD0 淇濈暀澹筹紱鍙剁墖涓嶇敤鍑犱綍澹筹紝鏀圭敤椤剁偣鑹层€屽彾缂樺帇鏆椼€嶆浛浠ｃ€?# 鏈哄埗 3  鏇茬嚎鎸?parent 閾惧悎骞讹紙鍚屽垎杈ㄧ巼涓嬮潰鏁板噺鍗婁笖鎺ョ紳娑堝け锛? 鍒嗘。鍒嗚鲸鐜囷細
+#         涓绘灊 res_u=3 / 8 杈癸紝缁嗘灊 res_u=1 / 6 杈癸紱max_iter 60鈫?0銆乲ill_dist 0.40鈫?.34銆?# 鏈哄埗 4  鐪熷垎鍙夛紙25掳鈥?5掳銆佹柟鍚戣蹇?0.25锛? 鍗＄墖鍙讹紙6 鐐规唱婊村崱鐗囥€佹硶绾挎湞澶┿€?#         灏栨湞澶栧苟 20掳鈥?5掳 涓嬪瀭銆佸彾搴?137.5掳锛? 鍚勫悜寮傛€ф爲鐨《鐐硅壊 + 鏍戝啝鍐呴儴 AO +
+#         鍩洪儴鍘嬫殫 + 鎸囨暟閿ュ害涓庢澘鏍?+ 鏉愯川妗跺苟鍒?3 涓€?# =====================================================================
+
+REAL = dict(
+    # --- 涓诲共锛堢 3 杞細鏂潰 64 杈广€佺幆 196锛屽懆鍚?1.5 cm / 鐜棿 1.9 cm 閲囨牱锛?--
+    trunk_h=3.7,                                             # 瑕嗙洊 oak form 鐨?3.4锛屽榻愬師浠?5.24 m
+    trunk_points=40, trunk_res_u=5, trunk_bevel_res=30,      # sides=2b+4=64 杈?脳 196 鐜?    trunk_taper=(0.58, 0.75, 0.42),                          # r = bevel*(a*(1-t)^b + c)
+    buttress=(0.08, 9.0),                                    # 鏉挎牴 flare锛? A*exp(-t*K)
+    lean=(0.0, 5.0), trunk_caps=True,                        # 灏佺鐩栵紙淇《閮ㄥ紑鍙ｏ級
+    # --- 鏍?---
+    root_points=5, root_res_u=2, root_bevel_res=6,           # 16 杈?    root_ratio=(1.40, 0.95, 0.55, 0.26, 0.08),
+    root_reach=(3.5, 5.0), root_lift=0.34, root_caps=True,
+    # --- 鏋?---
+    coarse_depth=6, coarse_res_u=3, coarse_bevel_res=6,      # 16 杈?    fine_res_u=1, fine_bevel_res=2,                          # 8 杈?    fork_depth=7, fork_att_min=2, fork_angle=(25.0, 45.0), fork_memory=0.25,
+    depth_limit=24, max_iter=50, kill_dist=0.34,
+    # --- 鍙讹紙绗?3 杞細4 鐐瑰集鏇插崱鐗?/ 2 涓夎锛屽皬涓斿锛?--
+    cards_total=14400, cards_weight=(1.4, 0.7, 4),
+    card_len=(0.095, 0.145), card_wid=(0.70, 0.85),
+    phyllo=137.5, droop=(16.0, 38.0), leaf_roll=46.0,
+    # 绗?4 杞細鍙朵笉鍐嶅彧鎸傛灊姊?鈥斺€?cards_vol_frac 鐨勫彾閲忔拻鍦ㄥ啝浣撴き鐞冨３灞傚唴
+    # 锛坴ol_r 鏄€屽疄闄呭啝鍗婂緞銆嶇殑鍊嶆暟鍖洪棿锛夛紝闅忔満鍋忚埅 + 闅忔満婊氳浆 + 淇濈暀涓嬪瀭
+    cards_vol_frac=0.55, vol_r=(0.50, 0.92), vol_z=0.85, vol_droop=(8.0, 42.0),
+    twig_nodes=5, twig_len=0.95,
+    leaf_edge=0.40, leaf_tip=0.55, leaf_bright=0.10,
+    leaf_zgrad=(0.70, 0.30),
+    # --- 鑻旇棑锛堢 2 杞細璐村湪鐪熷疄閿ュ害涓娿€佸崐宓屽叆銆佹暟閲忕暐鍑忥級---
+    moss_n=(3, 7), moss_size=(0.028, 0.058), moss_sink=0.42, moss_tint=0.42,
+    # --- 鎻忚竟锛堢 3 杞細鍚屽績浣庡垎杈ㄧ巼澹筹紝鍗婂緞缁熶竴 +width锛?--
+    outline_R=0.024,
+    branch_r_max=0.085,      # 绠￠亾妯″瀷楗卞拰涓婇檺锛堟灊鍩轰笉寰楃矖杩囦富骞插熀閮ㄧ殑 1/4锛?    trunk_shell_bevel_res=6, trunk_shell_res_u=2,            # 16 杈?脳 78 鐜?    root_shell_bevel_res=6, root_shell_res_u=2,              # 16 杈癸紙鏍瑰熀鍗婂緞杈?0.47 m锛?    coarse_shell_bevel_res=3, coarse_shell_res_u=2,          # 10 杈?    # --- 椤剁偣鑹?---
+    # 绗?3 杞細涓婚鎻愬埌 16.5/m锛堝共鍛ㄩ暱 0.97 m 鈫?绾?16 鏉＄旱妫憋級锛宼anh 閿愬寲 5.5锛?    # z 鍘嬬缉 0.12 璁╂１娌块珮搴︾紦鎱㈡憜鍔紙浣庨瀹氭１浣嶏級+ 楂橀缁嗚妭鍙犲眰銆?    bark_freq=(13.0, 34.0, 76.0), bark_amp=0.85, bark_sharp=4.2, bark_plate=0.85,
+    bark_ridges=16.0, bark_phase=1.2, bark_phase_z=0.30,   # 鍛ㄥ悜 16 鏉＄旱妫?+ 娌块珮搴︾紦鎱㈡憜鍔?    bark_disp=0.006, bark_disp_frac=0.10,                    # 瑁傜汗娉曠嚎浣嶇Щ涓婇檺锛? mm / 鍗婂緞 10%锛?    ao_rho=0.55, ao_dens=0.45, ao_floor=0.28, ao_floor_bark=0.46,
+    ao_radius=0.55, ao_ref=10.0,
+    base_dark=0.25, base_h=0.35,
+    smooth_angle=75.0,
+)
+
+REAL_SPECIES = ("oak",)      # 鍐欏疄绠＄嚎瑕嗙洊鐨勬爲绉嶏紙pilot 鍙紑 oak锛?PLAIN = False                # --plain 寮哄埗鍥炴棫璺緞锛堝鐓х敤锛?
+
+def _bsdf_rgb(mat):
+    """鍙栨潗璐?Principled BSDF 鐨?Base Color锛堝凡鏄?boost_color 鍚庣殑绾挎€у€硷級銆?""
+    c = mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value
+    return (float(c[0]), float(c[1]), float(c[2]))
+
+
+def _bucket_mat(name, rgb, rough, cull=True):
+    """鏉愯川妗舵潗璐細Base Color = 妗跺唴鏈€寮烘湰鑹诧紝椤剁偣鑹蹭箻瀛愭壙杞介儴浠舵湰鑹叉瘮銆?
+    cull=False 鐢ㄤ簬鏍戝彾妗讹細鍗＄墖鏄崟闈㈠嚑浣曪紝鍏虫帀鑳岄潰鍓旈櫎鎵嶄笉浼氫粠鏍戜笅鐪嬬┛
+    锛坓lTF 瀵煎嚭涓?doubleSided=true锛? 瀛楄妭鍑犱綍浠ｄ环锛屽彧澶氫竴浠藉～鍏呯巼锛夈€?    """
+    m = make_mat(name, (0.5, 0.5, 0.5), rough=rough)
+    m.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (
+        rgb[0], rgb[1], rgb[2], 1.0)
+    m.use_backface_culling = cull
+    _add_vcol_mul(m)
+    return m
+
+
+class RealBatch:
+    """鏉愯川妗舵壒娆★細鎶婂涓儴浠跺帇杩涘悓涓€涓?mesh锛堝崟鏉愯川锛夛紝閫愰《鐐硅 part 涓?mul銆?
+    add() 鐨勭鍚嶄笌 MeshBatch.add 鍏煎锛堢涓€鍙傛暟 mat 琚拷鐣ワ級锛?    鍥犳 add_sphere / add_icosphere / add_moss 杩欎簺鏃у嚱鏁板彲浠ュ師鏍峰鐢ㄣ€?    """
+
+    def __init__(self, name):
+        self.name = name
+        self.verts = []
+        self.faces = []
+        self.parts = []
+        self.muls = []
+        self.tag = "bark"
+        self._one = (1.0, 1.0, 1.0)
+
+    def add(self, mat, verts, faces, loc=(0.0, 0.0, 0.0),
+            scale=(1.0, 1.0, 1.0), rz=0.0, muls=None):
+        off = len(self.verts)
+        c, s = math.cos(rz), math.sin(rz)
+        for i, v in enumerate(verts):
+            x = v[0] * scale[0]
+            y = v[1] * scale[1]
+            z = v[2] * scale[2]
+            if rz:
+                x, y = x * c - y * s, x * s + y * c
+            self.verts.append((x + loc[0], y + loc[1], z + loc[2]))
+            self.parts.append(self.tag)
+            self.muls.append(muls[i] if muls else self._one)
+        for f in faces:
+            self.faces.append(tuple(i + off for i in f))
+
+
+class CurveBatchR(CurveBatch):
+    """CurveBatch + 閫?spline 鍒嗚鲸鐜?+ 鍙€夊皝绔洊銆?
+    闈㈡暟鍏紡锛堝凡瀹炴祴鏍囧畾锛夛細quads = spans 脳 res_u 脳 (2*bevel_res + 4)锛?    spans = 鎺у埗鐐规暟 - 1锛涢《鐐规暟 = (spans*res_u + 1) 脳 (2*bevel_res + 4)銆?    caps=True 鏃剁粰寮€鍙ｆ牱鏉′袱绔ˉ n-gon 绔洊锛堟棫绠＄嚎浠庢湭璁剧疆 use_fill_caps锛?    瀵艰嚧鏍戝共椤剁鏄竴涓兘鐪嬭繘绠″唴鐨勫紑鍙ｂ€斺€旂 2 杞己闄?2锛夈€?    """
+
+    def __init__(self, name, bevel_res, res_u, caps=False):
+        CurveBatch.__init__(self, name, bevel_res)
+        self.res_u = max(1, int(res_u))
+        self.caps = bool(caps)
+
+    def finish(self, mat):
+        obj = CurveBatch.finish(self, mat)
+        obj.data.resolution_u = self.res_u
+        obj.data.use_fill_caps = self.caps
+        for sp in obj.data.splines:
+            sp.resolution_u = self.res_u
+        return obj
+
+
+def _bake_mesh_into(obj, batch, tag):
+    """鎶?mesh 瀵硅薄鐨勫叏閮ㄩ《鐐?闈㈡寜涓栫晫鍧愭爣骞跺叆 RealBatch銆?""
+    mw = obj.matrix_world
+    me = obj.data
+    off = len(batch.verts)
+    for v in me.vertices:
+        p = mw @ v.co
+        batch.verts.append((p.x, p.y, p.z))
+        batch.parts.append(tag)
+        batch.muls.append((1.0, 1.0, 1.0))
+    for poly in me.polygons:
+        batch.faces.append(tuple(i + off for i in poly.vertices))
+
+
+def _mk_obj(name, verts, faces, mat):
+    """from_pydata 寤哄璞″苟鏍￠獙锛坴alidate 鑻ヤ涪闈細鎵撳嵃鍛婅锛夈€?""
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(verts, [], faces)
+    mesh.update()
+    n_before = len(mesh.polygons)
+    mesh.validate(verbose=False)
+    if len(mesh.polygons) != n_before:
+        print(f"[game_tree] WARN {name}: validate dropped "
+              f"{n_before - len(mesh.polygons)} faces")
+    mesh.materials.append(mat)
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+def _shade_smooth(obj, angle_deg):
+    """鎸夎搴﹂槇鍊煎钩婊戠潃鑹诧細绠″懆鍚戣竟锛?5掳/60掳锛変繚鎸佸钩婊戯紝鐪熸姌瑙掍繚鎸佺‖杈广€?""
+    me = obj.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.normal_update()
+    thr = math.radians(angle_deg)
+    for f in bm.faces:
+        f.smooth = True
+    for e in bm.edges:
+        if len(e.link_faces) == 2:
+            if e.calc_face_angle(0.0) > thr:
+                e.smooth = False
+        else:
+            e.smooth = False
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+
+
+def _twist_r(t, phase, amps):
+    """鏃?_twist 鐨勫啓瀹炵増锛氫笉鍔?脳t锛堝熀閮ㄩ浂浣嶇Щ鏀圭敱璋冪敤鏂瑰噺鍘?t=0 鍊煎疄鐜帮級銆?""
+    return (math.sin(t * math.pi * 1.3 + phase[0]) * amps[0]
+            + math.sin(t * math.pi * 2.7 + phase[1]) * amps[1]
+            + math.sin(t * math.pi * 4.8 + phase[2]) * amps[2])
+
+
+def make_trunk_r(rng, curves):
+    """涓诲共锛氭寚鏁伴敟搴?+ 鏉挎牴 flare + 骞虫粦鍊炬枩 + 澶氭帶鍒剁偣鏇茬巼銆?""
+    R = REAL
+    h = PARAMS["trunk_h"]
+    bevel = PARAMS["trunk_bevel"]
+    amps = PARAMS["amp"]
+    px = [rng.uniform(0.0, 6.283) for _ in range(3)]
+    py = [rng.uniform(0.0, 6.283) for _ in range(3)]
+    lean_a = rng.uniform(0.0, 6.283)
+    lean = math.radians(rng.uniform(*R["lean"]))
+    x0 = _twist_r(0.0, px, amps)
+    y0 = _twist_r(0.0, py, amps)
+    a, b, c = R["trunk_taper"]
+    A, K = R["buttress"]
+    pts, radii = [], []
+    n = R["trunk_points"]
+    for i in range(n):
+        t = i / float(n - 1)
+        x = _twist_r(t, px, amps) - x0 + math.cos(lean_a) * lean * h * t
+        y = _twist_r(t, py, amps) - y0 + math.sin(lean_a) * lean * h * t
+        pts.append(Vector((x, y, h * t)))
+        radii.append(bevel * (a * (1.0 - t) ** b + c + A * math.exp(-t * K)))
+    curves.add(pts, radii)
+    return pts, radii
+
+
+def _trunk_radius_at(t):
+    """缁欏畾褰掍竴鍖栭珮搴?t 鐨勪富骞插崐寰勶紙涓?make_trunk_r 鍚屼竴鍏紡锛屼緵鑻旇棑/浣嶇Щ妞嶇敤锛夈€?""
+    a, b, c = REAL["trunk_taper"]
+    A, K = REAL["buttress"]
+    return PARAMS["trunk_bevel"] * (a * (1.0 - t) ** b + c + A * math.exp(-t * K))
+
+
+def add_moss_r(rng, mats, batch):
+    """鑻旇棑锛堝啓瀹炵増锛夛細璐村湪鐪熷疄閿ュ害闈笂銆佸崐宓屽叆銆佹湰鑹蹭箻瀛愬帇鏆楋紝閬垮厤娴┖浜豢鏂戝潡銆?
+    鏃?add_moss 鐢?`trunk_bevel*(1.15-0.62*t)` 浼扮畻鍗婂緞锛屼笌鍐欏疄閿ュ害宸?3~8 mm锛?    鑻旇棑鐞冨洜姝ゅ崐涓诞鍦ㄦ爲骞插锛堢 2 杞己闄?3 鐨勪富瑕佹潵婧愶級銆?    """
+    R = REAL
+    n = rng.randint(*R["moss_n"])
+    h = PARAMS["trunk_h"]
+    tint = R["moss_tint"]
+    batch.tag = "moss"
+    one0 = batch._one
+    batch._one = (tint, tint * 1.12, tint)
+    for _ in range(n):
+        t = rng.uniform(0.02, 0.22)
+        r = _trunk_radius_at(t) * rng.uniform(0.94, 1.02)
+        a = rng.gauss(1.5 * math.pi, 0.9)
+        size = rng.uniform(*R["moss_size"])
+        # 涓績鍘嬪埌闈㈠唴 moss_sink脳size锛屽彧闇插嚭椤堕儴钖勮杽涓€灞?        rr = r - size * R["moss_sink"]
+        loc = (math.cos(a) * rr, math.sin(a) * rr, h * t)
+        add_sphere(batch, mats["moss"], loc, (size, size * 0.42, size),
+                   lat=4, lon=6)
+    batch._one = one0
+    batch.tag = "bark"
+
+
+def make_roots_r(rng, curves):
+    """鏉挎牴锛? 鎺у埗鐐癸紝浠庡共鍩哄悜澶栧姬绾胯惤鍦板苟鍦ㄥ垏鍚戞憜鍔紝鏍归儴鏄庢樉鍔犵矖銆?
+    杩斿洖 (rad_pts, tubes)锛歳ad_pts 渚涙爲鐨綅绉绘鏌ヨ鍗婂緞锛泃ubes 鏄瘡鏉℃牴鐨?    (pts, radii)锛屽悓蹇冩弿杈瑰３瑕佺敤鍚屼竴涓績绾块噸鍙戜竴閬嶏紙鍗婂緞 +width锛夈€?    """
+    R = REAL
+    n = max(3, PARAMS["n_roots"])
+    bevel = PARAMS["root_bevel"]
+    r_base = PARAMS["trunk_bevel"]
+    np_ = R["root_points"]
+    out = []
+    tubes = []
+    for k in range(n):
+        ang = 2.0 * math.pi * k / n + rng.uniform(-0.28, 0.28)
+        ux, uy = math.cos(ang), math.sin(ang)
+        reach = r_base * rng.uniform(*R["root_reach"])
+        sway = rng.uniform(-1.0, 1.0)
+        pts = []
+        for j in range(np_):
+            t = j / float(np_ - 1)
+            rr = r_base * 0.85 + (reach - r_base * 0.85) * (t ** 0.85)
+            z = R["root_lift"] * (1.0 - t) ** 1.6
+            s = math.sin(t * 2.6 + k) * 0.16 * reach * t * sway
+            pts.append(Vector((ux * rr - uy * s, uy * rr + ux * s, z)))
+        radii = [bevel * q for q in R["root_ratio"]]
+        curves.add(pts, radii)
+        tubes.append((pts, radii))
+        out.extend(zip(pts, radii))
+    return out, tubes
+
+
+def _sample_ellipsoid_r(rng, center, rx, ry, rz):
+    while True:
+        x = rng.uniform(-1.0, 1.0)
+        y = rng.uniform(-1.0, 1.0)
+        z = rng.uniform(-1.0, 1.0)
+        if x * x + y * y + z * z <= 1.0:
+            return center + Vector((x * rx, y * ry, z * rz))
+
+
+def _fork_dirs(rng, axis, near, center):
+    """鐪熷垎鍙夛細娌垮惛寮曞瓙灞曞竷鏈€澶х殑姝ｄ氦鏂瑰悜寮犲紑锛屽す瑙掍弗鏍艰惤鍦?25掳鈥?5掳銆?""
+    tmp = Vector((0.0, 0.0, 1.0)) if abs(axis.z) < 0.9 else Vector((1.0, 0.0, 0.0))
+    e1 = axis.cross(tmp).normalized()
+    e2 = axis.cross(e1).normalized()
+    s1 = sum(((p - center).dot(e1)) ** 2 for p in near)
+    s2 = sum(((p - center).dot(e2)) ** 2 for p in near)
+    open_axis = e1 if s1 >= s2 else e2
+    half = math.radians(rng.uniform(*REAL["fork_angle"])) * 0.5
+    d1 = (axis * math.cos(half) + open_axis * math.sin(half)).normalized()
+    d2 = (axis * math.cos(half) - open_axis * math.sin(half)).normalized()
+    return [d1, d2]
+
+
+def space_colonization_r(rng, origin, canopy_center, canopy_size):
+    """鍐欏疄绌洪棿娈栨皯锛氱湡鍒嗗弶 + 鏂瑰悜璁板繂 0.25 + 閫愯妭鐐瑰崐寰勩€?
+    杩斿洖 (nodes, tips)锛泃ips = [(pos, dir, depth), ...]锛堟棤瀛愯妭鐐圭殑鏈锛夈€?    """
+    R = REAL
+    cfg = PARAMS["sc"]
+    rx, ry, rz = canopy_size
+    atts = []
+    guard = cfg["n_attractors"] * 20 + 64
+    while len(atts) < cfg["n_attractors"] and guard > 0:
+        guard -= 1
+        a = _sample_ellipsoid_r(rng, canopy_center, rx, ry, rz)
+        if math.hypot(a.x, a.y) >= 0.50:
+            atts.append(a)
+    if atts and min((a - origin).length for a in atts) > cfg["influence_dist"] * 0.8:
+        for k in range(8):
+            ang = 2.0 * math.pi * k / 8.0
+            atts.append(origin + Vector((math.cos(ang) * 0.9,
+                                         math.sin(ang) * 0.9, 0.7)))
+    nodes = []
+    for k in range(cfg["n_initial"]):
+        ang = 2.0 * math.pi * k / cfg["n_initial"] + rng.uniform(-0.35, 0.35)
+        d = Vector((math.cos(ang), math.sin(ang), cfg["initial_up"])).normalized()
+        nodes.append({"pos": origin.copy(), "dir": d, "parent": None,
+                      "children": [], "depth": 0})
+    for _ in range(R["max_iter"]):
+        if not atts:
+            break
+        taken = {}
+        for a in atts:
+            best, bd = None, cfg["influence_dist"]
+            for nd in nodes:
+                d = (a - nd["pos"]).length
+                if d < bd:
+                    bd, best = d, nd
+            if best is not None:
+                taken.setdefault(id(best), []).append(a)
+        fresh = []
+        for nd in nodes:
+            near = taken.get(id(nd), ())
+            if not near or nd["depth"] >= R["depth_limit"]:
+                continue
+            avg = Vector((0.0, 0.0, 0.0))
+            for a in near:
+                avg += (a - nd["pos"]).normalized()
+            if avg.length < 1e-6:
+                continue
+            avg.normalize()
+            avg = (avg + Vector((0.0, 0.0, cfg["up_bias"]))).normalized()
+            avg = (avg * (1.0 - R["fork_memory"])
+                   + nd["dir"] * R["fork_memory"]).normalized()
+            dirs = [avg]
+            if (len(near) >= R["fork_att_min"] and nd["depth"] >= R["fork_depth"]
+                    and not nd["children"]):
+                dirs = _fork_dirs(rng, avg, near, nd["pos"])
+            for d in dirs:
+                pos = nd["pos"] + d * cfg["step"]
+                pos = pos + Vector((0.0, 0.0,
+                                    -cfg["gravity"] * (pos - origin).length * 0.02))
+                nn = {"pos": pos, "dir": d, "parent": nd, "children": [],
+                      "depth": nd["depth"] + 1}
+                nd["children"].append(nn)
+                fresh.append(nn)
+        if not fresh:
+            break
+        nodes.extend(fresh)
+        atts = [a for a in atts
+                if all((a - n["pos"]).length >= R["kill_dist"] for n in fresh)]
+    for nd in sorted(nodes, key=lambda q: -q["depth"]):
+        if not nd["children"]:
+            nd["radius"] = cfg["leaf_radius"]
+        else:
+            s2 = sum(ch["radius"] ** 2 for ch in nd["children"])
+            nd["radius"] = math.sqrt(s2) * cfg["radius_fat"]
+    # 绠￠亾妯″瀷楗卞拰锛堢 3 杞級锛氱函 sqrt(危瀛愬崐寰劼? 鍦ㄦ灊鍩轰細绱Н鍒?0.47 m锛堟瘮涓诲共
+    # 杩樼矖锛屽湪涓诲共鏃侀紦鍑轰竴涓?纭叞"鈥斺€旂埗浠ｇ悊鍦ㄧ 2 杞浘涓婄湅鍒扮殑鍙伴樁灏辨槸杩欎釜锛夈€?    # 鐢?tanh 骞虫粦楗卞拰鍒?branch_r_max锛氱粏鏋濆嚑涔庝笉鍙橈紙0.022 鈫?0.0216锛夛紝鏋濆熀琚?    # 闄愬埌 0.085 m锛屽３鐨?10 杈瑰杈瑰舰涔熸墠鍖呭緱浣忥紙浣欓噺 = 0.019 m > 0锛夈€?    cap = R["branch_r_max"]
+    for nd in nodes:
+        nd["radius"] = cap * math.tanh(nd["radius"] / cap)
+    def _twig(nd):
+        """浠庢湯绔妭鐐瑰洖婧嚭鏈灏忔灊鎶樼嚎锛堝熀鈫掓ⅱ锛夛紝鐢ㄤ簬娌挎灊甯冨彾銆?
+        鏈€澶氬洖婧?twig_nodes 娈点€佹€婚暱涓嶈秴杩?twig_len锛屼笖涓嶈秺杩囨灊鍩猴紙parent 涓?None锛夈€?        """
+        pts = [nd["pos"]]
+        cur, acc = nd, 0.0
+        while len(pts) <= REAL["twig_nodes"] and cur["parent"] is not None:
+            prev = cur["parent"]
+            if prev["parent"] is None:
+                break
+            acc += (cur["pos"] - prev["pos"]).length
+            pts.append(prev["pos"])
+            cur = prev
+            if acc >= REAL["twig_len"]:
+                break
+        pts.reverse()
+        return pts
+
+    tips = [(nd["pos"], nd["dir"], nd["depth"], _twig(nd)) for nd in nodes
+            if not nd["children"] and nd["depth"] > 0]
+    return nodes, tips
+
+
+def _collect_chains(nodes, split_depth):
+    """鎶?node 鏍戝垏鎴愩€屽崟瀛愰摼銆嶏紝鍐嶆寜 depth 妗ｄ綅鎷嗘垚 coarse/fine 娈点€?
+    杩斿洖 [(kind, [node, ...]), ...]锛涙崲妗ｅ鍏变韩鍏宠妭鑺傜偣锛岄伩鍏嶆柇鍙ｃ€?    """
+    starts = [nd for nd in nodes
+              if nd["parent"] is None or len(nd["parent"]["children"]) != 1]
+    out = []
+    for st in starts:
+        seq, cur = [], st
+        while True:
+            seq.append(cur)
+            if len(cur["children"]) == 1:
+                cur = cur["children"][0]
+            else:
+                break
+
+        def kind_of(nd):
+            return "coarse" if nd["depth"] < split_depth else "fine"
+
+        kind, seg = kind_of(seq[0]), [seq[0]]
+        for k in range(1, len(seq)):
+            kk = kind_of(seq[k])
+            if kk != kind:
+                out.append((kind, seg))
+                seg, kind = [seq[k - 1], seq[k]], kk
+            else:
+                seg.append(seq[k])
+        out.append((kind, seg))
+    return out
+
+
+def _emit_chains(chains, origin, root_radius, coarse_batch, fine_batch,
+                 shell_raw=None):
+    """閾?鈫?杩炵画 spline锛氬悓涓€鏉￠摼涓€娆℃垚鍨嬶紙鏃ц矾寰勬槸姣忚妭鐐逛竴鏉＄嫭绔?spline锛夈€?
+    shell_raw 缁欏畾鏃讹紝绮楁灊閾剧殑 (pts, radii) 浼氳鏀堕泦璧锋潵锛屼緵鍚屽績澹充互浣庡垎杈ㄧ巼
+    閲嶅彂涓€閬嶏紙缁嗘灊涓嶅彂澹斥€斺€? cm 鐨勬灊濂?17 mm 榛戣竟浼氱硦鎴愪竴鍥級銆?    """
+    n_spl = 0
+    for kind, seg in chains:
+        batch = coarse_batch if kind == "coarse" else fine_batch
+        pts = [nd["pos"] for nd in seg]
+        rad = [nd["radius"] for nd in seg]
+        par = seg[0]["parent"]
+        if par is not None:
+            pts, rad = [par["pos"]] + pts, [par["radius"]] + rad
+        else:
+            pts, rad = [origin] + pts, [root_radius] + rad
+        batch.add(pts, rad)
+        if shell_raw is not None and kind == "coarse":
+            # 涓㈡帀绮楁灊澹崇殑绗?1 涓偣锛氶偅涓€娈靛湪涓诲共鍐呴儴锛屽３浼氳创鐫€涓诲共渚у闇插嚭涓€鍧?            # 澶ч粦棰嗭紙v3 棣栫増 1.5 m 鐗瑰啓瀹炴祴锛夈€備粠鏋濆嚭骞插璧锋鍗冲彲銆?            if len(pts) > 3:
+                shell_raw.append((pts[1:], rad[1:]))
+        n_spl += 1
+    return n_spl
+
+
+def _make_ao_ctx(points, center, size):
+    """鏍戝啝鍐呴儴 AO 涓婁笅鏂囷細澶栧寘妞悆 + 鍙剁偣鍗犳嵁缃戞牸銆?""
+    cell = max(0.25, REAL["ao_radius"])
+    cells = {}
+    for p in points:
+        k = (int(math.floor(p.x / cell)), int(math.floor(p.y / cell)),
+             int(math.floor(p.z / cell)))
+        cells.setdefault(k, []).append(p)
+    return {"center": center, "r": size, "cells": cells, "cell": cell,
+            "radius": REAL["ao_radius"], "ref": REAL["ao_ref"]}
+
+
+def _ao_factor(co, ctx, fl=None):
+    """閬斀 = clamp(1 - (0.55路蟻 + 0.45路density), 0.28, 1)銆?
+    density 鐢?C1 杩炵画鏍?w=(1-d虏/r虏)虏 姹傚拰锛涙棫鐗堟槸纭槇鍊艰鏁帮紝浼氬湪缃戞牸杈圭晫
+    鐣欎笅涓€鏉℃í鍚戣壊甯︼紙oak 骞蹭笂瀹炴祴鍙锛夛紝鏍稿寲鍚庢秷闄ゃ€傛爲鐨彟鎶珮涓嬮檺銆?    """
+    c = ctx["center"]
+    rx, ry, rz = ctx["r"]
+    dx = (co.x - c.x) / rx
+    dy = (co.y - c.y) / ry
+    dz = (co.z - c.z) / rz
+    rho = 1.0 - math.sqrt(dx * dx + dy * dy + dz * dz)
+    rho = 0.0 if rho < 0.0 else (1.0 if rho > 1.0 else rho)
+    cell, rad = ctx["cell"], ctx["radius"]
+    cx = int(math.floor(co.x / cell))
+    cy = int(math.floor(co.y / cell))
+    cz = int(math.floor(co.z / cell))
+    r2 = rad * rad
+    w = 0.0
+    for a in (-1, 0, 1):
+        for b in (-1, 0, 1):
+            for d in (-1, 0, 1):
+                for p in ctx["cells"].get((cx + a, cy + b, cz + d), ()):
+                    d2 = (p - co).length_squared
+                    if d2 <= r2:
+                        t = 1.0 - d2 / r2
+                        w += t * t
+    dens = w / ctx["ref"]
+    dens = 1.0 if dens > 1.0 else dens
+    v = 1.0 - (REAL["ao_rho"] * rho + REAL["ao_dens"] * dens)
+    f = REAL["ao_floor"] if fl is None else fl
+    return f if v < f else v
+
+
+def _bark_terms(co):
+    """鏍戠毊鍣０涓夐」锛氳鍚戞１鍦猴紙涓伙級 + 楂橀绮楃硻缁嗚妭銆?
+    绗?3 杞渶缁堟柟妗堬紙鍓嶅嚑鐗堢敤鍚勫悜寮傛€?FBM + tanh锛屽疄娴嬪彧鑳藉緱鍒?2~4 鍧楀ぇ鏂戯紝
+    `crack_probe.py` 鍦?z鈭圼1.4,1.8] 鐜笂閲忓埌鏋佸樊 6.09x 浣嗗彧鏈?8 鏉＄旱妫憋級銆?    鐜板湪鎸夌埗浠ｇ悊鎸囧畾鐨勩€屾部鍛ㄥ悜鐨勮鍚戦鐜?+ 娌块珮搴︾紦鎱㈠彉鍖栥€嶆瀯閫狅細
+        a  = atan2(y, x)                            鍛ㄥ悜瑙?        ph = bark_phase * 浣庨鍣０(z)               鐩镐綅娌块珮搴︾紦鎱㈡憜鍔?鈫?妫变笉绗旂洿
+        s  = sin(bark_ridges * a + ph)              妫?娌熶綅缃紙bark_ridges 鏉＄旱妫憋級
+        plate = tanh(bark_sharp * s)                鏂规尝鍖栵細瀹芥澘鍧?+ 绐勬繁娌?    缁嗘灊锛坮 灏忥級涓婃１鍦哄悓鏍锋垚绔嬶紝鍙槸缁嗚妭椤硅 ao/鍗婂緞浣嶇Щ涓婇檺鍘嬩綇銆?    """
+    F = REAL["bark_freq"]
+    a = math.atan2(co.y, co.x)
+    ph = REAL["bark_phase"] * _vnoise3(0.0, 0.0, co.z * REAL["bark_phase_z"], 3)
+    N = REAL["bark_ridges"]
+    # 鍙屽垎閲忥細涓绘１ N 鏉″己搴?0.84 + 浣庨 0.45N 鏉″己搴?0.16锛堝彧鍋氭澘鍧楀绐勬壈鍔紝
+    # 涓嶅啀璁╃浉閭绘１鍦ㄩ珮搴︿笂浜ゅ弶 鈥斺€?0.28/鐩告憜 2.2 浼氱粐鍑轰汉瀛楃汗锛岀埗浠ｇ悊绗?4 杞惁鍐筹級
+    s = 0.84 * math.sin(N * a + ph) + 0.16 * math.sin(0.45 * N * a + 1.7 * ph)
+    plate = math.tanh(REAL["bark_sharp"] * s)
+    n2 = _vnoise3(co.x * F[1], co.y * F[1], co.z * F[1] * 0.20, 1)
+    n3 = _vnoise3(co.x * F[2], co.y * F[2], co.z * F[2] * 0.26, 2)
+    return plate, s, n2, n3
+
+
+def _bark_crack(co):
+    """瑁傜汗鍦?crack 鈭?鈮圼-1,1]锛屽潎鍊尖増0锛氳礋鍊?瑁傞殭锛堟殫锛夛紝姝ｅ€?鏉垮潡锛堜寒锛夈€?""
+    plate, n1, n2, n3 = _bark_terms(co)
+    k = REAL["bark_plate"]
+    return k * plate + (1.0 - k) * (0.60 * n2 + 0.40 * n3)
+
+
+def _bark_disp(co, r_local):
+    """瑁傜汗娉曠嚎浣嶇Щ閲忥紙绫筹紝璐熷€?鍚戝唴鎺ㄦ垚娌燂級銆?
+    骞呭害鍙岄噸涓婇檺锛氱粷瀵?bark_disp锛屼互鍙婂眬閮ㄥ崐寰勭殑 bark_disp_frac 鍊?    鈥斺€旂粏鏋濅笉浼氳鎺ㄥ嚭閿娇锛屽壀褰变笉鍙橈紙绗?2 杞姹傦級銆?    """
+    plate, _n1, _n2, _n3 = _bark_terms(co)
+    amp = min(REAL["bark_disp"], REAL["bark_disp_frac"] * r_local)
+    return -amp * max(0.0, -plate)
+
+
+def _displace_body(obj, batch, rad_pts):
+    """鎸夎绾瑰満娌块《鐐规硶绾夸綅绉绘湰浣擄紙骞?鏋?鏍癸級锛岃嫈钘撲笌鍙剁墖涓嶅姩銆?
+    杩斿洖 (moved, max_grad)锛歮ax_grad = 娌跨綉鏍艰竟鐨勪綅绉绘搴︽渶澶у€笺€備綅绉诲湪鍒囧悜
+    鐨勬搴﹀繀椤?< 1 鎵嶄笉浼氭妸鐩搁偦椤剁偣缈婚潰锛堣嚜浜わ級锛? 0.9 瑙嗕负鍗遍櫓銆?    """
+    from mathutils import kdtree
+    kd = kdtree.KDTree(len(rad_pts))
+    for i, (p, r) in enumerate(rad_pts):
+        kd.insert(p, i)
+    kd.balance()
+    me = obj.data
+    nrm = [v.normal.copy() for v in me.vertices]
+    co0 = [v.co.copy() for v in me.vertices]
+    dsp = [0.0] * len(co0)
+    moved = 0
+    for i, v in enumerate(me.vertices):
+        if batch.parts[i] not in ("bark", "root"):
+            continue
+        _p, idx, _d = kd.find(co0[i])
+        d = _bark_disp(co0[i], rad_pts[idx][1])
+        dsp[i] = d
+        if d != 0.0:
+            v.co = co0[i] + nrm[i] * d
+            moved += 1
+    me.update()
+    max_grad = 0.0
+    for e in me.edges:
+        a, b = e.vertices[0], e.vertices[1]
+        ln = (co0[a] - co0[b]).length
+        if ln > 1e-9:
+            g = abs(dsp[a] - dsp[b]) / ln
+            if g > max_grad:
+                max_grad = g
+    return moved, max_grad
+
+
+def _shade_body(part, co, ctx):
+    """骞?鏍规槑鏆楋細鍚勫悜寮傛€х旱鍚戣绾?脳 鏍戝啝 AO 脳 鍩洪儴鍘嬫殫銆?""
+    if part not in ("bark", "root", "twig"):
+        return 0.85 if part == "moss" else 1.0
+    s = 1.0 + REAL["bark_amp"] * _bark_crack(co)
+    s *= 1.0 - REAL["base_dark"] * math.exp(-co.z / REAL["base_h"])
+    return s * _ao_factor(co, ctx, REAL["ao_floor_bark"])
+
+
+def _write_vcol_real(obj, batch, part_rgb, bucket_rgb, shade):
+    """Col = gcd(閮ㄤ欢鏈壊姣? 脳 mul 脳 鏄庢殫銆俶ul 鎵胯浇鍗＄墖鏈壊涓庤竟缂樺帇鏆椼€?""
+    me = obj.data
+    ca = me.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
+    for i in range(len(me.vertices)):
+        part = batch.parts[i]
+        t = part_rgb.get(part, bucket_rgb)
+        m = batch.muls[i]
+        s = shade(part, me.vertices[i].co)
+        ca.data[i].color = (t[0] / bucket_rgb[0] * m[0] * s,
+                            t[1] / bucket_rgb[1] * m[1] * s,
+                            t[2] / bucket_rgb[2] * m[2] * s, 1.0)
+
+
+"""鍐欏疄鍙剁墖鍗＄墖锛堢 3 杞細4 椤剁偣 / 2 涓夎鐨勫集鏇茶彵褰㈠彾鐗囷級銆?
+灞€閮ㄥ潗鏍?(lx=娌垮彾闀? ly=鍙跺, lz=娌挎硶绾?锛?  路 鍩洪儴鏀舵垚涓€鐐癸紙鍙舵焺锛夛紝鏈€瀹藉湪 42% 澶勶紙卤0.52锛夛紝鍙跺皷鏀舵嫝鍒?0锛?  路 鍙跺皷娌挎硶绾垮瀭 -0.20L銆佹渶瀹藉 -0.05L 鈫?娌块暱搴︽柟鍚戠殑鎷卞舰 + 涓嬪瀭锛屼笉鏄钩鏉匡紱
+  路 4 椤剁偣 / 2 涓夎 鈫?鍚岄潰鏁伴绠椾笅鍗＄墖鏁扮炕鍊嶏紙7,200鈫?4,400 寮狅級锛?    鍙剁墖鍗曞彾闀?7.5~12.5 cm锛? m 澶勮鎴愩€屾垚灞傚皬鍙躲€嶈€屼笉鏄€屽ぇ鐩樺瓙銆嶃€?"""
+_CARD_R = [
+    (0.00, 0.00, 0.00),      # 0 鍩猴紙鍙舵焺锛?    (0.42, 0.52, -0.05),     # 1 渚э紙鏈€瀹斤級
+    (0.42, -0.52, -0.05),    # 2 渚э紙鏈€瀹斤級
+    (1.00, 0.00, -0.20),     # 3 灏栵紙鏀舵嫝 + 涓嬪瀭锛?]
+_CARD_FACE_R = [(0, 1, 3), (0, 3, 2)]
+
+
+def _roll_about(ax, ref, ang):
+    """鎶?ref 缁曞崟浣嶈酱 ax 鏃嬭浆 ang锛圧odrigues锛夛紝鐢ㄤ簬鍙剁墖闅忔満婊氳浆銆?""
+    c, s = math.cos(ang), math.sin(ang)
+    return (ref * c + ax.cross(ref) * s
+            + ax * (ax.dot(ref)) * (1.0 - c)).normalized()
+
+
+def _leaf_card_wv(base, ax, wd, nrm, ln, wr):
+    wv = []
+    for (lx, ly, lz) in _CARD_R:
+        p = base + ax * (lx * ln) + wd * (ly * ln * wr) + nrm * (lz * ln)
+        wv.append((p.x, p.y, p.z))
+    return wv
+
+
+def _leaves_cards_r(rng, rng_fx, mats, batch, tips, v, ao_ctx, canopy_center, fb):
+    """鍗＄墖鍙讹細鏋濇ⅱ鍙跺簭铻烘棆 + 鍐犱綋澹冲眰浣撶Н鏁ｅ竷锛堢 4 杞級銆?
+    绗?3 杞殑鍙跺彧鎸傚湪鏈灏忔灊涓婏紝10 m 瑙嗗浘璇绘垚銆屾瘡鏍规灊鎸備竴鎺掑皷鍒恒€嶇殑鐡跺埛鐘?    锛堢埗浠ｇ悊绗?4 杞惁鍐筹級銆傜幇鍦ㄦ寜 cards_vol_frac 鎶婇绠楁媶鎴愪袱璺細
+      1) 鏋濇ⅱ鍙讹細娌挎湯绔皬鏋濆姬闀?+ 137.5掳 鍙跺簭锛岀粫灏忔灊鏂瑰悜鎺掞紱
+      2) 浣撶Н鍙讹細鍦ㄥ疄闄呭啝妞悆鍗婂緞鐨?vol_r 澹冲眰鍐呭潎鍖€鎾掔偣锛屾瘡鍙剁嫭绔嬮殢鏈?         鍋忚埅 + 闅忔満婊氳浆锛堜笉鍐嶇粺涓€鏈濆ぉ/鏈濅笅锛夛紝淇濈暀 vol_droop 涓嬪瀭銆?    涓よ矾鍏辩敤鍚屼竴濂楀崱鐗囧嚑浣曘€佹潗璐ㄦ娊绛句笌 AO/楂樺害鐫€鑹层€?    """
+    R = REAL
+    n = len(tips)
+    if n == 0:
+        return 0
+    w_main, w_sec, main_depth = R["cards_weight"]
+    wts = [(w_main if t[2] <= main_depth else w_sec) for t in tips]
+    tot = sum(wts) or 1.0
+    acc, made = 0.0, 0
+    up = Vector((0.0, 0.0, 1.0))
+    zs = [t[0].z for t in tips]
+    z_lo, z_hi = min(zs), max(zs)
+    g0, g1 = R["leaf_zgrad"]
+    face_fwd = _CARD_FACE_R
+    face_rev = [tuple(reversed(f)) for f in face_fwd]
+    f0 = face_fwd[0]
+    batch.tag = "leaf"
+
+    def zfac(p):
+        zf = (p.z - z_lo) / (z_hi - z_lo) if z_hi > z_lo else 0.5
+        zf = 0.0 if zf < 0.0 else (1.0 if zf > 1.0 else zf)
+        return g0 + g1 * zf
+
+    def emit(base, ax, nrm, ln, wr, sh):
+        wd = ax.cross(nrm).normalized()
+        wv = _leaf_card_wv(base, ax, wd, nrm, ln, wr)
+        e1 = Vector(wv[f0[1]]) - Vector(wv[f0[0]])
+        e2 = Vector(wv[f0[2]]) - Vector(wv[f0[0]])
+        faces = face_fwd if e1.cross(e2).z >= 0.0 else face_rev
+        col = _bsdf_rgb(_pick_leaf_mat(rng_fx, mats, v))
+        muls = []
+        for q in range(len(wv)):
+            e = (1.0 if q == 0 else
+                 (R["leaf_edge"] if q in (1, 2) else R["leaf_tip"]))
+            muls.append((col[0] / fb[0] * e * sh, col[1] / fb[1] * e * sh,
+                         col[2] / fb[2] * e * sh))
+        batch.add(None, wv, faces, muls=muls)
+
+    # ---- 1) 鏋濇ⅱ鍙讹細娌挎湯绔皬鏋濈殑鍙跺簭铻烘棆 ----
+    tip_budget = R["cards_total"] * (1.0 - R["cards_vol_frac"])
+    for i, tip in enumerate(tips):
+        pos, tdir, _depth, twig = tip
+        acc += tip_budget * wts[i] / tot
+        k = int(acc) - made
+        made += k
+        if k <= 0:
+            continue
+        rp = list(reversed(twig)) if len(twig) > 1 else [pos]
+        lens, s = [], 0.0
+        for q in range(len(rp) - 1):
+            s += (rp[q + 1] - rp[q]).length
+            lens.append(max(s, 1e-5))
+        span = R["twig_len"]
+        roll = rng_fx.uniform(0.0, 2.0 * math.pi)
+        oh = Vector((pos.x - canopy_center.x, pos.y - canopy_center.y, 0.0))
+        if oh.length > 1e-6:
+            oh.normalize()
+        for j in range(k):
+            at = span * (((j + 0.5) / k) ** 0.75)
+            base, loc = pos.copy(), tdir.copy()
+            if lens and at > 0.0:
+                if at < lens[-1]:
+                    q = 0
+                    while q < len(lens) - 1 and lens[q] < at:
+                        q += 1
+                    a0 = lens[q - 1] if q > 0 else 0.0
+                    f = (at - a0) / max(1e-5, lens[q] - a0)
+                    base = rp[q].lerp(rp[q + 1], f)
+                    loc = (rp[q + 1] - rp[q]).normalized()
+                else:
+                    base = rp[-1]
+                    loc = ((rp[-1] - rp[-2]).normalized()
+                           if len(rp) > 1 else tdir.copy())
+            ang = roll + math.radians(R["phyllo"]) * j + rng_fx.uniform(-0.30, 0.30)
+            sd = loc.cross(up)
+            if sd.length < 1e-5:
+                sd = Vector((1.0, 0.0, 0.0))
+            sd.normalize()
+            hz = sd * math.cos(ang) + sd.cross(loc).normalized() * math.sin(ang)
+            hz.normalize()
+            if oh.length > 1e-6 and hz.dot(oh) < 0.0:
+                hz = -hz
+            dr = math.radians(rng_fx.uniform(*R["droop"]))
+            ax = (hz * math.cos(dr) - up * math.sin(dr)).normalized()
+            nrm = sd.cross(ax).normalized()
+            rl = math.radians(rng_fx.uniform(-R["leaf_roll"], R["leaf_roll"]))
+            nrm = _roll_about(ax, nrm, rl)
+            ln = rng_fx.uniform(*R["card_len"])
+            wr = rng_fx.uniform(*R["card_wid"])
+            base = base + hz * 0.015 + Vector((rng_fx.uniform(-0.02, 0.02),
+                                              rng_fx.uniform(-0.02, 0.02),
+                                              rng_fx.uniform(-0.02, 0.02)))
+            br = 1.0 + rng_fx.uniform(-R["leaf_bright"], R["leaf_bright"])
+            sh = _ao_factor(base, ao_ctx) * br * zfac(base)
+            emit(base, ax, nrm, ln, wr, sh)
+
+    # ---- 2) 浣撶Н鍙讹細瀹為檯鍐犳き鐞冨崐寰勭殑 vol_r 澹冲眰鍐呭潎鍖€鏁ｅ竷 ----
+    n_vol = int(round(R["cards_total"] * R["cards_vol_frac"]))
+    if n_vol > 0:
+        ex = [abs(t[0].x - canopy_center.x) for t in tips]
+        ey = [abs(t[0].y - canopy_center.y) for t in tips]
+        ez = [abs(t[0].z - canopy_center.z) for t in tips]
+        mx, my, mz = max(ex) or 1.0, max(ey) or 1.0, max(ez) or 1.0
+        for _j in range(n_vol):
+            u = Vector((rng_fx.gauss(0.0, 1.0), rng_fx.gauss(0.0, 1.0),
+                        rng_fx.gauss(0.0, 1.0)))
+            if u.length < 1e-6:
+                u = Vector((0.0, 0.0, 1.0))
+            u.normalize()
+            rr = rng_fx.uniform(*R["vol_r"])
+            base = canopy_center + Vector((u.x * mx, u.y * my,
+                                           u.z * mz * R["vol_z"])) * rr
+            yaw = rng_fx.uniform(0.0, 2.0 * math.pi)
+            hz = Vector((math.cos(yaw), math.sin(yaw), 0.0))
+            dr = math.radians(rng_fx.uniform(*R["vol_droop"]))
+            ax = (hz * math.cos(dr) - up * math.sin(dr)).normalized()
+            sd = ax.cross(up)
+            if sd.length < 1e-5:
+                sd = Vector((1.0, 0.0, 0.0))
+            sd.normalize()
+            # 闅忔満婊氳浆锛氬彾鐗囧钩闈㈢粫鑷韩闀胯酱浠绘剰瑙掞紝涓嶅啀缁熶竴鏈濆ぉ
+            nrm = _roll_about(ax, sd, rng_fx.uniform(0.0, 2.0 * math.pi))
+            ln = rng_fx.uniform(*R["card_len"])
+            wr = rng_fx.uniform(*R["card_wid"])
+            br = 1.0 + rng_fx.uniform(-R["leaf_bright"], R["leaf_bright"])
+            sh = _ao_factor(base, ao_ctx) * br * zfac(base)
+            emit(base, ax, nrm, ln, wr, sh)
+            made += 1
+    return made
+
+
+def make_shell_tubes(specs, width, outline_mat, name):
+    """鍚屽績鎻忚竟澹筹紙绗?3 杞級锛氫笌鏈綋鍏辩敤涓績绾匡紝鍗婂緞缁熶竴 +width锛屼綆鍒嗚鲸鐜囩嫭绔嬫垚鍨嬨€?
+    涓轰粈涔堟敼锛氱 2 杞部鏈綋銆岄€愰《鐐瑰钩婊戞硶绾裤€嶅绉汇€傚湪鍒嗗弶鑵嬮儴/鏉挎牴鍑瑰椤剁偣娉曠嚎
+    浼氫簰鐩告姷娑堢敋鑷冲弽鍚戯紝澹冲眬閮ㄦ矇杩涙湰浣擄紙榛戣竟涓€渚ф秷澶便€佷竴渚у彉绮楋紝v2 杩戞櫙瀹炴祴锛夈€?    鍚屽績绠′笉渚濊禆娉曠嚎锛氬悓涓€寮ч暱涓婂３鍗婂緞 = r+width > r锛屽彧瑕?        width > r_shell路(1 - cos(pi/n_shell))          锛堝杈瑰舰鍐呭垏鍗婂緞浜忛噺锛?    澹冲氨涓ユ牸鍖呬綇鏈綋锛屼笖**澹充笌鏈綋闆剁┛鎻?*锛堝悓涓€涓績绾裤€佸崐寰勫崟璋冨ぇ锛夈€?    浠ｄ环锛氬３闈㈡暟鐢辨湰浣撳喅瀹氭敼涓虹嫭绔嬫帶鍒讹紙16/10 杈癸級锛屾瘮 1:1 澶嶅埗渚垮疁涓€涓暟閲忕骇銆?
+    specs: [(pts, radii, bevel_res, res_u, caps), ...]
+    杩斿洖 (obj, report)锛歳eport 缁欏嚭姣忎釜閮ㄤ欢鐨勮鐩栫巼涓庢渶灏忎綑閲忋€?    """
+    groups = {}
+    margins = []
+    worst = (9.0, 0, 0.0)
+    for pts, radii, bevel_res, res_u, _caps in specs:
+        g = groups.setdefault((bevel_res, res_u), [])
+        g.append((pts, radii))
+        n_shell = 2 * bevel_res + 4
+        inr = math.cos(math.pi / n_shell)          # 澹冲杈瑰舰鍐呭垏/澶栨帴鍗婂緞姣?        for r in radii:
+            m = (r + width) * inr - r              # 鏈綋椤剁偣鍒板３鍐呭垏闈㈢殑浣欓噺
+            margins.append(m)
+            if m < worst[0]:
+                worst = (m, n_shell, r)
+    verts, faces = [], []
+    for (bevel_res, res_u), items in sorted(groups.items()):
+        bt = CurveBatchR(name + "_src", bevel_res, res_u, caps=False)
+        for pts, radii in items:
+            bt.add(pts, [r + width for r in radii])
+        src = curves_to_mesh(bt.finish(outline_mat))
+        base = len(verts)
+        for v in src.data.vertices:
+            verts.append((v.co.x, v.co.y, v.co.z))
+        for pl in src.data.polygons:
+            faces.append(tuple(base + i for i in reversed(list(pl.vertices))))
+        bpy.data.objects.remove(src, do_unlink=True)
+    if not verts:
+        return None, {"n": 0, "min_margin": 0.0, "covered": 0.0}
+    obj = _mk_obj(name, verts, faces, outline_mat)
+    # 鎻忚竟澹充笉鍐欓《鐐硅壊锛氭潗璐ㄦ槸鎭掑畾娣辫壊锛坆aseColorFactor锛夛紝涓嶅紩鐢?Col銆?    # 鑻ヤ繚鐣欎竴灞?Col锛実lTF 瀵煎嚭鍣ㄤ細鍥犱负銆屾潗璐ㄦ湭寮曠敤椤剁偣鑹层€嶈€屽悓鏃跺啓鍑?    # COLOR_0 + COLOR_1锛堝疄娴?2,050 椤剁偣鍚?8 B锛夛紝verify_glb 浼氭姤 color1=YES銆?    for a in list(obj.data.color_attributes):
+        obj.data.color_attributes.remove(a)
+    rep = {"n": len(margins), "min_margin": min(margins) if margins else 0.0,
+           "covered": (sum(1 for m in margins if m > 0.0) / len(margins)) if margins else 0.0,
+           "worst": worst}
+    return obj, rep
+
+
+def _build_species_realistic(seed, species_key, render_path=None,
+                             export_path=None, scale=1.0):
+    """oak 鍐欏疄绠＄嚎锛? 涓璞?/ 3 涓?prim / 3 涓潗璐ㄣ€傝繑鍥炵粺璁?dict銆?""
+    global PARAMS
+    R = REAL
+    sp = SPECIES[species_key]
+    v = VARIANTS[sp["variant"]]
+    p = copy.deepcopy(BASE_PARAMS)
+    p.update(v.get("shape", {}))
+    form = dict(sp.get("form", {}))
+    sc_over = form.pop("sc", None)
+    p.update(form)
+    if sc_over:
+        p["sc"].update(sc_over)
+    p = _apply_scale(p, scale)
+    if "trunk_h" in R:
+        p["trunk_h"] = R["trunk_h"]          # 灏哄害瀵归綈鍘熶欢锛堢 2 杞己闄?4锛?    PARAMS = p
+
+    t0 = time.time()
+    rng = random.Random(seed)
+    rng_fx = random.Random((seed * 2654435761) & 0xFFFFFFFF)   # 鐙珛瑁呴グ RNG
+    print(f"[game_tree] species={species_key}({v['label']}) seed={seed} mode=realistic")
+
+    clear_scene()
+    mats = build_materials(v)
+
+    trunk_c = CurveBatchR("GT_Trunk", R["trunk_bevel_res"], R["trunk_res_u"],
+                          caps=R.get("trunk_caps", False))
+    coarse_c = CurveBatchR("GT_Branches", R["coarse_bevel_res"], R["coarse_res_u"])
+    fine_c = CurveBatchR("GT_Twigs", R["fine_bevel_res"], R["fine_res_u"])
+    root_c = CurveBatchR("GT_RootsRaw", R["root_bevel_res"], R["root_res_u"],
+                         caps=R.get("root_caps", False))
+
+    trunk_pts, trunk_radii = make_trunk_r(rng, trunk_c)
+    root_rad_pts, root_tubes = make_roots_r(rng, root_c)
+    rad_pts = ([(p, r) for p, r in zip(trunk_pts, trunk_radii)]
+               + root_rad_pts)
+
+    h = PARAMS["trunk_h"]
+    b0 = max(1, int(len(trunk_pts) * PARAMS["branch_start"]))
+    sc_origin = trunk_pts[b0]
+    canopy_center = trunk_pts[-1] + Vector((0.0, 0.0, h * PARAMS["canopy_lift"]))
+    canopy_size = (h * PARAMS["canopy_dx"], h * PARAMS["canopy_dy"],
+                   h * PARAMS["canopy_dz"])
+    nodes, tips = space_colonization_r(rng, sc_origin, canopy_center, canopy_size)
+    rad_pts += [(nd["pos"], nd["radius"]) for nd in nodes]
+    chains = _collect_chains(nodes, R["coarse_depth"] + 1)
+    shell_raw = []
+    n_splines = _emit_chains(chains, sc_origin, PARAMS["sc"]["root_radius"],
+                             coarse_c, fine_c, shell_raw=shell_raw)
+
+    # ---- 鏈綋妗讹細骞?+ 涓绘灊 + 缁嗘灊 + 鏍?+ 鑻旇棑 ----
+    body = RealBatch("GT_Body")
+    for cb, tag in ((trunk_c, "bark"), (coarse_c, "bark"),
+                    (fine_c, "twig"), (root_c, "root")):
+        src = curves_to_mesh(cb.finish(mats["bark"]))
+        _bake_mesh_into(src, body, tag)
+        bpy.data.objects.remove(src, do_unlink=True)
+    body.tag = "moss"
+    add_moss_r(rng, mats, body)
+
+    tree_rgb = {k: _bsdf_rgb(mats[k]) for k in ("bark", "root", "moss")}
+    tree_rgb["twig"] = tree_rgb["bark"]        # 缁嗘灊涓庡共鍚岃壊锛屽彧鏄笉杩涙弿杈瑰３
+    body_rgb = tuple(max(tree_rgb[k][i] for k in tree_rgb) for i in range(3))
+    leaf_rgb = {k: _bsdf_rgb(mats[k]) for k in ("leaf", "leaf2", "accent")}
+    fol_rgb = tuple(max(leaf_rgb[k][i] for k in leaf_rgb) for i in range(3))
+
+    # ---- 鍙剁墖妗?----
+    fol = RealBatch("GT_Foliage")
+    ao_ctx = _make_ao_ctx([nd["pos"] for nd in nodes], canopy_center, canopy_size)
+    n_cards = _leaves_cards_r(rng, rng_fx, mats, fol, tips, v, ao_ctx,
+                              canopy_center, fol_rgb)
+
+    body_obj = _mk_obj("GT_Body", body.verts, body.faces,
+                       _bucket_mat("GT_Body", body_rgb, 0.9))
+    fol_obj = _mk_obj("GT_Foliage", fol.verts, fol.faces,
+                      _bucket_mat("GT_Foliage", fol_rgb, 0.8, cull=False))
+
+    n_moved, max_grad = _displace_body(body_obj, body, rad_pts)
+    print(f"[game_tree] realistic: bark_disp moved={n_moved}/"
+          f"{len(body_obj.data.vertices)} verts max_grad={max_grad:.3f} "
+          f"({'OK <0.9' if max_grad < 0.9 else 'RISK 缈婚潰'})")
+
+    _write_vcol_real(body_obj, body, tree_rgb, body_rgb,
+                     lambda part, co: _shade_body(part, co, ao_ctx))
+    _write_vcol_real(fol_obj, fol, {"leaf": fol_rgb}, fol_rgb,
+                     lambda part, co: 1.0)
+
+    _shade_smooth(body_obj, R["smooth_angle"])
+    _shade_smooth(fol_obj, R["smooth_angle"])
+
+    # 鍚屽績鎻忚竟澹筹紙骞?+ 鏍?+ 绮楁灊锛夛細鍗婂緞缁熶竴 +outline_R锛屼綆鍒嗚鲸鐜囩嫭绔嬫垚鍨?    W = R["outline_R"]
+    shell_specs = [(trunk_pts, trunk_radii, R["trunk_shell_bevel_res"],
+                    R["trunk_shell_res_u"], False)]
+    shell_specs += [(pts, rad, R["root_shell_bevel_res"], R["root_shell_res_u"],
+                     False) for pts, rad in root_tubes]
+    shell_specs += [(pts, rad, R["coarse_shell_bevel_res"],
+                     R["coarse_shell_res_u"], False) for pts, rad in shell_raw]
+    shell_obj, shell_rep = make_shell_tubes(shell_specs, W, mats["outline"],
+                                            "GT_Outline")
+    if shell_obj is not None:
+        _shade_smooth(shell_obj, R["smooth_angle"])
+        print(f"[game_tree] realistic: shell samples={shell_rep['n']} "
+              f"min_margin={shell_rep['min_margin'] * 1000:.1f}mm "
+              f"coverage={shell_rep['covered'] * 100:.2f}% "
+              f"worst(n={shell_rep['worst'][1]},r={shell_rep['worst'][2]:.3f})")
+
+    def _tri_of(me):
+        # n-gon 鎵囧舰涓夎鍖栵細k 杈归潰 鈫?k-2 涓夎锛堜笌瀵煎嚭鍣ㄤ竴鑷达紝鍗＄墖鏄?6 杈归潰锛?        return sum(len(pl.vertices) - 2 for pl in me.polygons)
+
+    body_tris = _tri_of(body_obj.data)
+    fol_tris = _tri_of(fol_obj.data)
+    shell_tris = _tri_of(shell_obj.data) if shell_obj else 0
+    print(f"[game_tree] realistic: nodes={len(nodes)} tips={len(tips)} "
+          f"chains={len(chains)} splines={n_splines} cards={n_cards}")
+    print(f"[game_tree] realistic: body_tris={body_tris} (bark/root) "
+          f"foliage_tris={fol_tris} shell_tris={shell_tris} "
+          f"lod0_body={body_tris + fol_tris} shell_ratio="
+          f"{(shell_tris / float(body_tris + fol_tris)) if body_tris + fol_tris else 0:.3f}")
+    print(f"[game_tree] realistic: verts body={len(body_obj.data.vertices)} "
+          f"foliage={len(fol_obj.data.vertices)} "
+          f"shell={len(shell_obj.data.vertices) if shell_obj else 0}")
+
+    maxz, span, _nv = _measure_scene()
+    print(f"[game_tree] size: h={maxz:.2f}m span={span:.2f}m")
+    dm = MeshBatch(PARAMS["color_noise_amp"], PARAMS["color_noise_scale"])
+    _render_and_export(mats, dm, maxz, span, render_path, export_path)
+
+    return {"species": species_key, "seed": seed, "scale": scale,
+            "nodes": len(nodes), "tips": len(tips), "cards": n_cards,
+            "body_tris": body_tris, "foliage_tris": fol_tris,
+            "shell_tris": shell_tris, "maxz": maxz, "span": span,
+            "seconds": time.time() - t0}
+
+
+def main():
+    global PLAIN
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    seed = 1
+    variant = None
+    species = None
+    do_all = False
+    render_path = None
+    export_path = None
+    outdir = None
+    scale = 1.0
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--all":
+            do_all = True
+            i += 1
+        elif arg == "--plain":
+            PLAIN = True            # 寮哄埗鏃ц矾寰勶紙瀵圭収鍩哄噯鐢級
+            i += 1
+        elif arg == "--variant" and i + 1 < len(argv):
+            variant = argv[i + 1]
+            if variant not in VARIANTS:
+                print(f"[game_tree] unknown --variant {variant!r}; "
+                      f"legal variants = {sorted(VARIANTS)}", file=sys.stderr)
+                raise SystemExit(64)
+            i += 2
+        elif arg == "--species" and i + 1 < len(argv):
+            species = argv[i + 1]
+            if species not in SPECIES:
+                print(f"[game_tree] unknown --species {species!r}; "
+                      f"legal species = {sorted(SPECIES)}", file=sys.stderr)
+                raise SystemExit(64)
+            i += 2
+        elif arg == "--render" and i + 1 < len(argv):
+            render_path = argv[i + 1]
+            i += 2
+        elif arg == "--export" and i + 1 < len(argv):
+            export_path = argv[i + 1]
+            i += 2
+        elif arg == "--outdir" and i + 1 < len(argv):
+            outdir = argv[i + 1]
+            i += 2
+        elif arg == "--seed" and i + 1 < len(argv):
+            seed = int(argv[i + 1])
+            i += 2
+        elif arg == "--scale" and i + 1 < len(argv):
+            scale = float(argv[i + 1])
+            i += 2
+        else:
+            seed = int(arg)
+            i += 1
+
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    if outdir is None:
+        outdir = os.path.normpath(os.path.join(script_dir, "..", "previews"))
+
+    # 缁熶竴鏋勫缓鐩爣搴忓垪 (kind, key)锛氬厛 5 涓紓涓栫晫鍙樹綋锛屽啀 6 涓幇瀹炴爲绉嶃€?    # 绉嶅瓙鍥哄畾 seed + idx*101锛堜笌 godot/tools/export_all.py 鐨?MANIFEST 涓€鑷达級銆?    builds = ([("variant", k) for k in BASE_VARIANTS]
+              + [("species", k) for k in SPECIES])
+    if variant is not None:
+        builds = [b for b in builds if b == ("variant", variant)] or builds
+    if species is not None:
+        builds = [b for b in builds if b == ("species", species)] or builds
+
+    results = []
+    if do_all:
+        for idx, (kind, key) in enumerate(builds):
+            sd = seed + idx * 101
+            rp = os.path.join(outdir, f"tree_{key}.png")
+            if kind == "variant":
+                results.append(build_tree(sd, key, render_path=rp, scale=scale))
+            else:
+                results.append(build_species(sd, key, render_path=rp, scale=scale))
+        print("\n[game_tree] ===== 鎵归噺缁撴灉 =====")
+        for r in results:
+            key = r.get("variant") or r.get("species")
+            print(f"  {key:<10} seed={r['seed']:<5} h={r['h']}m span={r['span']}m "
+                  f"verts={r['verts']} deco={r['deco']}")
+    elif species is not None:
+        if species not in SPECIES:
+            species = "pine"
+        results.append(build_species(seed, species, render_path=render_path,
+                                     export_path=export_path, scale=scale))
+    else:
+        if variant is None or variant not in VARIANTS:
+            variant = "verdant"
+        results.append(build_tree(seed, variant, render_path=render_path,
+                                  export_path=export_path, scale=scale))
+
+
+if __name__ == "__main__":
+    main()

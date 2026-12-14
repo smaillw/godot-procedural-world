@@ -1,0 +1,6 @@
+﻿[gd_scene load_steps=2 format=3 uid="uid://bqflattest01"]
+
+[ext_resource type="Script" path="res://tools/quad_flat_test.gd" id="1_qft"]
+
+[node name="QuadFlatTest" type="Node3D"]
+script = ExtResource("1_qft")

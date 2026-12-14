@@ -1,0 +1,1593 @@
+"""原始部落茅棚生成器 — 异世界风 · 饥荒描边风 · 纯 bpy 管线。
+
+与 game_tree.py / game_grass.py 同一套技术栈（Inverted Hull 反壳描边 +
+批处理合并 + 种子驱动 + 全 mesh 输出）。
+
+游戏定位（见项目记忆）：
+- 方案A 独立室内场景：外观房只做外观，门洞内是暗室内壳，内饰另做模板
+- 整栋一次性建造；村落级组合需要外观变体（本脚本后续扩展 --variant）
+- 当前阶段：圆顶茅棚 dome（木骨绑扎 + 泥墙圈 + 茅草穹顶 + 兽皮门帘）
+
+运行
+====
+    blender --background --factory-startup --python game_house.py -- --all [--seed 1]
+    blender --background --factory-startup --python game_house.py -- --variant dome 7 \
+        --render out.png --export out.glb
+"""
+
+import copy
+import math
+import os
+import random
+import sys
+import colorsys
+import time
+
+import bpy
+from mathutils import Matrix, Vector
+from mathutils import noise as _nz
+
+
+def _fbm(p, oct=3):
+    """分形噪声（顶点色色彩噪声用），返回值约 [-1, 1]。"""
+    v, amp, freq = 0.0, 0.5, 1.0
+    for _ in range(oct):
+        v += amp * _nz.noise(p * freq)
+        amp *= 0.5
+        freq *= 2.0
+    return v
+
+# ================================================================ 基础参数
+
+BASE_PARAMS = dict(
+    # 平面/高度（米）
+    radius=1.72,          # 茅草穹顶底半径
+    wall_r=1.62,          # 泥墙外圈半径
+    wall_in=1.42,         # 泥墙内圈半径
+    wall_h=0.52,          # 泥墙高度
+    dome_z0=0.28,         # 茅草裙底边高度
+    dome_h=2.18,          # 穹顶高度（z0 → 顶），矮胖圆穹
+    dome_pow=0.80,        # （已改用 PROFILE_CTRL 钟形轮廓）
+    # 钟形穹顶轮廓控制点 (t → 半径系数)：鼓裙 → 圆肩 → 收口
+    profile_ctrl=((0.0, 1.00), (0.32, 1.03), (0.60, 0.82),
+                  (0.82, 0.44), (1.0, 0.0)),
+    # 茅草层：(附着 t, 束数, 沿坡面长度)，6 层交叠压茬；束宽按周长自适应
+    courses=((0.06, 64, 0.68), (0.24, 60, 0.58), (0.42, 52, 0.56),
+             (0.59, 40, 0.52), (0.74, 26, 0.46), (0.87, 14, 0.36),
+             (0.94, 10, 0.28)),
+    # 门洞（门朝 -Y）
+    door_ang=-math.pi / 2,
+    door_wall_half=0.30,  # 泥墙门洞半角
+    door_roof_half=0.32,  # 茅草门洞半角（下段）
+    door_top=1.55,        # 茅草门洞收尖顶高度
+    door_w=0.92,          # 门帘底宽
+    # 木骨
+    n_arcs=6,             # 主拱杆数
+    arc_r0=0.052, arc_r1=0.030,
+    ring_r=0.034,
+    # 茅草
+
+    # 椽子出头
+    n_rafters=13,
+    # 覆盖顶端：t 上限（<1 时顶部留出烟道口，pole 继续伸出）
+    cover_top=1.0,
+    pole_tip_extra=0.0,    # 杆顶超出覆盖的高度（tipi 留烟道口用）
+    # 描边
+    outline_struct=0.012,
+    outline_fine=0.006,
+    jitter=0.020,         # 手工感顶点抖动
+)
+
+# ================================================================ 变体
+
+VARIANTS = dict(
+    dome=dict(
+        label="圆顶茅棚",
+        # 大地色系（暖调干草，去饱和）
+        wood=(0.29, 0.20, 0.12),
+        wood2=(0.36, 0.25, 0.14),
+        thatch=(0.67, 0.53, 0.22),
+        thatch2=(0.50, 0.37, 0.15),
+        thatch3=(0.74, 0.62, 0.30),
+        mud=(0.38, 0.29, 0.18),
+        hide=(0.54, 0.38, 0.22),
+        hide_patch=(0.27, 0.19, 0.12),
+        bind=(0.43, 0.34, 0.20),
+        bone=(0.82, 0.77, 0.66),
+        interior=(0.045, 0.038, 0.030),
+        type="dome",
+        shape=dict(),
+    ),
+    tipi=dict(
+        label="尖顶帐棚",
+        # 兽皮/茅草覆面，更冷灰一点
+        wood=(0.27, 0.19, 0.11),
+        wood2=(0.34, 0.23, 0.13),
+        thatch=(0.60, 0.50, 0.24),
+        thatch2=(0.46, 0.36, 0.16),
+        thatch3=(0.68, 0.57, 0.32),
+        mud=(0.35, 0.27, 0.17),
+        hide=(0.49, 0.37, 0.22),
+        hide_patch=(0.26, 0.19, 0.12),
+        bind=(0.40, 0.31, 0.18),
+        bone=(0.80, 0.75, 0.64),
+        interior=(0.04, 0.035, 0.028),
+        type="tipi",
+        shape=dict(
+            radius=1.45, wall_r=1.35, wall_in=1.18, wall_h=0.30,
+            dome_z0=0.18, dome_h=3.30,
+            profile_ctrl=((0.0, 1.0), (1.0, 0.0)),   # 直锥
+            cover_top=0.86, pole_tip_extra=0.28,
+            n_arcs=12, arc_r0=0.042, arc_r1=0.024,
+            courses=((0.06, 56, 0.70), (0.24, 50, 0.66), (0.42, 44, 0.60),
+                     (0.58, 36, 0.54), (0.72, 28, 0.48), (0.82, 18, 0.40)),
+            door_top=1.45, door_w=0.78,
+            n_rafters=0,
+        ),
+    ),
+    oval=dict(
+        label="椭圆长屋",
+        wood=(0.30, 0.21, 0.13),
+        wood2=(0.37, 0.26, 0.15),
+        thatch=(0.64, 0.51, 0.21),
+        thatch2=(0.48, 0.37, 0.16),
+        thatch3=(0.72, 0.60, 0.30),
+        mud=(0.39, 0.30, 0.19),
+        hide=(0.52, 0.37, 0.21),
+        hide_patch=(0.28, 0.20, 0.13),
+        bind=(0.44, 0.34, 0.20),
+        bone=(0.81, 0.76, 0.65),
+        interior=(0.045, 0.038, 0.030),
+        type="oval",
+        shape=dict(
+            oval_x=1.92, oval_y=1.20,   # 椭圆半长/短轴
+            wall_h=0.48,
+            barrel_h=1.65,              # 拱顶高度
+            cover_top=1.0,
+            n_arcs=14,
+            door_w=0.90,
+        ),
+    ),
+    chief=dict(
+        label="酋长大屋",
+        # 仪式感更强：偏红兽皮 + 深木
+        wood=(0.26, 0.18, 0.11),
+        wood2=(0.33, 0.23, 0.13),
+        thatch=(0.62, 0.49, 0.21),
+        thatch2=(0.46, 0.35, 0.15),
+        thatch3=(0.70, 0.58, 0.28),
+        mud=(0.36, 0.27, 0.17),
+        hide=(0.58, 0.26, 0.18),
+        hide_patch=(0.24, 0.17, 0.11),
+        bind=(0.42, 0.32, 0.19),
+        bone=(0.85, 0.80, 0.70),
+        interior=(0.045, 0.038, 0.030),
+        type="dome",
+        shape=dict(
+            radius=2.35, wall_r=2.20, wall_in=1.90, wall_h=0.62,
+            dome_z0=0.30, dome_h=3.00,
+            # 高穹顶：圆肩略收后拔高
+            profile_ctrl=((0.0, 1.00), (0.30, 1.02), (0.58, 0.84),
+                          (0.78, 0.50), (0.92, 0.22), (1.0, 0.0)),
+            courses=((0.05, 76, 0.82), (0.20, 70, 0.74), (0.36, 60, 0.68),
+                     (0.50, 50, 0.60), (0.63, 38, 0.52), (0.76, 26, 0.44),
+                     (0.88, 16, 0.34)),
+            door_wall_half=0.36, door_roof_half=0.40,
+            door_top=1.85, door_w=1.18,
+            n_arcs=8, arc_r0=0.062, arc_r1=0.036, ring_r=0.044,
+            n_rafters=17,
+            outline_struct=0.014,
+            chief=True,
+        ),
+    ),
+)
+
+PARAMS = BASE_PARAMS
+
+# ================================================================ 材质
+
+# ================================================================ 色彩对比度增益
+
+# 全局色彩对比度增益：饱和度提升 + 明度对比拉伸（黑描边/高光自动收敛）。
+# 参数与 grass 管线保持一致，保证全资产风格统一。
+COLOR_SAT_BOOST = 1.40
+COLOR_VAL_CONTRAST = 1.22
+COLOR_VAL_PIVOT = 0.50
+
+
+def _srgb(c):
+    c = min(1.0, max(0.0, c))
+    return 12.92 * c if c <= 0.0031308 else 1.055 * c ** (1.0 / 2.4) - 0.055
+
+
+def _lin(c):
+    c = min(1.0, max(0.0, c))
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def boost_color(color):
+    """提高色彩对比度：sRGB 感知域饱和度增益 + 明度对比拉伸。"""
+    r, g, b = _srgb(color[0]), _srgb(color[1]), _srgb(color[2])
+    h, s, v = colorsys.rgb_to_hsv(r, g, b)
+    s = min(1.0, s * COLOR_SAT_BOOST)
+    v = min(1.0, max(0.0, COLOR_VAL_PIVOT + (v - COLOR_VAL_PIVOT)
+                       * COLOR_VAL_CONTRAST))
+    r, g, b = colorsys.hsv_to_rgb(h, s, v)
+    a = color[3] if len(color) > 3 else 1.0
+    return (_lin(r), _lin(g), _lin(b), a)
+
+
+def make_mat(name, color, rough=0.85, emission=None, emission_strength=1.0,
+             spec=0.3):
+    if len(color) == 3:
+        color = (*color, 1.0)
+    if emission is not None and len(emission) == 3:
+        emission = (*emission, 1.0)
+    color = boost_color(color)                       # 全局色彩对比度增益
+    m = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    m.use_nodes = True
+    bsdf = m.node_tree.nodes.get("Principled BSDF")
+    bsdf.inputs["Base Color"].default_value = color
+    bsdf.inputs["Roughness"].default_value = rough
+    for key in ("Specular IOR Level", "Specular"):
+        if key in bsdf.inputs:
+            bsdf.inputs[key].default_value = spec
+            break
+    if emission is not None:
+        bsdf.inputs["Emission Color"].default_value = emission
+        bsdf.inputs["Emission Strength"].default_value = emission_strength
+    return m
+
+
+def _add_vcol_mul(mat):
+    """顶点色 × 本色（色彩噪声，随 glb 导出为 COLOR_0）。
+
+    注：Blender 4.5 的 BrightContrast 节点对暗色材质产生异常黄化色偏，
+    且该节点不随 GLB 导出；对比度由顶点色 ±15% 噪声 + 暖冷色相分离承担。
+    """
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    vcol = nt.nodes.new("ShaderNodeVertexColor")
+    vcol.layer_name = "Col"
+    mul = nt.nodes.new("ShaderNodeMixRGB")
+    mul.blend_type = "MULTIPLY"
+    mul.inputs["Fac"].default_value = 1.0
+    orig_color = bsdf.inputs["Base Color"].default_value
+    mul.inputs[2].default_value = orig_color
+    nt.links.new(vcol.outputs["Color"], mul.inputs[1])
+    nt.links.new(mul.outputs["Color"], bsdf.inputs["Base Color"])
+
+
+def _vcol_mul_info(mat):
+    """识别 Base Color ← MixRGB(MULTIPLY: VertexColor'Col' × 常量本色)。
+
+    返回 (vertex_color_node, mix_node, base_rgba)；不匹配返回 None。
+    """
+    if mat is None or not mat.use_nodes:
+        return None
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    if bsdf is None or not bsdf.inputs["Base Color"].is_linked:
+        return None
+    src = bsdf.inputs["Base Color"].links[0].from_node
+    if src.type != "MIX_RGB" or src.blend_type != "MULTIPLY":
+        return None
+    vc_node = None
+    base = None
+    for k in (1, 2):
+        sock = src.inputs[k]
+        if sock.is_linked:
+            fn = sock.links[0].from_node
+            if fn.type == "VERTEX_COLOR" and fn.layer_name == "Col":
+                vc_node = fn
+        else:
+            base = tuple(sock.default_value)
+    if vc_node is None or base is None:
+        return None
+    return vc_node, src, base
+
+
+def flatten_vcol_for_export():
+    """导出前把「白色微差顶点色 × 本色」烘焙进 Col 层，材质改 VertexColor 直连。
+
+    glTF 导出器不识别 MixRGB 乘法：Base Color 被乘法占用时本色丢失
+    （baseColorFactor 不写入），而 COLOR_0 只是白色微差 → Godot 白模。
+    烘焙后 COLOR_0 即最终色，直连节点导出器可识别；预览渲染不走此函数。
+    """
+    base_by_mat = {}
+    for mat in bpy.data.materials:
+        info = _vcol_mul_info(mat)
+        if info:
+            base_by_mat[mat.name] = info[2]
+    for mesh in bpy.data.meshes:
+        ca = mesh.color_attributes.get("Col")
+        if ca is None or not mesh.materials:
+            continue
+        slot_verts = {}
+        for poly in mesh.polygons:
+            slot_verts.setdefault(poly.material_index, set()).update(poly.vertices)
+        for slot_idx, mat in enumerate(mesh.materials):
+            if mat is None or mat.name not in base_by_mat:
+                continue
+            col = base_by_mat[mat.name]
+            for vi in slot_verts.get(slot_idx, ()):
+                c = ca.data[vi].color
+                ca.data[vi].color = (c[0] * col[0], c[1] * col[1],
+                                     c[2] * col[2], 1.0)
+    for mat in bpy.data.materials:
+        info = _vcol_mul_info(mat)
+        if info is None:
+            continue
+        vc, mix, _base = info
+        nt = mat.node_tree
+        bsdf = nt.nodes.get("Principled BSDF")
+        nt.links.new(vc.outputs["Color"], bsdf.inputs["Base Color"])
+        nt.nodes.remove(mix)
+
+
+def _add_noise_bump(mat, strength=0.6, dist=0.03):
+    """表面程序化凹凸：低频起伏 × 高频颗粒 → Bump，零贴图。"""
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    noise1 = nt.nodes.new("ShaderNodeTexNoise")
+    noise1.inputs["Scale"].default_value = 7.0
+    noise1.inputs["Detail"].default_value = 5.0
+    noise2 = nt.nodes.new("ShaderNodeTexNoise")
+    noise2.inputs["Scale"].default_value = 28.0
+    noise2.inputs["Detail"].default_value = 4.0
+    mix = nt.nodes.new("ShaderNodeMixRGB")
+    mix.blend_type = "MULTIPLY"
+    mix.inputs["Fac"].default_value = 0.5
+    nt.links.new(noise1.outputs["Fac"], mix.inputs[1])
+    nt.links.new(noise2.outputs["Fac"], mix.inputs[2])
+    bump = nt.nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = strength
+    bump.inputs["Distance"].default_value = dist
+    nt.links.new(mix.outputs["Color"], bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+
+
+def build_materials(v):
+    # 基色整体加深 13%：压低暗部基准，配合对比拉伸让亮部更突出
+    dk = lambda c: tuple(x * 0.87 for x in c[:3])
+    mats = dict(
+        wood=make_mat("GH_Wood", dk(v["wood"]), 0.92, spec=0.12),
+        wood2=make_mat("GH_Wood2", dk(v["wood2"]), 0.92, spec=0.12),
+        thatch_base=make_mat("GH_ThatchBase", dk(v["thatch"]), 1.0, spec=0.05),
+        thatch=make_mat("GH_Thatch", dk(v["thatch"]), 1.0, spec=0.05),
+        thatch2=make_mat("GH_Thatch2", dk(v["thatch2"]), 1.0, spec=0.05),
+        thatch3=make_mat("GH_Thatch3", dk(v["thatch3"]), 1.0, spec=0.05),
+        mud=make_mat("GH_Mud", dk(v["mud"]), 1.0, spec=0.08),
+        hide=make_mat("GH_Hide", dk(v["hide"]), 0.9, spec=0.1),
+        hide_patch=make_mat("GH_HidePatch", dk(v["hide_patch"]), 0.95, spec=0.08),
+        bind=make_mat("GH_Bind", dk(v["bind"]), 0.95, spec=0.1),
+        bone=make_mat("GH_Bone", dk(v["bone"]), 0.7, spec=0.25),
+        interior=make_mat("GH_Interior", dk(v["interior"]), 1.0, spec=0.0),
+        ground=make_mat("GH_Ground", dk((0.36, 0.38, 0.25)), 0.95, spec=0.05),
+    )
+    for key, m in mats.items():
+        m["vcol_noise"] = True
+        _add_vcol_mul(m)
+        _add_noise_bump(m, strength=0.45 if "Thatch" in key else 0.6)
+    outline = make_mat("GH_Outline", (0.02, 0.02, 0.02, 1.0), rough=1.0,
+                       emission=(0.02, 0.02, 0.02, 1.0), emission_strength=1.0)
+    outline.use_backface_culling = True
+    mats["outline"] = outline
+    return mats
+
+
+# ================================================================ 场景清理
+
+def clear_scene():
+    for obj in list(bpy.data.objects):
+        bpy.data.objects.remove(obj, do_unlink=True)
+    for coll in (bpy.data.meshes, bpy.data.curves, bpy.data.materials,
+                 bpy.data.lights, bpy.data.cameras):
+        for block in list(coll):
+            coll.remove(block)
+
+
+# ================================================================ 批处理几何
+
+class MeshBatch:
+    """同材质几何合并 + 顶点色写入（色彩噪声随 .glb 导出为 COLOR_0）。
+
+    材质带 "vcol_noise" 自定义属性时，按顶点世界坐标写 ±15% 明暗噪声，
+    并做亮部偏暖/暗部偏冷的色相分离（手绘风体积感）；否则写纯白。
+    """
+    def __init__(self):
+        self.groups = {}
+
+    def add(self, mat, verts, faces):
+        g = self.groups.setdefault(mat.name, {"mat": mat, "verts": [],
+                                              "faces": [], "colors": []})
+        off = len(g["verts"])
+        noisy = bool(mat.get("vcol_noise"))
+        for v in verts:
+            g["verts"].append(tuple(v))
+            if noisy:
+                n = _fbm(Vector(v) * 4.0)
+                fac = 1.0 + n * 0.15
+                g["colors"].append((fac + n * 0.04, fac,
+                                    fac - n * 0.04, 1.0))
+            else:
+                g["colors"].append((1.0, 1.0, 1.0, 1.0))
+        g["faces"].extend(tuple(i + off for i in f) for f in faces)
+
+    def flush(self, smooth=True):
+        objs = []
+        for key, g in self.groups.items():
+            mesh = bpy.data.meshes.new("GH_M_" + key)
+            mesh.from_pydata(g["verts"], [], g["faces"])
+            mesh.update()
+            if smooth:
+                for poly in mesh.polygons:
+                    poly.use_smooth = True
+            ca = mesh.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
+            for i, c in enumerate(g["colors"]):
+                ca.data[i].color = c
+            mesh.materials.append(g["mat"])
+            obj = bpy.data.objects.new("GH_M_" + key, mesh)
+            bpy.context.scene.collection.objects.link(obj)
+            objs.append(obj)
+        self.groups.clear()
+        return objs
+
+
+def add_inverted_hull(mesh_obj, outline_mat, width):
+    """Inverted Hull：顶点沿法线外移 → 面绕序翻转 → 黑色材质槽。
+
+    重建 mesh 会丢顶点色层，需补回：本体顶点沿用原色，描边顶点给白。
+    """
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(mesh_obj.data)
+    bm.normal_update()
+
+    prev_ca = mesh_obj.data.color_attributes.get("Col")
+    prev_cols = [tuple(d.color) for d in prev_ca.data] if prev_ca else None
+
+    verts = [vx.co.copy() for vx in bm.verts]
+    norms = [vx.normal.copy() for vx in bm.verts]
+    n = len(verts)
+    outline_verts = [vx + no * width for vx, no in zip(verts, norms)]
+    faces = [[vx.index for vx in f.verts] for f in bm.faces]
+    outline_faces = [list(reversed(f)) for f in faces]
+    bm.free()
+
+    all_verts = verts + outline_verts
+    all_faces = faces + [tuple(i + n for i in f) for f in outline_faces]
+    mesh = bpy.data.meshes.new(mesh_obj.name + "_outlined")
+    mesh.from_pydata(all_verts, [], all_faces)
+    mesh.update()
+    ca = mesh.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
+    for i in range(len(all_verts)):
+        ca.data[i].color = (prev_cols[i] if (prev_cols and i < n)
+                            else (1.0, 1.0, 1.0, 1.0))
+    mesh.materials.append(mesh_obj.data.materials[0] if mesh_obj.data.materials else None)
+    mesh.materials.append(outline_mat)
+    for i in range(len(faces), len(all_faces)):
+        mesh.polygons[i].material_index = 1
+        mesh.polygons[i].use_smooth = True
+
+    old = mesh_obj.data
+    mesh_obj.data = mesh
+    if old.users == 0:
+        bpy.data.meshes.remove(old)
+    return mesh_obj
+
+
+# ================================================================ 基础几何
+
+def sphere_geo(lat=3, lon=6):
+    """极点用三角面收口的低模球。面绕序必须朝外。
+
+    EEVEE 会自动翻转背面法线，绕序朝内也看不出异常；但 Inverted Hull
+    沿 bmesh 顶点法线外扩，绕序朝内会让描边壳缩进体内、描边彻底失效。
+    """
+    verts, faces = [], []
+    for i in range(lat + 1):
+        th = math.pi * i / lat
+        for j in range(lon):
+            ph = 2.0 * math.pi * j / lon
+            verts.append((math.sin(th) * math.cos(ph),
+                          math.sin(th) * math.sin(ph),
+                          math.cos(th)))
+    for i in range(lat):
+        for j in range(lon):
+            a = i * lon + j
+            b = i * lon + (j + 1) % lon
+            c = (i + 1) * lon + j
+            d = (i + 1) * lon + (j + 1) % lon
+            if i == 0:
+                faces.append((a, c, d))
+            elif i == lat - 1:
+                faces.append((a, d, b))
+            else:
+                faces.append((a, c, d, b))
+    return verts, faces
+
+
+def cone_geo(sides=5):
+    """底半径1、高2（z∈[-1,1]）的圆锥，底面朝 -Z。"""
+    verts, faces = [], []
+    tip = len(verts); verts.append((0, 0, 1))
+    base0 = len(verts)
+    for j in range(sides):
+        a = 2.0 * math.pi * j / sides
+        verts.append((math.cos(a), math.sin(a), -1.0))
+    for j in range(sides):
+        faces.append((tip, base0 + j, base0 + (j + 1) % sides))
+    center = len(verts); verts.append((0, 0, -1.0))
+    for j in range(sides):
+        faces.append((center, base0 + (j + 1) % sides, base0 + j))
+    return verts, faces
+
+
+_SPHERE = sphere_geo()
+_CONE = cone_geo()
+
+
+def xform_geo(geo, loc=(0, 0, 0), scale=(1, 1, 1), rz=0.0, tilt=0.0, tlt_axis='X'):
+    """单位几何 → 世界坐标顶点（先绕指定轴倾，再绕 Z 方位）。"""
+    verts, faces = geo
+    c, s = math.cos(rz), math.sin(rz)
+    ct, st = math.cos(tilt), math.sin(tilt)
+    out = []
+    for x, y, z in verts:
+        if tilt:
+            if tlt_axis == 'X':
+                y, z = y * ct - z * st, y * st + z * ct
+            else:
+                x, z = x * ct + z * st, -x * st + z * ct
+        x *= scale[0]; y *= scale[1]; z *= scale[2]
+        if rz:
+            x, y = x * c - y * s, x * s + y * c
+        out.append((x + loc[0], y + loc[1], z + loc[2]))
+    return out, faces
+
+
+# ================================================================ 管道（平行移动标架）
+
+def _transported_frames(tangents, ref):
+    frames = []
+    n0 = ref.cross(tangents[0])
+    if n0.length < 1e-4:
+        n0 = Vector((1.0, 0.0, 0.0)).cross(tangents[0])
+    n0.normalize()
+    prev_n, prev_t = n0, tangents[0]
+    for t in tangents:
+        axis = prev_t.cross(t)
+        if axis.length > 1e-6:
+            ang = prev_t.angle(t)
+            rot = Matrix.Rotation(ang, 4, axis.normalized())
+            prev_n = (rot @ prev_n).normalized()
+        b = t.cross(prev_n).normalized()
+        frames.append((prev_n.copy(), b))
+        prev_t = t
+    return frames
+
+
+def tube_path(points, r0, r1, sides=6, ref=None, caps=True):
+    """沿折线的变半径圆管（世界坐标直接生成）。"""
+    pts = [Vector(p) for p in points]
+    n = len(pts)
+    tangents = []
+    for i in range(n):
+        if i == 0:
+            d = pts[1] - pts[0]
+        elif i == n - 1:
+            d = pts[n - 1] - pts[n - 2]
+        else:
+            d = pts[i + 1] - pts[i - 1]
+        tangents.append(d.normalized())
+    if ref is None:
+        ref = Vector((0.0, 0.0, 1.0))
+    frames = _transported_frames(tangents, ref)
+
+    verts, ring_idx = [], []
+    for i, (p, (nv, bv)) in enumerate(zip(pts, frames)):
+        u = i / max(1, n - 1)
+        r = r0 + (r1 - r0) * u
+        ring = []
+        for k in range(sides):
+            a = 2.0 * math.pi * k / sides
+            ring.append(len(verts))
+            verts.append(tuple(p + nv * (math.cos(a) * r) + bv * (math.sin(a) * r)))
+        ring_idx.append(ring)
+
+    faces = []
+    for i in range(n - 1):
+        r0x, r1x = ring_idx[i], ring_idx[i + 1]
+        for k in range(sides):
+            a, b = r0x[k], r0x[(k + 1) % sides]
+            c, d = r1x[(k + 1) % sides], r1x[k]
+            faces.append((a, b, c, d))
+    if caps:
+        c0 = len(verts); verts.append(tuple(pts[0]))
+        c1 = len(verts); verts.append(tuple(pts[-1]))
+        for k in range(sides):
+            faces.append((c0, ring_idx[0][(k + 1) % sides], ring_idx[0][k]))
+            faces.append((c1, ring_idx[-1][k], ring_idx[-1][(k + 1) % sides]))
+    return verts, faces
+
+
+def arc_points(p0, ctrl, p1, n=14, proud=0.0):
+    """二次贝塞尔；proud=各点沿水平径向再外扩（让木骨坐在茅草外）。"""
+    p0, ctrl, p1 = Vector(p0), Vector(ctrl), Vector(p1)
+    out = []
+    for i in range(n + 1):
+        t = i / n
+        p = (p0 * (1 - t) ** 2 + ctrl * 2 * (1 - t) * t + p1 * t ** 2)
+        if proud:
+            rad = Vector((p.x, p.y, 0.0))
+            if rad.length > 1e-4:
+                p += rad.normalized() * proud
+        out.append(tuple(p))
+    return out
+
+
+# ================================================================ 泥墙圈（留门洞）
+
+def angdiff(a, center):
+    d = (a - center) % (2.0 * math.pi)
+    if d > math.pi:
+        d -= 2.0 * math.pi
+    return d
+
+
+def wall_band_geo(p, z0, z1, half_gap):
+    """带门洞缺口的泥墙环（外/内/顶/底/缺口端面）。"""
+    r_out, r_in = p["wall_r"], p["wall_in"]
+    c = p["door_ang"]
+    verts, faces = [], []
+    m = 40
+    # 有效角度区间（避开门洞）
+    angs = [2.0 * math.pi * i / m for i in range(m)]
+    valid = [a for a in angs if abs(angdiff(a, c)) > half_gap]
+    valid.sort()
+    idx = {}
+    for a in valid:
+        co, ci = len(verts), len(verts) + 1
+        verts += [(r_out * math.cos(a), r_out * math.sin(a), z0),
+                  (r_out * math.cos(a), r_out * math.sin(a), z1),
+                  (r_in * math.cos(a), r_in * math.sin(a), z0),
+                  (r_in * math.cos(a), r_in * math.sin(a), z1)]
+        idx[a] = (co, ci, co + 2, co + 3)
+    order = sorted(valid, key=lambda a: (a - c) % (2 * math.pi))
+    for i in range(len(order) - 1):
+        a, b = order[i], order[i + 1]
+        if b - a > 2.0 * math.pi / m + 1e-3:
+            continue  # 跨门洞，不连
+        o0, i0 = idx[a][0:2], idx[b][0:2]
+        faces.append((o0[0], i0[0], i0[1], o0[1]))      # 外面
+        o0, i0 = idx[a][2:4], idx[b][2:4]
+        faces.append((o0[0], o0[1], i0[1], i0[0]))      # 内面（绕序反向）
+        o0, i0 = idx[a][1::2], idx[b][1::2]
+        faces.append((o0[0], i0[0], i0[1], o0[1]))      # 顶面
+        o0, i0 = (idx[a][0], idx[a][2]), (idx[b][0], idx[b][2])
+        faces.append((o0[0], o0[1], i0[1], i0[0]))      # 底面
+    # 门洞两个端面
+    for end in (c - half_gap, c + half_gap):
+        verts += [(r_out * math.cos(end), r_out * math.sin(end), z0),
+                  (r_out * math.cos(end), r_out * math.sin(end), z1),
+                  (r_in * math.cos(end), r_in * math.sin(end), z0),
+                  (r_in * math.cos(end), r_in * math.sin(end), z1)]
+        q = len(verts) - 4
+        sgn = 1.0 if end < c else -1.0
+        if sgn > 0:
+            faces.append((q, q + 1, q + 3, q + 2))
+        else:
+            faces.append((q + 2, q + 3, q + 1, q))
+    return verts, faces
+
+
+# ================================================================ 茅草穹顶（挖门洞）
+
+def dome_profile(t, p):
+    """钟形穹顶轮廓：分段线性插值半径系数（鼓裙→圆肩→收口）。"""
+    ctrl = p["profile_ctrl"]
+    t = min(1.0, max(0.0, t))
+    for i in range(len(ctrl) - 1):
+        t0, f0 = ctrl[i]
+        t1, f1 = ctrl[i + 1]
+        if t0 <= t <= t1:
+            u = 0.0 if t1 == t0 else (t - t0) / (t1 - t0)
+            f = f0 + (f1 - f0) * u
+            break
+    else:
+        f = 0.0
+    z = p["dome_z0"] + p["dome_h"] * t
+    return p["radius"] * f, z
+
+
+# 坡面经线查找表（t: 1→0，再沿垂地草裙继续到 z=-0.4）
+_PROFILE_CACHE = {}
+
+def _meridian_table(p):
+    key = (p["radius"], p["dome_z0"], p["dome_h"], tuple(p["profile_ctrl"]))
+    if key in _PROFILE_CACHE:
+        return _PROFILE_CACHE[key]
+    samples = []
+    N = 120
+    for i in range(N + 1):
+        t = 1.0 - i / N
+        r, z = dome_profile(t, p)
+        samples.append((r, z, t))
+    r0, z0, _ = samples[-1]
+    for i in range(1, 21):
+        samples.append((r0, z0 - 0.55 * i / 20, -1.0))
+    cum = [0.0]
+    for i in range(1, len(samples)):
+        dr = samples[i][0] - samples[i - 1][0]
+        dz = samples[i][1] - samples[i - 1][1]
+        cum.append(cum[-1] + math.hypot(dr, dz))
+    _PROFILE_CACHE[key] = (samples, cum)
+    return samples, cum
+
+
+def _point_at_dist(table, s):
+    """沿坡面经线（从顶点方向距离 s）取点。返回 (r, z, t)。"""
+    samples, cum = table
+    s = max(0.0, min(s, cum[-1]))
+    for i in range(1, len(cum)):
+        if cum[i] >= s:
+            u = (s - cum[i - 1]) / max(1e-6, cum[i] - cum[i - 1])
+            r = samples[i - 1][0] + (samples[i][0] - samples[i - 1][0]) * u
+            z = samples[i - 1][1] + (samples[i][1] - samples[i - 1][1]) * u
+            return r, z
+    return samples[-1][0], samples[-1][1]
+
+
+def dome_shell_geo(p, rng, r_scale=1.0, z_scale=1.0, z_off=0.0,
+                   cut_door=True, nt=8, na=36, t_max=None):
+    if t_max is None:
+        t_max = p.get("cover_top", 1.0)
+    verts, faces = [], []
+    grid = {}
+    for i in range(nt + 1):
+        t = (i / nt) * t_max
+        r, z = dome_profile(t, p)
+        r *= r_scale; z = z * z_scale + z_off
+        for j in range(na + 1):
+            a = 2.0 * math.pi * j / na
+            jr = 0.0 if i == nt else rng.uniform(-p["jitter"], p["jitter"])
+            jz = 0.0 if i == nt else rng.uniform(-p["jitter"], p["jitter"])
+            grid[(i, j)] = len(verts)
+            verts.append(((r + jr) * math.cos(a), (r + jr) * math.sin(a), z + jz))
+    c = p["door_ang"]
+    for i in range(nt):
+        tm = ((i + 0.5) / nt) * t_max
+        _, zm = dome_profile(tm, p)
+        zm = zm * z_scale + z_off
+        gap = 0.0
+        if cut_door and zm < p["door_top"]:
+            k = min(1.0, max(0.0, (zm - 1.05) / 0.50))
+            gap = p["door_roof_half"] * (1.0 - k)
+        for j in range(na):
+            ac = 2.0 * math.pi * (j + 0.5) / na
+            if cut_door and abs(angdiff(ac, c)) < gap:
+                continue
+            a = grid[(i, j)]; b = grid[(i, j + 1)]
+            d = grid[(i + 1, j)]; e = grid[(i + 1, j + 1)]
+            faces.append((a, b, e, d))
+    return verts, faces
+
+
+# ================================================================ 茅草流苏条
+
+def straw_strip(p, rng, table, attach_t, ang, length, width):
+    """贴坡茅草束：沿穹顶经线向下铺设，尖端外撇下垂、底边参差。
+
+    返回 (verts, faces)；材质由上层按比例挑选。
+    """
+    samples, cum = table
+    # attach_t → 距顶点的坡面距离 s0
+    s0 = cum[-1]
+    for i in range(len(samples) - 1):
+        ta, tb = samples[i][2], samples[i + 1][2]
+        if ta >= attach_t >= tb and ta != tb:
+            u = (ta - attach_t) / (ta - tb)
+            s0 = cum[i] + (cum[i + 1] - cum[i]) * u
+            break
+
+    w0 = width
+    bend = rng.uniform(-0.035, 0.035)    # 束尖沿环向侧摆
+    rows = []
+    verts = []
+    us = (0.0, 0.55, 1.0)
+    flares = (0.018, 0.040, 0.080)      # 逐段抬离壳面
+    droops = (0.0, 0.0, 0.05)           # 尖端下垂
+    wfac = (1.0, 0.85, rng.uniform(0.60, 0.78))
+    for u, flare, droop, wf in zip(us, flares, droops, wfac):
+        r, z = _point_at_dist(table, s0 + length * u)
+        aa = ang + bend * u
+        n = Vector((math.cos(aa), math.sin(aa), 0.0))
+        e = Vector((-math.sin(aa), math.cos(aa), 0.0))
+        ctr = n * (r + flare)
+        ctr.z = z - droop
+        iL, iR = len(verts), len(verts) + 1
+        verts.append(tuple(ctr - e * w0 * wf))
+        verts.append(tuple(ctr + e * w0 * wf))
+        rows.append((iL, iR))
+    # 底沿参差：左右角再各自随机伸缩 + 各自侧摆
+    aL, aR = ang + bend, ang - bend * 0.4
+    rL, zL = _point_at_dist(table, s0 + length * rng.uniform(0.90, 1.07))
+    rR, zR = _point_at_dist(table, s0 + length * rng.uniform(0.90, 1.07))
+    bL = Vector((math.cos(aL), math.sin(aL), 0.0)) * (rL + 0.09)
+    bL.z = zL - 0.06
+    bR = Vector((math.cos(aR), math.sin(aR), 0.0)) * (rR + 0.09)
+    bR.z = zR - 0.06
+    eL = Vector((-math.sin(aL), math.cos(aL), 0.0))
+    eR = Vector((-math.sin(aR), math.cos(aR), 0.0))
+    iBL, iBR = len(verts), len(verts) + 1
+    verts.append(tuple(bL - eL * w0 * 0.60))
+    verts.append(tuple(bR + eR * w0 * 0.60))
+
+    (l0, r0), (l1, r1), (l2, r2) = rows
+    faces = [(l0, l1, r1), (l0, r1, r0),
+             (l1, l2, r2), (l1, r2, r1),
+             (l2, iBL, iBR), (l2, iBR, r2)]
+    return verts, faces
+
+
+# ================================================================ 门：木框 + 兽皮帘
+
+def build_door(p, rng, mesh, mats):
+    c = p["door_ang"]
+    fwd = Vector((math.cos(c), math.sin(c), 0.0))   # 朝外
+    right = Vector((-math.sin(c), math.cos(c), 0.0))
+    yb, yt = 0.06, 1.46
+    xb, xt = p["door_w"] / 2, 0.30
+
+    # 两根近竖直门框木（微内倾）+ 顶梁
+    rf = 1.40                             # 门框所在半径
+    for sgn in (-1, 1):
+        p0 = fwd * (rf + 0.04) + right * (sgn * xb)
+        p0.z = yb
+        p1 = fwd * (rf - 0.03) + right * (sgn * xt)
+        p1.z = yt
+        v, f = tube_path([tuple(p0), tuple((p0 + p1) / 2 + Vector((0, 0, 0.04))),
+                          tuple(p1)], 0.050, 0.042, sides=6,
+                         ref=right)
+        mesh.add(mats["wood2"], v, f)
+    lp = fwd * (rf - 0.03) - right * xt; lp.z = yt
+    rp = fwd * (rf - 0.03) + right * xt; rp.z = yt + 0.03
+    mid = (lp + rp) / 2; mid.z = yt + 0.14
+    v, f = tube_path([tuple(lp), tuple(mid), tuple(rp)], 0.048, 0.048, sides=6,
+                     ref=Vector((0, 0, 1)))
+    mesh.add(mats["wood2"], v, f)
+
+    # 兽皮门帘：沿圆柱面包裹门洞，两片顶挂梁下，不对称掀开留 V 形暗缝
+    verts, faces = [], []
+    nw, nh = 5, 8
+    rc = 1.33                            # 门帘所在半径
+    pull = {-1: 0.28, 1: 0.16}           # 左片掀得更开，露出门洞
+    fold_phase = {-1: 0.6, 1: 2.1}
+
+    def wrap(delta, rad):
+        th = c + delta / rc
+        return Vector((rad * math.cos(th), rad * math.sin(th), 0.0))
+
+    grid = {}
+    for side in (-1, 1):
+        for i in range(nh + 1):
+            v = i / nh
+            z = yt - 0.06 - (yt - 0.16) * v
+            halfw = xt + (xb - xt) * v          # 顶窄底宽，跟门框
+            inner = side * (0.02 + pull[side] * v * v)
+            outer = side * halfw
+            d_lo, d_hi = sorted((inner, outer))
+            rad = rc + 0.12 * v * v             # 下摆外飘
+            for j in range(nw + 1):
+                u = j / nw
+                delta = d_lo + (d_hi - d_lo) * u
+                # 竖向褶皱：径向鼓-凹两道
+                fold = 0.030 * math.sin(u * math.pi * 2.0 + fold_phase[side]) \
+                    * (0.5 + 0.5 * v)
+                ragged = -0.05 * v * v * (0.5 + 0.5 * math.sin(6.2 * u + side))
+                grid[(side, i, j)] = len(verts)
+                verts.append(tuple(wrap(delta, rad + fold) +
+                                   Vector((0, 0, z + ragged))))
+        for i in range(nh):
+            for j in range(nw):
+                a = grid[(side, i, j)]; b = grid[(side, i, j + 1)]
+                d = grid[(side, i + 1, j)]; e = grid[(side, i + 1, j + 1)]
+                faces.append((a, d, e, b))      # 绕序朝外
+    mesh.add(mats["hide"], verts, faces)
+
+    # 皮面补丁：贴在皮帘上的不规则扁片（每半片各 2 块）
+    for side in (-1, 1):
+        for _ in range(2):
+            cx = side * rng.uniform(0.13, 0.30)
+            cz = rng.uniform(0.50, 1.08)
+            rx, rz0 = rng.uniform(0.08, 0.12), rng.uniform(0.10, 0.16)
+            center = wrap(cx, rc + 0.155)
+            pverts = [tuple(center + Vector((0, 0, cz)))]
+            nq = 7
+            phase = rng.uniform(0, 6.28)
+            for j in range(nq):
+                a = phase + 2.0 * math.pi * j / nq
+                rr = rng.uniform(0.75, 1.15)
+                qp = wrap(cx + math.cos(a) * rx * rr, rc + 0.162)
+                pverts.append(tuple(qp + Vector((0, 0, cz + math.sin(a) * rz0 * rr))))
+            pfaces = [(0, j + 1, 1 + (j + 1) % nq) for j in range(nq)]
+            mesh.add(mats["hide_patch"], pverts, pfaces)
+
+    # 骨牙挂饰：右门框内侧垂绳三颗牙
+    cord_top = fwd * (rf - 0.06) + right * (xt + 0.02)
+    cord_top.z = yt - 0.12
+    cord_bot = cord_top + Vector((0, 0, -0.32))
+    v, f = tube_path([tuple(cord_top), tuple(cord_bot)], 0.008, 0.008, sides=5)
+    mesh.add(mats["bind"], v, f)
+    for k in range(3):
+        t = 0.25 + 0.30 * k
+        loc = cord_top + (cord_bot - cord_top) * t + fwd * 0.01
+        s = 0.05 if k == 1 else 0.04
+        v, f = xform_geo(_CONE, loc=tuple(loc), scale=(s, s, s * 1.4))
+        mesh.add(mats["bone"], v, f)
+
+
+# ================================================================ 椭圆长屋（barrel vault + 圆端）
+
+
+def _oval_strip(rng, p, x_c, s, oy, bh, wh, side, width, droop):
+    """长屋单侧垂挂茅草带：从屋脊沿横截面垂到檐口并下垂。"""
+    nseg = 8
+    verts, faces = [], []
+    for col in range(2):
+        xoff = (col - 0.5) * width
+        for i in range(nseg + 1):
+            t = i / nseg
+            if side < 0:
+                vv = math.pi / 2 + t * (math.pi / 2 + 0.20)
+            else:
+                vv = math.pi / 2 - t * (math.pi / 2 + 0.20)
+            y = oy * s * math.cos(vv)
+            z = wh + bh * s * math.sin(vv)
+            if i == nseg:
+                z -= droop
+            verts.append((x_c + xoff, y, z))
+    for i in range(nseg):
+        a = i
+        b = i + 1
+        d = (nseg + 1) + i
+        e = (nseg + 1) + i + 1
+        faces.append((a, b, e, d))
+    return verts, faces
+
+
+def build_oval(rng, mats, mesh, v, p):
+    ox, oy = p["oval_x"], p["oval_y"]
+    wh, bh = p["wall_h"], p["barrel_h"]
+    door_w = p["door_w"]
+    c = -math.pi / 2
+    jit = p["jitter"]
+    door_half_ang = (door_w * 0.5) / oy
+
+    # ---- 泥墙椭圆环带（门朝 -Y 留缺口）----
+    n = 48
+    ob, ov, iv, ib = [], [], [], []
+    door_idx = []
+    for j in range(n):
+        th = 2.0 * math.pi * j / n
+        x, y = ox * math.cos(th), oy * math.sin(th)
+        jx = rng.uniform(-jit, jit)
+        jy = rng.uniform(-jit, jit)
+        ob.append((x * 1.05, y * 1.05, 0.0))
+        ov.append((x * 1.05 + jx, y * 1.05 + jy, wh))
+        iv.append((x * 0.88, y * 0.88, wh))
+        ib.append((x * 0.88, y * 0.88, 0.0))
+        door_idx.append(abs(angdiff(th, c)) < door_half_ang)
+
+    wall_verts = ob + ov + iv + ib
+
+    def wi(ring, j):
+        return ring * n + (j % n)
+
+    wall_faces = []
+    for j in range(n):
+        if door_idx[j] or door_idx[(j + 1) % n]:
+            continue
+        wall_faces.append((wi(0, j), wi(0, j + 1), wi(1, j + 1), wi(1, j)))
+        wall_faces.append((wi(1, j), wi(1, j + 1), wi(2, j + 1), wi(2, j)))
+        wall_faces.append((wi(2, j), wi(2, j + 1), wi(3, j + 1), wi(3, j)))
+    mesh.add(mats["mud"], wall_verts, wall_faces)
+
+    # 室内暗地
+    iv2 = []
+    for j in range(n):
+        th = 2.0 * math.pi * j / n
+        iv2.append((ox * 0.80 * math.cos(th), oy * 0.80 * math.sin(th), 0.10))
+    ifloor = [(0, 0, 0.10)] + iv2
+    floor_faces = [(0, j + 1, 1 + (j + 1) % n) for j in range(n)]
+    mesh.add(mats["interior"], ifloor, floor_faces)
+
+    # ---- 拱顶底壳（barrel + 圆端，-Y 侧门洞）----
+    nu, nv = 18, 28
+    verts, faces = [], []
+    g = {}
+    for i in range(nu + 1):
+        u = -1.0 + 2.0 * i / nu
+        s = 1.0 - u ** 10
+        for j in range(nv + 1):
+            vv = math.pi * j / nv
+            y = oy * s * math.cos(vv)
+            z = wh + bh * s * math.sin(vv)
+            g[(i, j)] = len(verts)
+            verts.append((ox * u + rng.uniform(-jit, jit), y, z))
+    door_top = wh + 0.95
+    for i in range(nu):
+        for j in range(nv):
+            vm = math.pi * (j + 0.5) / nv
+            if (math.pi - vm) < door_half_ang and vm > math.pi / 2:
+                # 该面在 -Y 侧且低于门洞上限 → 留空
+                um = -1.0 + 2.0 * (i + 0.5) / nu
+                sm = 1.0 - um ** 10
+                zm = wh + bh * sm * math.sin(vm)
+                if zm < door_top:
+                    continue
+            a = g[(i, j)]
+            b = g[(i, j + 1)]
+            d = g[(i + 1, j)]
+            e = g[(i + 1, j + 1)]
+            faces.append((a, b, e, d))
+    mesh.add(mats["thatch_base"], verts, faces)
+
+    # ---- 木骨：屋脊梁 + 横向拱架 + 两道纵梁 ----
+    ridge = [(-ox + 0.05, 0.0, wh + bh), (ox - 0.05, 0.0, wh + bh)]
+    vv, ff = tube_path(ridge, 0.05, 0.04, sides=6, ref=Vector((1, 0, 0)))
+    mesh.add(mats["wood"], vv, ff)
+
+    n_arches = 7
+    bind_pts = []
+    for k in range(n_arches):
+        u = -0.82 + 1.64 * k / (n_arches - 1)
+        s = 1.0 - u ** 10
+        xc = ox * u
+        pts = []
+        for i in range(13):
+            t = i / 12
+            vv = math.pi * t
+            y = oy * s * math.cos(vv) + 0.03 * math.sin(vv)
+            z = wh + bh * s * math.sin(vv) + 0.03
+            pts.append((xc, y, z))
+        vv, ff = tube_path(pts, 0.04, 0.028, sides=6, ref=Vector((1, 0, 0)))
+        mesh.add(mats["wood"], vv, ff)
+        bind_pts.append((xc, 0.0, wh + bh))
+
+    # 两道纵梁（沿长轴，在拱架中段高度）
+    for side in (-1, 1):
+        pts = []
+        for k in range(n_arches):
+            u = -0.82 + 1.64 * k / (n_arches - 1)
+            s = 1.0 - u ** 10
+            xc = ox * u
+            y = side * oy * s * 0.55
+            z = wh + bh * s * 0.80
+            pts.append((xc, y, z))
+        vv, ff = tube_path(pts, 0.032, 0.032, sides=5, ref=Vector((1, 0, 0)))
+        mesh.add(mats["wood"], vv, ff)
+
+    for q in bind_pts:
+        vv, ff = xform_geo(_SPHERE, loc=q, scale=(0.07, 0.07, 0.06))
+        mesh.add(mats["bind"], vv, ff)
+
+    # ---- 茅草垂挂带（两侧，沿长轴密排交叠）----
+    n_strips = 18
+    for j in range(n_strips):
+        x_c = -ox + 2.0 * ox * (j + 0.5) / n_strips + rng.uniform(-0.04, 0.04)
+        u = x_c / ox
+        if abs(u) > 0.97:
+            continue
+        s = 1.0 - u ** 10
+        width = (2.0 * ox / n_strips) * rng.uniform(1.18, 1.45)
+        droop = rng.uniform(0.08, 0.20)
+        for side in (-1, 1):
+            vv, ff = _oval_strip(rng, p, x_c, s, oy, bh, wh, side, width, droop)
+            roll = rng.random()
+            key = "thatch3" if roll < 0.16 else ("thatch2" if roll < 0.52
+                                                 else "thatch")
+            mesh.add(mats[key], vv, ff)
+
+    # ---- 门洞木框 + 兽皮门帘（-Y 侧正中）----
+    door_h = 1.55
+    dhw = door_w * 0.5
+    dy = -oy
+    for sgn in (-1, 1):
+        vv, ff = tube_path([(sgn * dhw, dy, wh),
+                            (sgn * dhw, dy, wh + door_h)], 0.05, 0.04, sides=5)
+        mesh.add(mats["wood"], vv, ff)
+    vv, ff = tube_path([(-dhw, dy, wh + door_h),
+                        (dhw, dy, wh + door_h)], 0.05, 0.04, sides=5)
+    mesh.add(mats["wood"], vv, ff)
+
+    # 门帘两片（左片掀更开）
+    for sgn, pull in ((-1, 0.30), (1, 0.16)):
+        x0 = sgn * dhw
+        x1 = 0.0
+        yf = dy - 0.02
+        verts = [
+            (x0, yf, wh + door_h - 0.02),
+            (x1 + sgn * pull * 0.0, yf + 0.18, wh + door_h - 0.02),
+            (x1 + sgn * pull * 0.20, yf + 0.22, wh - 0.02),
+            (x0, yf, wh - 0.02),
+        ]
+        faces = [(0, 1, 2, 3)]
+        mesh.add(mats["hide"], verts, faces)
+
+    # 骨牙挂饰（右侧门柱）
+    cx = dhw + 0.03
+    top = (cx, dy - 0.04, wh + door_h - 0.12)
+    bot = (cx, dy - 0.04, wh + door_h - 0.50)
+    vv, ff = tube_path([top, bot], 0.008, 0.008, sides=5)
+    mesh.add(mats["bind"], vv, ff)
+    for k in range(3):
+        t = 0.22 + 0.28 * k
+        loc = (top[0] + (bot[0] - top[0]) * t,
+               top[1] + (bot[1] - top[1]) * t - 0.02,
+               top[2] + (bot[2] - top[2]) * t)
+        s = 0.045 if k == 1 else 0.035
+        vv, ff = xform_geo(_CONE, loc=loc, scale=(s, s, s * 1.4))
+        mesh.add(mats["bone"], vv, ff)
+
+
+# ================================================================ 酋长大屋装饰
+
+def build_chief_ornament(rng, mats, mesh, v, p):
+    """酋长大屋特有装饰：屋脊骨羽冠 + 门廊双图腾柱 + 檐口兽角。"""
+    c = p["door_ang"]
+    apex_z = p["dome_z0"] + p["dome_h"]
+
+    # ---- 屋脊：中央粗杆 + 三层骨羽冠 ----
+    vv, ff = tube_path([(0.0, 0.0, apex_z - 0.05), (0.0, 0.0, apex_z + 0.60)],
+                       0.048, 0.030, sides=6)
+    mesh.add(mats["wood"], vv, ff)
+    for lvl, (h, rad, nb) in enumerate(((0.16, 0.34, 7), (0.34, 0.28, 6),
+                                        (0.52, 0.20, 5))):
+        for j in range(nb):
+            a = 2.0 * math.pi * j / nb + lvl * 0.45
+            base = Vector((0.0, 0.0, apex_z + h))
+            tip = base + Vector((rad * math.cos(a), rad * math.sin(a), -0.12))
+            mid = (base + tip) / 2 + Vector((0, 0, 0.05))
+            key = "thatch3" if (j + lvl) % 3 == 0 else "thatch2"
+            vv, ff = tube_path([tuple(base), tuple(mid), tuple(tip)],
+                               0.022, 0.005, sides=4)
+            mesh.add(mats[key], vv, ff)
+    # 顶部一圈外撇羽尖（成冠）
+    for j in range(6):
+        a = 2.0 * math.pi * j / 6
+        base = Vector((0.03 * math.cos(a), 0.03 * math.sin(a), apex_z + 0.58))
+        tip = base + Vector((0.21 * math.cos(a), 0.21 * math.sin(a), 0.12))
+        mid = (base + tip) / 2 + Vector((0, 0, 0.05))
+        vv, ff = tube_path([tuple(base), tuple(mid), tuple(tip)],
+                           0.018, 0.004, sides=4)
+        mesh.add(mats["bone"], vv, ff)
+
+    # ---- 门廊双图腾柱（入口两侧的骨牙柱）----
+    for sgn in (-1, 1):
+        x = sgn * (p["door_w"] * 0.5 + 0.30)
+        y = -(p["radius"] - 0.05)
+        top_z = p["door_top"] + 0.75
+        vv, ff = tube_path([(x, y, 0.0), (x, y, top_z)], 0.055, 0.045, sides=6,
+                           ref=Vector((1, 0, 0)))
+        mesh.add(mats["wood"], vv, ff)
+        for hs in (-1, 1):
+            vv, ff = xform_geo(_CONE, loc=(x, y, p["door_top"] + 0.62),
+                               scale=(0.030, 0.030, 0.13),
+                               tilt=hs * 0.95, tlt_axis='Y')
+            mesh.add(mats["bone"], vv, ff)
+        for k in range(3):
+            zz = p["door_top"] + 0.30 - k * 0.16
+            vv, ff = xform_geo(_CONE, loc=(x, y - 0.06, zz),
+                               scale=(0.028, 0.028, 0.07))
+            mesh.add(mats["bone"], vv, ff)
+        for zz in (0.55, 1.15, 1.75):
+            vv, ff = xform_geo(_SPHERE, loc=(x, y, zz),
+                               scale=(0.045, 0.045, 0.035))
+            mesh.add(mats["bind"], vv, ff)
+
+    # ---- 檐口兽角（沿屋身环一圈，门洞处留空）----
+    nr = 6
+    rh = p["wall_h"] + 0.42
+    rr = p["radius"] + 0.02
+    for j in range(nr):
+        a = 2.0 * math.pi * j / nr + 0.4
+        if abs(angdiff(a, c)) < p["door_wall_half"] + 0.5:
+            continue
+        base = Vector((rr * math.cos(a), rr * math.sin(a), rh))
+        tip = base + Vector((0.24 * math.cos(a), 0.24 * math.sin(a), 0.16))
+        mid = (base + tip) / 2 + Vector((0, 0, 0.07))
+        vv, ff = tube_path([tuple(base), tuple(mid), tuple(tip)],
+                           0.020, 0.006, sides=5)
+        mesh.add(mats["bone"], vv, ff)
+
+    # ---- 门口门槛石（横向一排碎石）----
+    dy = -(p["radius"] - 0.03)
+    for k in range(5):
+        x = -p["door_w"] * 0.5 + p["door_w"] * (k + 0.5) / 5
+        vv, ff = xform_geo(_SPHERE, loc=(x, dy, 0.045),
+                           scale=(0.11, 0.10, 0.06),
+                           rz=rng.uniform(-0.4, 0.4))
+        mesh.add(mats["bind"], vv, ff)
+
+
+# ================================================================ 茅棚总装
+
+def build_hut(rng, mats, mesh, v, p):
+    # ---- 泥墙 ----
+    vv, ff = wall_band_geo(p, 0.0, p["wall_h"], p["door_wall_half"])
+    mesh.add(mats["mud"], vv, ff)
+
+    # ---- 暗室内壳（无描边，填住门洞视线）----
+    vv, ff = dome_shell_geo(p, rng, r_scale=0.82, z_scale=0.92,
+                            z_off=-0.05, cut_door=True, nt=6, na=28)
+    mesh.add(mats["interior"], vv, ff)
+    # 室内地
+    verts, faces = [(0, 0, 0.10)], []
+    nf = 28
+    for j in range(nf):
+        a = 2.0 * math.pi * j / nf
+        verts.append((p["wall_in"] * math.cos(a), p["wall_in"] * math.sin(a), 0.10))
+    for j in range(nf):
+        faces.append((0, j + 1, 1 + (j + 1) % nf))
+    mesh.add(mats["interior"], verts, faces)
+
+    # ---- 茅草穹顶底壳（茅草束铺在其上，粗描边只给整体轮廓）----
+    vv, ff = dome_shell_geo(p, rng)
+    mesh.add(mats["thatch_base"], vv, ff)
+
+    # ---- 木骨：N 根拱杆（沿穹顶表面走线，顶部汇聚）----
+    c = p["door_ang"]
+    apex_r, apex_z = dome_profile(1.0, p)
+    pole_tip_z = apex_z + p.get("pole_tip_extra", 0.0)
+    apex = (0.0, 0.0, pole_tip_z)
+    arc_cross_pts = []
+    ringB_t = 0.69
+    _, ringB_z = dome_profile(ringB_t, p)
+    for k in range(p["n_arcs"]):
+        # 偏半步排布，保证拱杆都不落入门洞正中
+        a = c + math.pi + 2.0 * math.pi * (k + 0.5) / p["n_arcs"]
+        ca, sa = math.cos(a), math.sin(a)
+        pts = [((p["radius"] - 0.10) * ca, (p["radius"] - 0.10) * sa, 0.04)]
+        for i in range(1, 16):
+            t = i / 15
+            rr, zz = dome_profile(t, p)
+            pts.append(((rr + 0.045) * ca, (rr + 0.045) * sa, zz))
+        if pole_tip_z > apex_z + 0.001:
+            pts.append((0.0, 0.0, pole_tip_z))
+        vv, ff = tube_path(pts, p["arc_r0"], p["arc_r1"], sides=6,
+                           ref=Vector((ca, sa, 0)))
+        mesh.add(mats["wood"], vv, ff)
+        # 与上环杆的交点
+        rr, zz = dome_profile(ringB_t, p)
+        arc_cross_pts.append(((rr + 0.05) * ca, (rr + 0.05) * sa, ringB_z))
+        # 杆脚绑扎
+        arc_cross_pts.append(((p["radius"] - 0.08) * ca,
+                              (p["radius"] - 0.08) * sa, 0.16))
+
+    # ---- 两道水平环杆：下环在草裙（门洞断开），上环在圆肩（整圈）----
+    ring_specs = [
+        dict(z=p["wall_h"] + 0.04, r=p["radius"] + 0.04,
+             half=p["door_wall_half"] + 0.02, broken=True),
+        dict(z=ringB_z, r=dome_profile(ringB_t, p)[0] + 0.05,
+             half=0.0, broken=False),
+    ]
+    for spec in ring_specs:
+        if spec["broken"]:
+            segs = [(-math.pi, -spec["half"]), (spec["half"], math.pi)]
+        else:
+            segs = [(-math.pi, math.pi)]
+        for b0, b1 in segs:
+            steps = 16
+            pts = []
+            for i in range(steps + 1):
+                u = i / steps
+                a = c + b0 + (b1 - b0) * u
+                pts.append((spec["r"] * math.cos(a),
+                            spec["r"] * math.sin(a), spec["z"]))
+            vv, ff = tube_path(pts, p["ring_r"], p["ring_r"], sides=6,
+                               ref=Vector((0, 0, 1)))
+            mesh.add(mats["wood"], vv, ff)
+
+    # ---- 绑扎点：杆脚 + 上环交叉 + 顶部 ----
+    for q in arc_cross_pts:
+        vv, ff = xform_geo(_SPHERE, loc=q, scale=(0.06, 0.06, 0.05))
+        mesh.add(mats["bind"], vv, ff)
+    vv, ff = xform_geo(_SPHERE, loc=apex, scale=(0.10, 0.10, 0.085))
+    mesh.add(mats["bind"], vv, ff)
+
+    # ---- 茅草束层（贴坡交叠压茬铺设，门洞处留空）----
+    table = _meridian_table(p)
+    for row_t, n_strip, L in p["courses"]:
+        rr, zz = dome_profile(row_t, p)
+        gap_h = p["door_roof_half"] if zz < p["door_top"] else 0.0
+        spacing = 2.0 * math.pi * max(rr, 0.25) / n_strip
+        for j in range(n_strip):
+            a = 2.0 * math.pi * j / n_strip + rng.uniform(-0.035, 0.035)
+            if gap_h and abs(angdiff(a, c)) < gap_h + 0.07:
+                continue
+            w = spacing * rng.uniform(1.10, 1.38)   # 保证侧向交叠无缝
+            roll = rng.random()
+            key = "thatch3" if roll < 0.16 else ("thatch2" if roll < 0.52
+                                                 else "thatch")
+            vv, ff = straw_strip(p, rng, table, row_t, a,
+                                 L * rng.uniform(0.92, 1.08), w)
+            mesh.add(mats[key], vv, ff)
+
+    # ---- 顶冠茅草束（圆顶才加；tipi 顶部留烟道口，不加）----
+    if p.get("cover_top", 1.0) >= 0.999:
+        for j in range(8):
+            a = 2.0 * math.pi * j / 8 + rng.uniform(-0.1, 0.1)
+            base = Vector((0.07 * math.cos(a), 0.07 * math.sin(a),
+                           p["dome_z0"] + p["dome_h"] - 0.03))
+            tip = base + Vector((0.20 * math.cos(a), 0.20 * math.sin(a), 0.02))
+            mid = (base + tip) / 2 + Vector((0, 0, 0.05))
+            vv, ff = tube_path([tuple(base), tuple(mid), tuple(tip)],
+                               0.020, 0.005, sides=5)
+            mesh.add(mats["thatch2"], vv, ff)
+
+    # ---- 椽子出头（茅草裙下伸出的短杆，门洞处留空）----
+    n = p["n_rafters"]
+    for j in range(n):
+        a = 2.0 * math.pi * j / n
+        if abs(angdiff(a, c)) < p["door_wall_half"] + 0.12:
+            continue
+        d = Vector((math.cos(a), math.sin(a), 0.0))
+        p0 = d * (p["wall_r"] - 0.05); p0.z = 0.40
+        p1 = d * (p["radius"] + 0.22); p1.z = 0.30
+        vv, ff = tube_path([tuple(p0), tuple((p0 + p1) / 2), tuple(p1)],
+                           0.034, 0.026, sides=5,
+                           ref=Vector((-math.sin(a), math.cos(a), 0)))
+        mesh.add(mats["wood"], vv, ff)
+
+    # ---- 门洞两侧茅草修边（细长草柱压住切口）----
+    for sgn in (-1, 1):
+        a = c + sgn * (p["door_roof_half"] + 0.03)
+        rr, zz = dome_profile(0.20, p)
+        top = Vector((rr * math.cos(a), rr * math.sin(a), zz + 0.12))
+        bot = Vector((rr * math.cos(a), rr * math.sin(a), 0.12))
+        mid = (top + bot) / 2
+        vv, ff = tube_path([tuple(top), tuple(mid), tuple(bot)],
+                           0.045, 0.040, sides=6,
+                           ref=Vector((-math.sin(a), math.cos(a), 0)))
+        mesh.add(mats["thatch2"], vv, ff)
+
+    # ---- 门 ----
+    build_door(p, rng, mesh, mats)
+
+    # ---- 酋长大屋专属装饰 ----
+    if p.get("chief"):
+        build_chief_ornament(rng, mats, mesh, v, p)
+
+
+# ================================================================ 地面 / 相机 / 灯光
+
+def add_ground(mats, mesh, radius):
+    r, h = radius, 0.3
+    verts, faces = [], []
+    nn = 48
+    for i in range(nn):
+        a = 2.0 * math.pi * i / nn
+        verts.append((math.cos(a) * r, math.sin(a) * r, 0.0))
+        verts.append((math.cos(a) * r, math.sin(a) * r, -h))
+    verts.append((0, 0, 0.0)); verts.append((0, 0, -h))
+    top_c, bot_c = 2 * nn, 2 * nn + 1
+    for i in range(nn):
+        j = (i + 1) % nn
+        a0, b0 = 2 * i, 2 * i + 1
+        a1, b1 = 2 * j, 2 * j + 1
+        faces.append((top_c, a0, a1))
+        faces.append((bot_c, b1, b0))
+        faces.append((a0, b0, b1, a1))
+    mesh.add(mats["ground"], verts, faces)
+
+
+def setup_camera_lights(bbox_z, span_xy, door_ang):
+    cam_data = bpy.data.cameras.new("GH_Cam")
+    cam_data.lens = 50.0
+    cam_data.clip_start = 0.05
+    cam_data.clip_end = 100.0
+    cam = bpy.data.objects.new("GH_Cam", cam_data)
+    bpy.context.scene.collection.objects.link(cam)
+    target = Vector((0.0, 0.0, bbox_z * 0.42))
+    dist = max(span_xy, bbox_z) * 1.35 + 0.8
+    el = math.radians(16.0)
+    az_off = float(os.environ.get("GH_CAM_DELTA", "32"))
+    az = door_ang - math.radians(az_off)    # 0=正对门，32=3/4 视角
+    cam.location = target + Vector((math.cos(el) * math.cos(az) * dist,
+                                    math.cos(el) * math.sin(az) * dist,
+                                    math.sin(el) * dist))
+    cam.rotation_euler = (target - cam.location).to_track_quat('-Z', 'Y').to_euler()
+    bpy.context.scene.camera = cam
+
+    sun_data = bpy.data.lights.new("GH_Sun", type="SUN")
+    sun_data.energy = 4.8
+    sun_data.color = (1.0, 0.90, 0.72)
+    sun = bpy.data.objects.new("GH_Sun", sun_data)
+    sun.rotation_euler = (math.radians(32), 0.0, math.radians(35))
+    bpy.context.scene.collection.objects.link(sun)
+
+    fill_data = bpy.data.lights.new("GH_Fill", type="SUN")
+    fill_data.energy = 0.8
+    fill_data.color = (0.72, 0.82, 1.0)
+    fill = bpy.data.objects.new("GH_Fill", fill_data)
+    fill.rotation_euler = (math.radians(50), 0.0, math.radians(-145))
+    bpy.context.scene.collection.objects.link(fill)
+
+    w = bpy.context.scene.world
+    if w is None:
+        w = bpy.data.worlds.new("GH_World")
+        bpy.context.scene.world = w
+    w.use_nodes = True
+    nt = w.node_tree
+    bg = nt.nodes.get("Background")
+    tex = nt.nodes.new("ShaderNodeTexGradient")
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position = 0.0
+    ramp.color_ramp.elements[0].color = (0.42, 0.58, 0.82, 1.0)
+    ramp.color_ramp.elements[1].position = 1.0
+    ramp.color_ramp.elements[1].color = (0.88, 0.84, 0.78, 1.0)
+    nt.links.new(tex.outputs["Color"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], bg.inputs[0])
+    bg.inputs[1].default_value = 1.0
+    mapping = nt.nodes.new("ShaderNodeMapping")
+    coord = nt.nodes.new("ShaderNodeTexCoord")
+    nt.links.new(coord.outputs["Generated"], mapping.inputs["Vector"])
+    nt.links.new(mapping.outputs["Vector"], tex.inputs["Vector"])
+
+
+def render_preview(path, res=(780, 900)):
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    sc = bpy.context.scene
+    engines = [i.identifier for i in
+               bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items]
+    sc.render.engine = ("BLENDER_EEVEE_NEXT" if "BLENDER_EEVEE_NEXT" in engines
+                        else "BLENDER_EEVEE")
+    try:
+        sc.eevee.use_gtao = True
+        sc.eevee.gtao_distance = 1.0
+    except Exception:
+        pass
+    sc.render.resolution_x, sc.render.resolution_y = res
+    sc.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+
+
+# ================================================================ 主流程
+
+HULL_MATS = ("GH_Wood", "GH_Wood2", "GH_ThatchBase", "GH_Thatch",
+             "GH_Thatch2", "GH_Thatch3", "GH_Mud", "GH_Hide",
+             "GH_HidePatch", "GH_Bind", "GH_Bone")
+FINE_HULL = {"GH_Thatch", "GH_Thatch2", "GH_Thatch3", "GH_Bind", "GH_Bone"}
+FLAT_SHADE = {"GH_Thatch", "GH_Thatch2", "GH_Thatch3", "GH_HidePatch"}
+
+
+def build_house(seed, variant_key, render_path=None, export_path=None):
+    global PARAMS
+    v = VARIANTS[variant_key]
+    p = copy.deepcopy(BASE_PARAMS)
+    p.update(v["shape"])
+    PARAMS = p
+
+    t0 = time.time()
+    rng = random.Random(seed)
+    print(f"[game_house] variant={variant_key}({v['label']}) seed={seed}")
+
+    clear_scene()
+    mats = build_materials(v)
+    mesh = MeshBatch()
+    if v.get("type", "dome") == "oval":
+        build_oval(rng, mats, mesh, v, p)
+    else:
+        build_hut(rng, mats, mesh, v, p)
+    objs = mesh.flush()
+
+    # 茅草束平面着色（消除长条高光，像一束束草而非亮面板）
+    for obj in objs:
+        key = obj.data.materials[0].name if obj.data.materials else ""
+        if key in FLAT_SHADE:
+            for poly in obj.data.polygons:
+                poly.use_smooth = False
+
+    # 描边：结构件粗边；茅草束发丝级细边；绑扎/骨牙细边
+    for obj in objs:
+        key = obj.data.materials[0].name if obj.data.materials else ""
+        if key not in HULL_MATS:
+            continue
+        if key in ("GH_Thatch", "GH_Thatch2", "GH_Thatch3"):
+            w = 0.0022
+        elif key in FINE_HULL:
+            w = p["outline_fine"]
+        else:
+            w = p["outline_struct"]
+        add_inverted_hull(obj, mats["outline"], w)
+
+    # 量尺寸
+    minx = miny = minz = 1e9
+    maxx = maxy = maxz = -1e9
+    n_vert = 0
+    for obj in bpy.context.scene.objects:
+        if obj.type != "MESH" or "GH_Ground" in obj.name:
+            continue
+        obj.data.update()
+        n_vert += len(obj.data.vertices)
+        for vtx in obj.data.vertices:
+            co = vtx.co
+            minx = min(minx, co.x); maxx = max(maxx, co.x)
+            miny = min(miny, co.y); maxy = max(maxy, co.y)
+            minz = min(minz, co.z); maxz = max(maxz, co.z)
+    span = max(maxx - minx, maxy - miny)
+    print(f"[game_house] verts={n_vert} h={maxz:.2f}m span={span:.2f}m")
+
+    if render_path:
+        add_ground(mats, mesh, 4.2)
+        mesh.flush()
+        setup_camera_lights(maxz, span, p["door_ang"])
+        render_preview(render_path)
+        print(f"[game_house] rendered {render_path}")
+
+    if export_path:
+        for obj in list(bpy.context.scene.objects):
+            if obj.type in ("CAMERA", "LIGHT") or "GH_Ground" in obj.name:
+                bpy.data.objects.remove(obj, do_unlink=True)
+        flatten_vcol_for_export()
+        os.makedirs(os.path.dirname(os.path.abspath(export_path)), exist_ok=True)
+        bpy.ops.export_scene.gltf(
+            filepath=export_path, export_format="GLB",
+            export_apply=True, use_selection=False)
+        print(f"[game_house] exported {export_path}")
+
+    print(f"[game_house] done in {time.time() - t0:.1f}s")
+    return dict(variant=variant_key, seed=seed, h=round(maxz, 2),
+                span=round(span, 2), verts=n_vert)
+
+
+def main():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    seed, variant, do_all = 1, None, False
+    render_path = export_path = outdir = None
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--all":
+            do_all = True; i += 1
+        elif arg == "--variant" and i + 1 < len(argv):
+            variant = argv[i + 1]; i += 2
+        elif arg == "--render" and i + 1 < len(argv):
+            render_path = argv[i + 1]; i += 2
+        elif arg == "--export" and i + 1 < len(argv):
+            export_path = argv[i + 1]; i += 2
+        elif arg == "--outdir" and i + 1 < len(argv):
+            outdir = argv[i + 1]; i += 2
+        elif arg == "--seed" and i + 1 < len(argv):
+            seed = int(argv[i + 1]); i += 2
+        else:
+            seed = int(arg); i += 1
+
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    if outdir is None:
+        outdir = os.path.normpath(os.path.join(script_dir, "..", "previews"))
+
+    if do_all:
+        keys = list(VARIANTS.keys())
+        if variant and variant in VARIANTS:
+            keys = [variant]
+        results = []
+        for k, key in enumerate(keys):
+            results.append(build_house(
+                seed + k * 101, key,
+                render_path=os.path.join(outdir, f"hut_{key}.png")))
+        print("\n[game_house] ===== 批量结果 =====")
+        for r in results:
+            print(f"  {VARIANTS[r['variant']]['label']:<6} "
+                  f"seed={r['seed']:<5} h={r['h']}m span={r['span']}m "
+                  f"verts={r['verts']}")
+    else:
+        if variant is None or variant not in VARIANTS:
+            variant = "dome"
+        build_house(seed, variant, render_path=render_path,
+                    export_path=export_path)
+
+
+main()

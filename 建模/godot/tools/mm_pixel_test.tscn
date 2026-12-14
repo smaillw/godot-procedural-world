@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://bmmpixtest01"]
+
+[ext_resource type="Script" path="res://tools/mm_pixel_test.gd" id="1_mpx"]
+
+[node name="MMPixelTest" type="Node3D"]
+script = ExtResource("1_mpx")

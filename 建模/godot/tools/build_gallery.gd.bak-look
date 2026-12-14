@@ -1,0 +1,114 @@
+extends SceneTree
+## 生成「全资产陈列」场景 res://scenes/gallery_all.tscn：把 assets/models 下**所有** .glb
+## 平铺成网格，避免 scenes/gallery.tscn 只挂 71 条引用导致部分资产"永远看不到"（评审 P0-1）。
+##
+## 用法（headless，不打开编辑器）：
+##   Godot_v4.7.2-stable_win64_console.exe --headless --path <项目目录> --script res://tools/build_gallery.gd
+## 输出：res://scenes/gallery_all.tscn（本脚本只新增文件，不改动 gallery.tscn）。
+##
+## 说明：本脚本直接生成 .tscn 文本，不 load() 任何 .glb —— 因此不依赖导入结果，
+## 也不会把 121 个模型全读进内存。校验交给 tools/check_scenes.gd。
+
+const SRC_DIR := "res://assets/models"
+const OUT_PATH := "res://scenes/gallery_all.tscn"
+const SPACING := 8.0
+const PER_ROW := 12
+
+func _init() -> void:
+	var paths: Array = []
+	_walk(SRC_DIR, paths)
+	paths.sort()
+	if paths.is_empty():
+		push_error("没有在 %s 下找到任何 .glb" % SRC_DIR)
+		quit(1)
+		return
+
+	var rows := int(ceil(float(paths.size()) / float(PER_ROW)))
+	var lines: PackedStringArray = []
+	lines.append("[gd_scene load_steps=%d format=3]" % (paths.size() + 6))
+	lines.append("")
+	lines.append('[ext_resource type="Script" path="res://scripts/vcol_fix.gd" id="sub_vcol"]')
+	for i in range(paths.size()):
+		lines.append('[ext_resource type="PackedScene" path="%s" id="%d"]' % [paths[i], i + 1])
+	lines.append("")
+	lines.append('[sub_resource type="ProceduralSkyMaterial" id="sub_sky"]')
+	lines.append("sky_top_color = Color(0.31, 0.42, 0.68, 1)")
+	lines.append("sky_horizon_color = Color(0.62, 0.68, 0.78, 1)")
+	lines.append("ground_bottom_color = Color(0.18, 0.19, 0.21, 1)")
+	lines.append("ground_horizon_color = Color(0.55, 0.58, 0.62, 1)")
+	lines.append("")
+	lines.append('[sub_resource type="Sky" id="sub_skysrc"]')
+	lines.append('sky_material = SubResource("sub_sky")')
+	lines.append("")
+	lines.append('[sub_resource type="Environment" id="sub_env"]')
+	lines.append("background_mode = 2")
+	lines.append('sky = SubResource("sub_skysrc")')
+	lines.append("ambient_light_source = 2")
+	lines.append("ambient_light_energy = 0.55")
+	lines.append("")
+	lines.append('[sub_resource type="PlaneMesh" id="sub_plane"]')
+	lines.append("size = Vector2(%d, %d)" % [int(PER_ROW * SPACING + 8), int(rows * SPACING + 8)])
+	lines.append("")
+	lines.append('[sub_resource type="StandardMaterial3D" id="sub_ground"]')
+	lines.append("albedo_color = Color(0.25, 0.3, 0.2, 1)")
+	lines.append("roughness = 1.0")
+	lines.append("")
+	lines.append('[node name="GalleryAll" type="Node3D"]')
+	lines.append('script = ExtResource("sub_vcol")')
+	lines.append("")
+	lines.append('[node name="WorldEnvironment" type="WorldEnvironment" parent="."]')
+	lines.append('environment = SubResource("sub_env")')
+	lines.append("")
+	lines.append('[node name="Sun" type="DirectionalLight3D" parent="."]')
+	lines.append("rotation = Vector3(-0.8727, -0.5236, 0)")
+	lines.append("shadow_enabled = true")
+	lines.append("")
+	lines.append('[node name="Ground" type="MeshInstance3D" parent="."]')
+	lines.append('mesh = SubResource("sub_plane")')
+	lines.append('surface_material_override/0 = SubResource("sub_ground")')
+	lines.append("")
+	lines.append('[node name="Camera3D" type="Camera3D" parent="."]')
+	lines.append("position = Vector3(%s, 70.0, %s)" % [
+		_percent(PER_ROW * SPACING * 0.5), _percent(rows * SPACING + 30.0)])
+	lines.append("rotation = Vector3(-0.95, 0, 0)")
+	lines.append("current = true")
+
+	for i in range(paths.size()):
+		var rel: String = paths[i].trim_prefix(SRC_DIR + "/").trim_suffix(".glb")
+		var node_name := "%03d_%s" % [i + 1, rel.replace("/", "_").replace(".", "_")]
+		var col := i % PER_ROW
+		var row := int(i / PER_ROW)
+		lines.append("")
+		lines.append('[node name="%s" parent="." instance=ExtResource("%d")]' % [node_name, i + 1])
+		lines.append("position = Vector3(%s, 0, %s)" % [
+			_percent(float(col) * SPACING), _percent(float(row) * SPACING)])
+
+	var f := FileAccess.open(OUT_PATH, FileAccess.WRITE)
+	if f == null:
+		push_error("无法写入 %s（错误码 %d）" % [OUT_PATH, FileAccess.get_open_error()])
+		quit(1)
+		return
+	f.store_string("\n".join(lines) + "\n")
+	f.close()
+	print("GALLERY_BUILT path=%s assets=%d rows=%d" % [OUT_PATH, paths.size(), rows])
+	quit(0)
+
+func _percent(v: float) -> String:
+	# .tscn 里浮点写成 0.0 这种形式最稳（避免 3.0000000000000004 之类）
+	return "%.1f" % v
+
+func _walk(dir_path: String, out: Array) -> void:
+	var d := DirAccess.open(dir_path)
+	if d == null:
+		push_error("无法打开目录 %s" % dir_path)
+		return
+	d.list_dir_begin()
+	var entry := d.get_next()
+	while entry != "":
+		if d.current_is_dir():
+			if not entry.begins_with("."):
+				_walk(dir_path.path_join(entry), out)
+		elif entry.to_lower().ends_with(".glb"):
+			out.append(dir_path.path_join(entry))
+		entry = d.get_next()
+	d.list_dir_end()

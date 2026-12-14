@@ -1,0 +1,19 @@
+# Godot 4 导入缓存（首次打开工程会自动重建）
+.godot/
+
+# 临时目录 / 备份 / 迭代截图（不在仓库内，仅防误提交）
+_work/
+tools_scratch/
+_backup*/
+_backups/
+_shots/
+__pycache__/
+*.pyc
+*.log
+
+# 引擎可执行文件：单个 172MB，超过 GitHub 单文件 100MB 上限，需自行下载 Godot 4.7.2
+tools/godot/*.exe
+
+# 系统文件
+Thumbs.db
+.DS_Store

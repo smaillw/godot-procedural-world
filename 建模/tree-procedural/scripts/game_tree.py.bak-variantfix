@@ -1,0 +1,1564 @@
+"""小型游戏树木生成器 — 异世界风 · 饥荒描边风 · 纯 bpy 管线。
+
+从 world_tree.py 派生：同一套技术栈（空间殖民 + 管道模型 + Bezier 曲线 +
+Inverted Hull 反壳描边 + 批处理合并），尺度缩到游戏单位（2~6m 小树）。
+
+两条产出线：
+    异世界变体（--variant）：发光灵树 / 紫晶树 / 花树 / 焰秋 等 5 种，5 种草簇配套
+    现实树种（--species）：松 / 柳 / 橡 / 白桦 / 樱 / 棕榈 6 种，各带专属树形与叶片技术
+
+运行
+====
+    blender --background --factory-startup --python game_tree.py -- --all [--seed 1] [--outdir DIR]
+    blender --background --factory-startup --python game_tree.py -- --variant glowmoon 7 --render out.png --export out.glb
+    blender --background --factory-startup --python game_tree.py -- --species pine 3 --render out.png --export out.glb
+"""
+
+import copy
+import math
+import colorsys
+import os
+import random
+import sys
+import time
+
+import bpy
+import bmesh
+from mathutils import Vector, noise
+
+# ================================================================ 基础参数
+
+BASE_PARAMS = dict(
+    trunk_h=4.2,             # 主干高度（米）
+    trunk_bevel=0.16,        # 主干管半径
+    trunk_bevel_res=3,       # 管边数（游戏资产取低模）
+    amp=(0.16, 0.07, 0.03),  # 三频正弦扭曲振幅
+    n_roots=6,               # 根部撑脚数量
+    root_bevel=0.10,         # 根部管半径
+    # 空间殖民算法（尺度已缩放到小树）
+    sc=dict(
+        n_attractors=170,
+        n_initial=5,
+        initial_up=0.50,
+        influence_dist=1.5,
+        kill_dist=0.40,
+        step=0.26,
+        max_iter=60,
+        up_bias=0.22,
+        gravity=0.035,
+        leaf_radius=0.022,   # 末端枝半径
+        root_radius=0.075,   # 初始枝半径（与主干衔接）
+        radius_fat=1.05,
+    ),
+    branch_start=0.55,       # 分枝起点（主干高度比例，避免光秃长干）
+    leaf_r=(0.16, 0.32),     # 叶团半径范围（加大 → 树冠更饱满）
+    leaf_sub=0.05,           # 叶团散布系数（相对 canopy）
+    # 树冠椭球（相对 trunk_h 的比例）
+    canopy_dx=0.50,
+    canopy_dy=0.50,
+    canopy_dz=0.52,
+    canopy_lift=0.14,        # 树冠中心相对主干顶的抬升比例
+    # 顶点色色彩噪声（COLOR_0，随 .glb 导出；补偿材质噪声不导出的限制）
+    color_noise_amp=0.14,     # 顶点亮度扰动幅度（±）
+    color_noise_scale=5.0,    # 噪声频率（世界尺度）
+    # 描边（饥荒风 Inverted Hull）
+    outline_bark=0.013,
+    outline_leaf=0.013,
+    outline_moss=0.006,
+    scale=1.0,                # 高度档位：1.0 亚乔木 / 1.6 乔木 / 2.4 优势木
+)
+
+# ================================================================ 异世界变体
+
+VARIANTS = dict(
+    verdant=dict(
+        label="苍翠阔叶",
+        bark=(0.24, 0.17, 0.11), root=(0.20, 0.14, 0.09),
+        leaf=(0.26, 0.48, 0.18), leaf2=(0.52, 0.62, 0.26),
+        accent=(0.80, 0.46, 0.14), accent_p=0.10,
+        leaf_glow=0.0, accent_glow=0.0,
+        shape=dict(trunk_h=3.8, canopy_dz=0.54, canopy_lift=0.14),
+    ),
+    ember=dict(
+        label="焰秋",
+        bark=(0.20, 0.14, 0.10), root=(0.16, 0.11, 0.08),
+        leaf=(0.70, 0.28, 0.10), leaf2=(0.84, 0.48, 0.12),
+        accent=(0.88, 0.18, 0.10), accent_p=0.16,
+        leaf_glow=0.0, accent_glow=0.0,
+        shape=dict(trunk_h=3.6, canopy_dx=0.44, canopy_dz=0.48, canopy_lift=0.12,
+                   gravity=0.05),
+    ),
+    glowmoon=dict(
+        label="蓝月灵树",
+        bark=(0.14, 0.18, 0.26), root=(0.11, 0.14, 0.21),
+        leaf=(0.08, 0.42, 0.48), leaf2=(0.16, 0.60, 0.60),
+        accent=(0.36, 0.96, 0.96), accent_p=0.12,
+        leaf_glow=0.35, accent_glow=1.8,
+        fruits=dict(color=(0.30, 0.85, 1.00), n=22),
+        shape=dict(gravity=0.07, canopy_dz=0.56, canopy_lift=0.16,
+                   trunk_h=4.0, canopy_dx=0.46, canopy_dy=0.46),
+    ),
+    amethyst=dict(
+        label="紫晶树",
+        bark=(0.19, 0.16, 0.23), root=(0.15, 0.13, 0.19),
+        leaf=(0.24, 0.48, 0.20), leaf2=(0.44, 0.60, 0.26),
+        accent=(0.54, 0.26, 0.80), accent_p=0.06,
+        leaf_glow=0.0, accent_glow=0.0,
+        crystals=dict(color=(0.45, 0.22, 0.85), n=14),
+        shape=dict(trunk_h=4.6, canopy_dx=0.40, canopy_dy=0.40,
+                   canopy_dz=0.58, canopy_lift=0.18),
+    ),
+    blossom=dict(
+        label="绯樱",
+        bark=(0.26, 0.19, 0.17), root=(0.21, 0.15, 0.13),
+        leaf=(0.88, 0.40, 0.52), leaf2=(0.96, 0.56, 0.64),
+        accent=(0.99, 0.78, 0.85), accent_p=0.22,
+        leaf_glow=0.0, accent_glow=0.0,
+        shape=dict(trunk_h=3.6, canopy_dx=0.50, canopy_dy=0.50,
+                   canopy_dz=0.52, canopy_lift=0.14),
+    ),
+)
+
+# 现实树种专属调色板（仅由 SPECIES 引用：松/白桦/棕榈三套；柳/橡/樱复用上面的
+# verdant / ember / blossom）。并入 VARIANTS 以便复用 build_materials。
+VARIANTS.update(
+    pine=dict(
+        label="松树",
+        bark=(0.23, 0.16, 0.10), root=(0.19, 0.13, 0.08),
+        leaf=(0.08, 0.34, 0.14), leaf2=(0.16, 0.46, 0.16),
+        accent=(0.58, 0.40, 0.14), accent_p=0.06,
+        leaf_glow=0.0, accent_glow=0.0,
+        shape=dict(trunk_h=4.2),
+    ),
+    birch=dict(
+        label="白桦",
+        bark=(0.86, 0.83, 0.75), root=(0.72, 0.68, 0.58),
+        leaf=(0.34, 0.60, 0.16), leaf2=(0.48, 0.72, 0.20),
+        accent=(0.95, 0.93, 0.86), accent_p=0.10,
+        leaf_glow=0.0, accent_glow=0.0,
+        shape=dict(trunk_h=3.6),
+    ),
+    palm=dict(
+        label="棕榈",
+        bark=(0.32, 0.24, 0.14), root=(0.27, 0.20, 0.11),
+        leaf=(0.18, 0.56, 0.12), leaf2=(0.32, 0.66, 0.16),
+        accent=(0.68, 0.50, 0.16), accent_p=0.08,
+        leaf_glow=0.0, accent_glow=0.0,
+        shape=dict(trunk_h=4.2),
+    ),
+)
+
+# --all 遍历用的基础变体（5 种，与草簇一一配套）；树种单独由 SPECIES 驱动。
+BASE_VARIANTS = ["verdant", "ember", "glowmoon", "amethyst", "blossom"]
+
+PARAMS = BASE_PARAMS  # build_tree 时按变体覆盖
+
+# ================================================================ 材质系统
+
+# ================================================================ 色彩对比度增益
+
+# 全局色彩对比度增益：饱和度提升 + 明度对比拉伸（黑描边/高光自动收敛）。
+# 参数与 grass 管线保持一致，保证全资产风格统一。
+COLOR_SAT_BOOST = 1.40
+COLOR_VAL_CONTRAST = 1.22
+COLOR_VAL_PIVOT = 0.50
+
+
+def _srgb(c):
+    c = min(1.0, max(0.0, c))
+    return 12.92 * c if c <= 0.0031308 else 1.055 * c ** (1.0 / 2.4) - 0.055
+
+
+def _lin(c):
+    c = min(1.0, max(0.0, c))
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def boost_color(color):
+    """提高色彩对比度：sRGB 感知域饱和度增益 + 明度对比拉伸。"""
+    r, g, b = _srgb(color[0]), _srgb(color[1]), _srgb(color[2])
+    h, s, v = colorsys.rgb_to_hsv(r, g, b)
+    s = min(1.0, s * COLOR_SAT_BOOST)
+    v = min(1.0, max(0.0, COLOR_VAL_PIVOT + (v - COLOR_VAL_PIVOT)
+                       * COLOR_VAL_CONTRAST))
+    r, g, b = colorsys.hsv_to_rgb(h, s, v)
+    a = color[3] if len(color) > 3 else 1.0
+    return (_lin(r), _lin(g), _lin(b), a)
+
+
+def make_mat(name, color, rough=0.85, emission=None, emission_strength=1.0):
+    """Principled BSDF 纯色材质（Blender 原生节点，零外部依赖）。"""
+    if len(color) == 3:
+        color = (*color, 1.0)
+    if emission is not None and len(emission) == 3:
+        emission = (*emission, 1.0)
+    color = boost_color(color)                       # 全局色彩对比度增益
+    m = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    m.use_nodes = True
+    bsdf = m.node_tree.nodes.get("Principled BSDF")
+    bsdf.inputs["Base Color"].default_value = color
+    bsdf.inputs["Roughness"].default_value = rough
+    if emission is not None:
+        bsdf.inputs["Emission Color"].default_value = boost_color(emission)
+        bsdf.inputs["Emission Strength"].default_value = emission_strength
+    return m
+
+
+def build_materials(v):
+    mats = dict(
+        bark=make_mat("GT_Bark", v["bark"], 0.9),
+        root=make_mat("GT_Root", v["root"], 0.95),
+        leaf=make_mat("GT_Leaf", v["leaf"], 0.8,
+                      emission=v["leaf"], emission_strength=v["leaf_glow"]),
+        leaf2=make_mat("GT_Leaf2", v["leaf2"], 0.8,
+                       emission=v["leaf2"], emission_strength=v["leaf_glow"]),
+        accent=make_mat("GT_Accent", v["accent"], 0.75,
+                        emission=v["accent"], emission_strength=v["accent_glow"]),
+        moss=make_mat("GT_Moss", (0.22, 0.44, 0.12), 0.85),
+        ground=make_mat("GT_Ground", (0.36, 0.38, 0.25), 0.95),
+    )
+    _add_bark_noise(mats["bark"])
+    # 顶点色调制（COLOR_0）：色调微差随 .glb 导出（材质噪声不导出）
+    for key in ("bark", "root", "leaf", "leaf2", "accent", "moss"):
+        _add_vcol_mul(mats[key])
+    # 描边材质：纯黑 emission，不受光照；配合背面剔除只渲染外层黑边
+    outline = make_mat("GT_Outline", (0.02, 0.02, 0.02, 1.0), rough=1.0,
+                       emission=(0.02, 0.02, 0.02, 1.0), emission_strength=1.0)
+    outline.use_backface_culling = True
+    mats["outline"] = outline
+    if v.get("fruits"):
+        c = v["fruits"]["color"]
+        mats["fruit"] = make_mat("GT_Fruit", c, 0.5, emission=c, emission_strength=6.0)
+        _add_vcol_mul(mats["fruit"])
+    if v.get("crystals"):
+        c = v["crystals"]["color"]
+        mats["crystal"] = make_mat("GT_Crystal", c, 0.25, emission=c, emission_strength=1.2)
+        _add_vcol_mul(mats["crystal"])
+    return mats
+
+
+def _add_bark_noise(mat):
+    """树皮程序化凹凸：低频大裂纹 + 高频细纹（尺度适配小树）。"""
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    noise1 = nt.nodes.new("ShaderNodeTexNoise")
+    noise1.inputs["Scale"].default_value = 12.0
+    noise1.inputs["Detail"].default_value = 8.0
+    noise2 = nt.nodes.new("ShaderNodeTexNoise")
+    noise2.inputs["Scale"].default_value = 45.0
+    noise2.inputs["Detail"].default_value = 4.0
+    mix = nt.nodes.new("ShaderNodeMixRGB")
+    mix.blend_type = "MULTIPLY"
+    mix.inputs["Fac"].default_value = 0.6
+    nt.links.new(noise1.outputs["Fac"], mix.inputs[1])
+    nt.links.new(noise2.outputs["Fac"], mix.inputs[2])
+    bump = nt.nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.5
+    bump.inputs["Distance"].default_value = 0.02
+    nt.links.new(mix.outputs["Color"], bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+
+
+# ---------------------------------------------------------------- 顶点色噪声
+# 注意：glTF 导出器不导出程序化材质噪声（Noise Texture / Bump），
+# 要让色调微差随 .glb 生效，必须写入顶点色层（导出为 glTF COLOR_0）。
+
+def _apply_vcol(mesh, amp, scale, off=0.0):
+    """按顶点位置 fBm 噪声写入 `Col` 顶点色层（围绕 1.0 的亮度微差）。
+
+    写入 POINT 域的 FLOAT_COLOR，材质端「顶点色 × 本色」调制基础色。
+    导出后为 glTF COLOR_0，Blender 预览与 Godot 内效果一致。
+    """
+    if amp <= 0.0 or len(mesh.vertices) == 0:
+        return
+    ca = mesh.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
+    ph = Vector((off * 0.7, off * 1.3, off * 2.1))
+    for i, vert in enumerate(mesh.vertices):
+        n = noise.noise_vector(vert.co * scale + ph)
+        f = 1.0 + n[0] * amp
+        ca.data[i].color = (f, f, f, 1.0)
+
+
+def _add_vcol_mul(mat):
+    """材质端：顶点色 × 本色 → Base Color（顶点色层缺失时退化为本色）。"""
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    base = tuple(bsdf.inputs["Base Color"].default_value)
+    vcol = nt.nodes.new("ShaderNodeVertexColor")
+    vcol.layer_name = "Col"
+    mix = nt.nodes.new("ShaderNodeMixRGB")
+    mix.blend_type = "MULTIPLY"
+    mix.inputs["Fac"].default_value = 1.0
+    mix.inputs[1].default_value = base
+    nt.links.new(vcol.outputs["Color"], mix.inputs[2])
+    nt.links.new(mix.outputs["Color"], bsdf.inputs["Base Color"])
+
+
+def _vcol_mul_info(mat):
+    """识别 Base Color ← [BrightContrast] ← MixRGB(MULTIPLY: VertexColor'Col' × 常量本色)。
+
+    允许 Base Color 与 MixRGB 之间存在 BrightContrast/Gamma/HueSat 等单输入
+    色调节点（全局对比度增益会插入 BrightContrast）。
+    返回 (vertex_color_node, mix_node, base_rgba)；不匹配返回 None。
+    """
+    if mat is None or not mat.use_nodes:
+        return None
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    if bsdf is None or not bsdf.inputs["Base Color"].is_linked:
+        return None
+    # 回溯穿过色调节点，找到 MixRGB(MULTIPLY)
+    node = bsdf.inputs["Base Color"].links[0].from_node
+    while node is not None and node.type != "MIX_RGB":
+        if node.type in ("BRIGHTCONTRAST", "BRIGHT_CONTRAST", "GAMMA", "HUE_SAT", "CURVE_RGB", "CURVES"):
+            cin = node.inputs.get("Color")
+            if cin is None or not cin.is_linked:
+                return None
+            node = cin.links[0].from_node
+        else:
+            return None
+    if node is None or node.type != "MIX_RGB" or node.blend_type != "MULTIPLY":
+        return None
+    vc_node = None
+    base = None
+    for k in (1, 2):
+        sock = node.inputs[k]
+        if sock.is_linked:
+            fn = sock.links[0].from_node
+            if fn.type == "VERTEX_COLOR" and fn.layer_name == "Col":
+                vc_node = fn
+        else:
+            base = tuple(sock.default_value)
+    if vc_node is None or base is None:
+        return None
+    return vc_node, node, base
+
+
+def flatten_vcol_for_export():
+    """导出前把「白色微差顶点色 × 本色」烘焙进 Col 层，材质改 VertexColor 直连。
+
+    glTF 导出器不识别 MixRGB 乘法：Base Color 被乘法占用时本色丢失
+    （baseColorFactor 不写入），而 COLOR_0 只是白色微差 → Godot 白模。
+    烘焙后 COLOR_0 即最终色，直连节点导出器可识别；预览渲染不走此函数。
+    """
+    # 第一趟：收集每个材质的本色
+    base_by_mat = {}
+    for mat in bpy.data.materials:
+        info = _vcol_mul_info(mat)
+        if info:
+            base_by_mat[mat.name] = info[2]
+    # 第二趟：按材质 slot 烘焙顶点（描边壳等其它 slot 的白色 Col 不动）
+    for mesh in bpy.data.meshes:
+        ca = mesh.color_attributes.get("Col")
+        if ca is None or not mesh.materials:
+            continue
+        slot_verts = {}
+        for poly in mesh.polygons:
+            slot_verts.setdefault(poly.material_index, set()).update(poly.vertices)
+        for slot_idx, mat in enumerate(mesh.materials):
+            if mat is None or mat.name not in base_by_mat:
+                continue
+            col = base_by_mat[mat.name]
+            for vi in slot_verts.get(slot_idx, ()):
+                c = ca.data[vi].color
+                ca.data[vi].color = (c[0] * col[0], c[1] * col[1],
+                                     c[2] * col[2], 1.0)
+    # 第三趟：乘法节点改直连（每材质仅一次）
+    for mat in bpy.data.materials:
+        info = _vcol_mul_info(mat)
+        if info is None:
+            continue
+        vc, mix, _base = info
+        nt = mat.node_tree
+        bsdf = nt.nodes.get("Principled BSDF")
+        nt.links.new(vc.outputs["Color"], bsdf.inputs["Base Color"])
+        nt.nodes.remove(mix)
+
+
+# ================================================================ 场景清理
+
+def clear_scene():
+    for obj in list(bpy.data.objects):
+        bpy.data.objects.remove(obj, do_unlink=True)
+    for coll in (bpy.data.meshes, bpy.data.curves, bpy.data.materials,
+                 bpy.data.lights, bpy.data.cameras):
+        for block in list(coll):
+            coll.remove(block)
+
+
+# ================================================================ 批处理几何
+
+class MeshBatch:
+    """同材质几何合并：flush 时每材质只建 1 个对象。
+
+    顶点加入时按 loc/scale/rz 变换好，对象无变换，包围盒即真实包围盒。
+    """
+
+    def __init__(self, vcol_amp=0.0, vcol_scale=5.0):
+        self.groups = {}
+        self.vcol_amp = vcol_amp
+        self.vcol_scale = vcol_scale
+
+    def add(self, mat, verts, faces, loc=(0.0, 0.0, 0.0),
+            scale=(1.0, 1.0, 1.0), rz=0.0):
+        g = self.groups.setdefault(mat.name, {"mat": mat, "verts": [], "faces": []})
+        off = len(g["verts"])
+        c, s = math.cos(rz), math.sin(rz)
+        for v in verts:
+            x = v[0] * scale[0]
+            y = v[1] * scale[1]
+            z = v[2] * scale[2]
+            if rz:
+                x, y = x * c - y * s, x * s + y * c
+            g["verts"].append((x + loc[0], y + loc[1], z + loc[2]))
+        for f in faces:
+            g["faces"].append(tuple(i + off for i in f))
+
+    def flush(self):
+        objs = []
+        for key, g in self.groups.items():
+            mesh = bpy.data.meshes.new("GT_M_" + key)
+            mesh.from_pydata(g["verts"], [], g["faces"])
+            mesh.update()
+            _apply_vcol(mesh, self.vcol_amp, self.vcol_scale)
+            mesh.materials.append(g["mat"])
+            obj = bpy.data.objects.new("GT_M_" + key, mesh)
+            bpy.context.scene.collection.objects.link(obj)
+            objs.append(obj)
+        self.groups.clear()
+        return objs
+
+
+class CurveBatch:
+    """同材质曲线合并：多段 spline 进同一份 curve 数据。
+
+    bevel_depth 固定 1.0，绝对半径写进 bezier_point.radius。
+    """
+
+    def __init__(self, name, bevel_res):
+        self.name = name
+        self.bevel_res = bevel_res
+        self.splines = []
+
+    def add(self, points, radii):
+        self.splines.append((points, radii))
+
+    def finish(self, mat):
+        cd = bpy.data.curves.new(self.name, type='CURVE')
+        cd.dimensions = '3D'
+        cd.bevel_depth = 1.0
+        cd.bevel_resolution = self.bevel_res
+        cd.fill_mode = 'FULL'
+        for points, radii in self.splines:
+            sp = cd.splines.new('BEZIER')
+            sp.bezier_points.add(len(points) - 1)
+            for i, (co, r) in enumerate(zip(points, radii)):
+                bp = sp.bezier_points[i]
+                bp.co = co
+                bp.handle_left_type = 'AUTO'
+                bp.handle_right_type = 'AUTO'
+                bp.radius = r
+        cd.materials.append(mat)
+        obj = bpy.data.objects.new(self.name, cd)
+        bpy.context.scene.collection.objects.link(obj)
+        self.splines.clear()
+        return obj
+
+
+def curves_to_mesh(curve_obj):
+    """曲线对象 → mesh 对象（to_mesh + bmesh，不用 bpy.ops）。"""
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    eval_mesh = curve_obj.to_mesh(depsgraph=depsgraph)
+    bm = bmesh.new()
+    bm.from_mesh(eval_mesh)
+    bm.normal_update()
+    new_mesh = bpy.data.meshes.new(curve_obj.name)
+    bm.to_mesh(new_mesh)
+    bm.free()
+    curve_obj.to_mesh_clear()
+
+    new_obj = bpy.data.objects.new(curve_obj.name, new_mesh)
+    new_obj.matrix_world = curve_obj.matrix_world.copy()
+    for mat in curve_obj.data.materials:
+        new_mesh.materials.append(mat)
+
+    coll = curve_obj.users_collection[0]
+    coll.objects.link(new_obj)
+    coll.objects.unlink(curve_obj)
+    bpy.data.objects.remove(curve_obj, do_unlink=True)
+    return new_obj
+
+
+def add_inverted_hull(mesh_obj, outline_mat, width):
+    """Inverted Hull 反壳描边：顶点沿法线外移 width → 面绕序翻转 → 黑色材质。
+
+    描边壳与原 mesh 共对象的两个材质槽，导出 .glb 时描边几何内置其中。
+    重建 mesh 后补回顶点色层（色彩噪声），避免描边导致顶点色丢失。
+    """
+    bm = bmesh.new()
+    bm.from_mesh(mesh_obj.data)
+    bm.normal_update()
+
+    # 备份顶点色层（重建 mesh 会丢失）
+    prev_ca = mesh_obj.data.color_attributes.get("Col")
+    prev_cols = [tuple(d.color) for d in prev_ca.data] if prev_ca else None
+
+    verts = [v.co.copy() for v in bm.verts]
+    norms = [v.normal.copy() for v in bm.verts]
+    n = len(verts)
+    outline_verts = [v + no * width for v, no in zip(verts, norms)]
+
+    faces = [[v.index for v in f.verts] for f in bm.faces]
+    outline_faces = [list(reversed(f)) for f in faces]
+    bm.free()
+
+    all_verts = verts + outline_verts
+    all_faces = faces + [tuple(i + n for i in f) for f in outline_faces]
+
+    mesh = bpy.data.meshes.new(mesh_obj.name + "_outlined")
+    mesh.from_pydata(all_verts, [], all_faces)
+    mesh.update()
+
+    # 重建后补回顶点色层：本体顶点沿用原色，描边顶点给白
+    if prev_cols:
+        ca = mesh.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
+        for i in range(len(all_verts)):
+            ca.data[i].color = (prev_cols[i] if i < n else (1.0, 1.0, 1.0, 1.0))
+
+    mesh.materials.append(mesh_obj.data.materials[0] if mesh_obj.data.materials else None)
+    mesh.materials.append(outline_mat)
+
+    for i in range(len(faces), len(all_faces)):
+        mesh.polygons[i].material_index = 1
+
+    old = mesh_obj.data
+    mesh_obj.data = mesh
+    if old.users == 0:
+        bpy.data.meshes.remove(old)
+    return mesh_obj
+
+
+# ================================================================ 基础几何（纯数据）
+
+def sphere_geo(lat=6, lon=8):
+    verts, faces = [], []
+    for i in range(lat + 1):
+        th = math.pi * i / lat
+        for j in range(lon):
+            ph = 2.0 * math.pi * j / lon
+            verts.append((math.sin(th) * math.cos(ph),
+                          math.sin(th) * math.sin(ph),
+                          math.cos(th)))
+    for i in range(lat):
+        for j in range(lon):
+            a = i * lon + j
+            b = i * lon + (j + 1) % lon
+            c = (i + 1) * lon + (j + 1) % lon
+            d = (i + 1) * lon + j
+            # 绕序必须朝外：(a,d,c,b) 顺时针，否则法线朝内导致
+            # Inverted Hull 描边壳缩进体内完全失效（与 game_grass.py 同源缺陷）
+            faces.append((a, d, c, b))
+    return verts, faces
+
+
+def icosphere_geo(subdiv=1):
+    """二十面体球：面分布均匀，无 UV 球两极汇聚。"""
+    t = (1.0 + math.sqrt(5.0)) / 2.0
+    verts = [
+        (-1, t, 0), (1, t, 0), (-1, -t, 0), (1, -t, 0),
+        (0, -1, t), (0, 1, t), (0, -1, -t), (0, 1, -t),
+        (t, 0, -1), (t, 0, 1), (-t, 0, -1), (-t, 0, 1),
+    ]
+    verts = [tuple(vi / math.sqrt(v[0]**2 + v[1]**2 + v[2]**2) for vi in v)
+             for v in verts]
+    faces = [
+        (0, 11, 5), (0, 5, 1), (0, 1, 7), (0, 7, 10), (0, 10, 11),
+        (1, 5, 9), (5, 11, 4), (11, 10, 2), (10, 7, 6), (7, 1, 8),
+        (3, 9, 4), (3, 4, 2), (3, 2, 6), (3, 6, 8), (3, 8, 9),
+        (4, 9, 5), (2, 4, 11), (6, 2, 10), (8, 6, 7), (9, 8, 1),
+    ]
+    for _ in range(subdiv):
+        mid_cache = {}
+        new_faces = []
+        def mid(a, b):
+            key = (min(a, b), max(a, b))
+            if key in mid_cache:
+                return mid_cache[key]
+            va, vb = verts[a], verts[b]
+            m = ((va[0]+vb[0])*0.5, (va[1]+vb[1])*0.5, (va[2]+vb[2])*0.5)
+            l = math.sqrt(m[0]**2 + m[1]**2 + m[2]**2)
+            m = (m[0]/l, m[1]/l, m[2]/l)
+            verts.append(m)
+            idx = len(verts) - 1
+            mid_cache[key] = idx
+            return idx
+        for a, b, c in faces:
+            ab, bc, ca = mid(a, b), mid(b, c), mid(c, a)
+            new_faces.extend([(a, ab, ca), (b, bc, ab), (c, ca, bc), (ab, bc, ca)])
+        faces = new_faces
+    return verts, faces
+
+
+def octa_geo():
+    """八面体（晶体碎片），法线朝外。"""
+    verts = [(0, 0, 1), (1, 0, 0), (0, 1, 0), (-1, 0, 0), (0, -1, 0), (0, 0, -1)]
+    faces = [(0, 1, 2), (0, 2, 3), (0, 3, 4), (0, 4, 1),
+             (5, 2, 1), (5, 3, 2), (5, 4, 3), (5, 1, 4)]
+    return verts, faces
+
+
+def add_sphere(batch, mat, loc, scale, lat=6, lon=8):
+    batch.add(mat, *sphere_geo(lat, lon), loc=loc, scale=scale)
+
+
+_ICOSPHERE_CACHE = None
+
+
+def add_icosphere(batch, mat, loc, scale):
+    global _ICOSPHERE_CACHE
+    if _ICOSPHERE_CACHE is None:
+        _ICOSPHERE_CACHE = icosphere_geo(subdiv=1)
+    batch.add(mat, *_ICOSPHERE_CACHE, loc=loc, scale=scale)
+
+
+# ================================================================ 曲线建模
+
+def _twist(t, phase, amps):
+    """三频正弦叠加，整体乘 t 让基部位移为 0。"""
+    return (math.sin(t * math.pi * 1.3 + phase[0]) * amps[0]
+            + math.sin(t * math.pi * 2.7 + phase[1]) * amps[1]
+            + math.sin(t * math.pi * 4.8 + phase[2]) * amps[2]) * t
+
+
+def make_trunk(rng, curves):
+    """主干：8 段采样的扭曲 Bezier 曲线，底部粗、顶部细。"""
+    h = PARAMS["trunk_h"]
+    bevel = PARAMS["trunk_bevel"]
+    ph_x = [rng.uniform(0, 6.283) for _ in range(3)]
+    ph_y = [rng.uniform(0, 6.283) for _ in range(3)]
+    amps = PARAMS["amp"]
+    segs = 8
+    pts, radii = [], []
+    for i in range(segs + 1):
+        t = i / segs
+        x = _twist(t, ph_x, amps)
+        y = _twist(t, ph_y, amps)
+        pts.append(Vector((x, y, h * t)))
+        radii.append(bevel * (1.15 - 0.62 * t))   # 基部微扩，顶部 0.53*bevel
+    curves.add(pts, radii)
+    return pts
+
+
+def make_roots(rng, curves):
+    """根部撑脚：从主干基部向外弧线落地（小树比例）。"""
+    n = PARAMS["n_roots"]
+    bevel = PARAMS["root_bevel"]
+    r_base = PARAMS["trunk_bevel"]
+    for k in range(n):
+        a = 2.0 * math.pi * k / n + rng.uniform(-0.25, 0.25)
+        ux, uy = math.cos(a), math.sin(a)
+        reach = r_base * rng.uniform(2.2, 3.4)
+        pts = [
+            Vector((ux * r_base * 0.7, uy * r_base * 0.7, 0.22)),
+            Vector((ux * reach * 0.55, uy * reach * 0.55, 0.06)),
+            Vector((ux * reach, uy * reach, 0.01)),
+        ]
+        curves.add(pts, [bevel * r for r in (0.9, 0.5, 0.12)])
+
+
+# ================================================================ 空间殖民算法
+
+def _sample_ellipsoid(rng, center, rx, ry, rz):
+    """椭球内均匀采样一个点。"""
+    u = rng.random()
+    v = rng.random()
+    theta = 2.0 * math.pi * u
+    phi = math.acos(2.0 * v - 1.0)
+    r = rng.uniform(0.3, 1.0) ** (1.0 / 3.0)
+    return Vector((
+        center[0] + r * rx * math.sin(phi) * math.cos(theta),
+        center[1] + r * ry * math.sin(phi) * math.sin(theta),
+        center[2] + r * rz * math.cos(phi),
+    ))
+
+
+def space_colonization(rng, origin, canopy_center, canopy_size, curves):
+    """空间殖民算法（Runions 2007）+ 管道模型粗细，生成自然树冠。"""
+    rx, ry, rz = canopy_size
+    cfg = PARAMS["sc"]
+
+    # 吸引子避开主干轴线，防止叶团/枝条裹干形成鼓包
+    attractors = []
+    guard = 0
+    while len(attractors) < cfg["n_attractors"] and guard < cfg["n_attractors"] * 20:
+        guard += 1
+        a = _sample_ellipsoid(rng, canopy_center, rx, ry, rz)
+        if math.hypot(a.x, a.y) < 0.50:
+            continue
+        attractors.append(a)
+
+    # 桥接吸引子：初始节点附近必有点火吸引子，避免 seed 相关的生长死锁
+    if attractors:
+        nearest = min((a - origin).length for a in attractors)
+        if nearest > cfg["influence_dist"] * 0.8:
+            for k in range(8):
+                ang = 2.0 * math.pi * k / 8
+                attractors.append(origin + Vector(
+                    (math.cos(ang) * 0.9, math.sin(ang) * 0.9, 0.7)))
+
+    nodes = []
+    for k in range(cfg["n_initial"]):
+        a = 2.0 * math.pi * k / cfg["n_initial"] + rng.uniform(-0.3, 0.3)
+        d = Vector((math.cos(a), math.sin(a), cfg["initial_up"])).normalized()
+        nodes.append({"pos": origin.copy(), "dir": d, "parent": None,
+                      "children": [], "depth": 0})
+
+    for _ in range(cfg["max_iter"]):
+        if not attractors:
+            break
+        influenced = {}
+        for att in attractors:
+            best, best_d = None, cfg["influence_dist"]
+            for node in nodes:
+                d = (att - node["pos"]).length
+                if d < best_d:
+                    best_d, best = d, node
+            if best is not None:
+                influenced.setdefault(id(best), []).append(att)
+        if not influenced:
+            break
+
+        new_nodes = []
+        for node in nodes:
+            atts = influenced.get(id(node), [])
+            if not atts:
+                continue
+            avg_dir = Vector((0, 0, 0))
+            for att in atts:
+                avg_dir += (att - node["pos"]).normalized()
+            avg_dir = avg_dir.normalized()
+            avg_dir = (avg_dir + Vector((0, 0, cfg["up_bias"]))).normalized()
+            avg_dir = (avg_dir * 0.85 + node["dir"] * 0.15).normalized()
+
+            new_pos = node["pos"] + avg_dir * cfg["step"]
+            drop = Vector((0, 0, -cfg["gravity"] * (new_pos - origin).length))
+            new_pos += drop * 0.02
+
+            nn = {"pos": new_pos, "dir": avg_dir, "parent": node,
+                  "children": [], "depth": node["depth"] + 1}
+            node["children"].append(nn)
+            new_nodes.append(nn)
+        nodes.extend(new_nodes)
+
+        attractors = [a for a in attractors
+                      if all((a - n["pos"]).length >= cfg["kill_dist"]
+                             for n in new_nodes)]
+
+    # 管道模型：radius² = Σ(children radius²)，从叶向根回溯
+    leaf_r = cfg["leaf_radius"]
+    for node in nodes:
+        if not node["children"]:
+            node["radius"] = leaf_r
+    for _ in range(cfg["max_iter"]):
+        done = True
+        for node in nodes:
+            if "radius" in node:
+                continue
+            if all("radius" in c for c in node["children"]):
+                r2 = sum(c["radius"] ** 2 for c in node["children"])
+                node["radius"] = math.sqrt(r2) * cfg["radius_fat"]
+            else:
+                done = False
+        if done:
+            break
+    for node in nodes:
+        if node["parent"] is None and "radius" not in node:
+            node["radius"] = cfg["root_radius"]
+
+    # 输出曲线段 + 收集叶点
+    leaf_points = []
+    for node in nodes:
+        if node["parent"] is not None:
+            s, e = node["parent"]["pos"], node["pos"]
+            mid = s.lerp(e, 0.5)
+            seg_dir = (e - s).normalized()
+            tmp = Vector((0, 0, 1)) if abs(seg_dir.z) < 0.9 else Vector((1, 0, 0))
+            bend_axis = seg_dir.cross(tmp).normalized()
+            bend = bend_axis * rng.uniform(-0.4, 0.4) * (e - s).length
+            curves.add([s, mid + bend, e],
+                       [node["parent"]["radius"],
+                        (node["parent"]["radius"] + node["radius"]) * 0.5,
+                        node["radius"]])
+        if not node["children"]:
+            leaf_points.append(node["pos"])
+    return leaf_points
+
+
+def _grow_leaves(leaf_points, rng, mats, mesh, v):
+    """末端叶团：icosphere + 异色点睛，尺度适配小树。"""
+    r_lo, r_hi = PARAMS["leaf_r"]
+    spread = PARAMS["leaf_sub"]
+    for p in leaf_points:
+        n = rng.randint(4, 7)
+        for _ in range(n):
+            off = Vector((rng.uniform(-1, 1), rng.uniform(-1, 1),
+                          rng.uniform(-0.6, 0.9))) * rng.uniform(1.5, 3.0) * spread
+            r = rng.uniform(r_lo, r_hi)
+            roll = rng.random()
+            if roll < v["accent_p"]:
+                mat = mats["accent"]
+            elif roll < 0.5 + v["accent_p"] * 0.5:
+                mat = mats["leaf"]
+            else:
+                mat = mats["leaf2"]
+            add_icosphere(mesh, mat, tuple(p + off),
+                          (r, r, r * rng.uniform(0.75, 0.95)))
+
+
+# ================================================================ 现实树种
+
+# 泪滴叶片（局部坐标：x=长度方向，y=宽度，z=微折叠），单位比例
+_CARD = [
+    (0.00, 0.00, 0.00),
+    (0.30, 0.42, 0.10),
+    (0.72, 0.34, -0.06),
+    (1.00, 0.00, 0.06),
+    (0.72, -0.34, -0.06),
+    (0.30, -0.42, 0.10),
+]
+_CARD_FACE = [(0, 1, 2, 3, 4, 5)]
+
+
+def _frame(dirv):
+    """由方向向量构建正交基 (x=dir, y, z)。"""
+    tmp = Vector((0, 0, 1)) if abs(dirv.z) < 0.9 else Vector((1, 0, 0))
+    side = dirv.cross(tmp).normalized()
+    up = side.cross(dirv).normalized()
+    return dirv, side, up
+
+
+def _pick_leaf_mat(rng, mats, v):
+    roll = rng.random()
+    if roll < v["accent_p"]:
+        return mats["accent"]
+    if roll < 0.5 + v["accent_p"] * 0.5:
+        return mats["leaf"]
+    return mats["leaf2"]
+
+
+def _place_card(mesh, rng, mats, v, base, dirv, length, w_ratio):
+    """在 base 处按 dirv 摆一片泪滴叶卡片（含随机宽度比例）。"""
+    ux, sx, vx = _frame(dirv)
+    L = length
+    W = L * w_ratio
+    local = [(x * L, y * W, z * W) for x, y, z in _CARD]
+    wv = [tuple(base + ux * lx + sx * ly + vx * lz) for lx, ly, lz in local]
+    mesh.add(_pick_leaf_mat(rng, mats, v), wv, _CARD_FACE)
+
+
+def _leaves_faceted(tips, rng, mats, mesh, v):
+    """棱面碎块叶团：subdiv2 icosphere + 逐顶点随机位移 → 不规则低模块。"""
+    verts0, faces0 = icosphere_geo(subdiv=2)
+    n_blob = 0
+    for tp in tips:
+        for _ in range(rng.randint(3, 5)):
+            off = Vector((rng.uniform(-1, 1), rng.uniform(-1, 1),
+                          rng.uniform(-0.5, 0.8))) * rng.uniform(0.08, 0.22)
+            r = rng.uniform(0.17, 0.32)
+            amp = rng.uniform(0.14, 0.42)
+            lrng = random.Random(rng.getrandbits(32))
+            dv = [1.0 + lrng.uniform(-amp, amp) for _ in verts0]
+            vts = [tuple(c * d for c, d in zip(base, dv)) for base in verts0]
+            mesh.add(_pick_leaf_mat(rng, mats, v), vts, faces0,
+                     loc=tuple(tp + off),
+                     scale=(r, r, r * rng.uniform(0.72, 0.95)))
+            n_blob += 1
+    return n_blob
+
+
+def _leaves_cards(tips, rng, mats, mesh, v):
+    """叶卡片扇：每个枝梢辐射若干扁平叶片（樱花/棕榈共用）。"""
+    l_lo, l_hi = PARAMS.get("card_l", (0.42, 0.64))
+    n_card = 0
+    for tp in tips:
+        for _ in range(rng.randint(10, 15)):
+            d = Vector((rng.uniform(-1, 1), rng.uniform(-1, 1),
+                        rng.uniform(-0.7, 0.6))).normalized()
+            base = tp + Vector((rng.uniform(-0.10, 0.10),
+                                rng.uniform(-0.10, 0.10),
+                                rng.uniform(-0.08, 0.12)))
+            _place_card(mesh, rng, mats, v, base, d,
+                        rng.uniform(l_lo, l_hi), rng.uniform(0.50, 0.75))
+            n_card += 1
+    return n_card
+
+
+def _leaves_scatter(segments, tips, rng, mats, mesh, v, z_min=0.0):
+    """单叶散布：枝梢叶云簇为主 + 外段树枝垂挂为辅（leaf_droop 控制下垂）。"""
+    seg_hi = [s for s in segments
+              if (s[0].z + s[2].z) * 0.5 >= z_min - 0.25] or segments
+    droop = PARAMS.get("leaf_droop", 0.0)
+    n_leaf = 0
+    for _ in range(820):
+        if seg_hi and rng.random() < 0.4:
+            s, m, e = seg_hi[rng.randrange(len(seg_hi))]
+            t = rng.uniform(0.65, 1.0)
+            pos = s * ((1 - t) ** 2) + m * (2 * (1 - t) * t) + e * (t * t)
+            pos += Vector((rng.uniform(-0.10, 0.10),
+                           rng.uniform(-0.10, 0.10),
+                           rng.uniform(-0.14, 0.02)))
+        else:
+            pos = tips[rng.randrange(len(tips))] + Vector((
+                rng.uniform(-0.32, 0.32), rng.uniform(-0.32, 0.32),
+                rng.uniform(-0.24 - droop, 0.30 - droop * 0.5)))
+        for _ in range(rng.randint(2, 4)):
+            d = Vector((rng.uniform(-1, 1), rng.uniform(-1, 1),
+                        rng.uniform(-0.7, 0.7))).normalized()
+            _place_card(mesh, rng, mats, v, pos, d,
+                        rng.uniform(0.15, 0.23), rng.uniform(0.55, 0.75))
+            n_leaf += 1
+    return n_leaf
+
+
+# ---------------------------------------------------------------- 专属树形构建器
+
+def _build_pine(rng, mats, mesh, bark_curves):
+    """松树：轮生枝 — 主干分层枝圈，下层下垂、上层上翘，锥形轮廓。"""
+    p = PARAMS
+    S = p.get("scale", 1.0)
+    h = p["trunk_h"]
+    bevel = p["trunk_bevel"]
+    ph = [rng.uniform(0, 6.283) for _ in range(2)]
+    segs = 8
+    pts, radii = [], []
+    for i in range(segs + 1):
+        t = i / segs
+        pts.append(Vector((math.sin(t * 3.1 + ph[0]) * 0.05 * S * t,
+                           math.cos(t * 2.3 + ph[1]) * 0.04 * S * t, h * t)))
+        radii.append(bevel * (1.10 - 0.55 * t))
+    bark_curves.add(pts, radii)
+
+    leaf_pts = []
+    z0, z1 = h * 0.30, h * 0.92
+    n_whorl = 7
+    for w in range(n_whorl):
+        frac = w / (n_whorl - 1)
+        z = z0 + (z1 - z0) * frac
+        L = (1.15 * (1 - 0.72 * frac) + 0.25) * S
+        n_b = 6 if w % 2 == 0 else 5
+        for k in range(n_b):
+            a = 2 * math.pi * k / n_b + (math.pi / n_b if w % 2 else 0) \
+                + rng.uniform(-0.10, 0.10)
+            ux, uy = math.cos(a), math.sin(a)
+            droop = -0.16 + 0.30 * frac
+            s = Vector((ux * 0.16 * S, uy * 0.16 * S, z))
+            m1 = Vector((ux * L * 0.45, uy * L * 0.45, z + droop * L * 0.3 + 0.08 * S))
+            e = Vector((ux * L, uy * L, z + droop * L + rng.uniform(0.0, 0.14) * S))
+            bark_curves.add([s, m1, e],
+                            [0.050 * S * (1 - 0.4 * frac), 0.028 * S, 0.011 * S])
+            for j in range(rng.randint(2, 3)):
+                tt = min(0.55 + 0.45 * j / 2 + rng.uniform(-0.05, 0.05), 1.0)
+                pos = s * ((1 - tt) ** 2) + m1 * (2 * (1 - tt) * tt) + e * (tt * tt)
+                off = Vector((rng.uniform(-0.10, 0.10) * S,
+                              rng.uniform(-0.10, 0.10) * S,
+                              rng.uniform(-0.12, 0.12) * S))
+                r = rng.uniform(0.11, 0.19) * (1 - 0.35 * frac) * S
+                mat = mats["leaf"] if rng.random() < 0.6 else mats["leaf2"]
+                add_icosphere(mesh, mat, tuple(pos + off), (r, r, r * 0.8))
+                leaf_pts.append(pos)
+
+    # 顶梢
+    top = pts[-1]
+    bark_curves.add([top, top * Vector((0.5, 0.5, 1.0)) + Vector((0, 0, h * 0.05)),
+                     Vector((0, 0, h * 1.06))], [0.02 * S, 0.015 * S, 0.010 * S])
+    for _ in range(3):
+        r = rng.uniform(0.12, 0.17) * S
+        pos = Vector((rng.uniform(-0.10, 0.10) * S, rng.uniform(-0.10, 0.10) * S,
+                      h * rng.uniform(0.96, 1.04)))
+        add_icosphere(mesh, mats["leaf"], tuple(pos), (r, r, r * 0.85))
+    return leaf_pts
+
+
+def _build_palm(rng, mats, mesh, bark_curves):
+    """棕榈：主干顶端放射叶枝，沿枝两侧铺叶卡片成羽状叶。"""
+    p = PARAMS
+    S = p.get("scale", 1.0)
+    h = p["trunk_h"]
+    ph = rng.uniform(0, 6.283)
+    lean_a = rng.uniform(0, 6.283)
+    segs = 8
+    pts, radii = [], []
+    for i in range(segs + 1):
+        t = i / segs
+        x = math.cos(lean_a) * 0.05 * h * t + math.sin(t * 2.5 + ph) * 0.04 * S
+        y = math.sin(lean_a) * 0.05 * h * t + math.cos(t * 2.1 + ph) * 0.04 * S
+        pts.append(Vector((x, y, h * t)))
+        radii.append(p["trunk_bevel"] * (1.05 - 0.62 * t))
+    bark_curves.add(pts, radii)
+
+    crown = pts[-1]
+    leaf_pts = []
+    n_f = 9
+    for k in range(n_f):
+        a = 2 * math.pi * k / n_f + rng.uniform(-0.12, 0.12)
+        ux, uy = math.cos(a), math.sin(a)
+        L = rng.uniform(1.6, 2.1) * S
+        rise = rng.uniform(0.5, 0.75) * S
+        fall = rng.uniform(0.55, 0.95) * S
+        s = crown + Vector((ux * 0.10 * S, uy * 0.10 * S, 0.05 * S))
+        m = crown + Vector((ux * L * 0.45, uy * L * 0.45, rise))
+        e = crown + Vector((ux * L, uy * L, rise - fall))
+        bark_curves.add([s, m, e], [0.040 * S, 0.020 * S, 0.009 * S])
+        for j in range(9):
+            tt = 0.22 + 0.78 * j / 8
+            pos = s * ((1 - tt) ** 2) + m * (2 * (1 - tt) * tt) + e * (tt * tt)
+            tan = ((m - s) * (2 * (1 - tt)) + (e - m) * (2 * tt)).normalized()
+            side_off = tan.cross(Vector((0, 0, 1))).normalized() * 0.03 * S
+            for sgn in (1, -1):
+                d = (tan + Vector((0, 0, sgn * 0.22))).normalized()
+                _place_card(mesh, rng, mats, VARIANTS["palm"],
+                            pos + side_off * sgn, d,
+                            rng.uniform(0.34, 0.48) * S,
+                            rng.uniform(0.42, 0.58))
+            leaf_pts.append(pos)
+    return leaf_pts
+
+
+# ---------------------------------------------------------------- 树种注册表
+# variant : 引用的调色板            builder : trunk/sc/pine/palm 生成方案
+# foliage : sc 树冠的叶片技术        hull    : 叶团是否加反壳描边
+#           （cards/scatter 为开放面片，绝不能加反壳 → hull=False）
+# form    : 树形覆盖（含 sc 子覆盖）
+
+SPECIES = {
+    "pine": dict(variant="pine", builder="pine", hull=True),
+    "willow": dict(variant="verdant", builder="sc", foliage="scatter",
+                   hull=False,
+                   form=dict(trunk_h=3.4, branch_start=0.50, n_roots=8,
+                             canopy_dx=0.58, canopy_dy=0.58, canopy_dz=0.56,
+                             canopy_lift=0.08, leaf_droop=0.45,
+                             sc=dict(gravity=0.16, up_bias=0.08,
+                                     n_attractors=230))),
+    "oak": dict(variant="ember", builder="sc", foliage="faceted", hull=True,
+                form=dict(trunk_h=3.4, branch_start=0.42, n_roots=7,
+                          trunk_bevel=0.20,
+                          canopy_dx=0.60, canopy_dy=0.60, canopy_dz=0.46,
+                          canopy_lift=0.06,
+                          sc=dict(gravity=0.05))),
+    "birch": dict(variant="birch", builder="sc", foliage="sphere", hull=True,
+                  form=dict(trunk_h=3.6, branch_start=0.58, n_roots=4,
+                            trunk_bevel=0.09,
+                            canopy_dx=0.26, canopy_dy=0.26, canopy_dz=0.42,
+                            canopy_lift=0.12, leaf_r=(0.13, 0.21),
+                            leaf_sub=0.05,
+                            sc=dict(n_attractors=280, kill_dist=0.30))),
+    "cherry": dict(variant="blossom", builder="sc", foliage="cards",
+                   hull=False,
+                   form=dict(trunk_h=3.0, branch_start=0.48,
+                             canopy_dx=0.60, canopy_dy=0.60, canopy_dz=0.44,
+                             canopy_lift=0.06, card_l=(0.34, 0.52),
+                             sc=dict(gravity=0.07))),
+    "palm": dict(variant="palm", builder="palm", hull=False),
+}
+
+
+# ================================================================ 异世界装饰
+
+def add_fruits(leaf_points, rng, mats, mesh, spec):
+    """发光果实：悬在树冠外层叶点下方。"""
+    n = min(spec["n"], len(leaf_points))
+    if n <= 0:
+        return 0
+    count = 0
+    for p in rng.sample(list(leaf_points), n):
+        for _ in range(rng.randint(1, 2)):
+            loc = p + Vector((rng.uniform(-0.15, 0.15),
+                              rng.uniform(-0.15, 0.15),
+                              -rng.uniform(0.16, 0.34)))
+            r = rng.uniform(0.07, 0.10)
+            add_sphere(mesh, mats["fruit"], tuple(loc), (r, r, r), lat=4, lon=6)
+            count += 1
+    return count
+
+
+def add_crystals(leaf_points, rng, mats, mesh, spec, trunk_h):
+    """晶体碎片：树冠外层 + 根部一簇，竖直八面体。"""
+    n = min(spec["n"], len(leaf_points))
+    count = 0
+    if n > 0:
+        for p in rng.sample(list(leaf_points), n):
+            for _ in range(rng.randint(2, 4)):
+                s = rng.uniform(0.08, 0.16)
+                loc = p + Vector((rng.uniform(-0.22, 0.22),
+                                  rng.uniform(-0.22, 0.22),
+                                  rng.uniform(0.0, 0.15)))
+                mesh.add(mats["crystal"], *octa_geo(), loc=tuple(loc),
+                         scale=(s, s, s * rng.uniform(2.2, 3.4)),
+                         rz=rng.uniform(0, 6.283))
+                count += 1
+    # 根部晶簇
+    for _ in range(4):
+        a = rng.uniform(0, 6.283)
+        d = PARAMS["trunk_bevel"] * rng.uniform(1.2, 2.2)
+        s = rng.uniform(0.09, 0.16)
+        loc = Vector((math.cos(a) * d, math.sin(a) * d, 0.02))
+        mesh.add(mats["crystal"], *octa_geo(), loc=tuple(loc),
+                 scale=(s, s, s * rng.uniform(1.6, 2.6)), rz=rng.uniform(0, 6.283))
+        count += 1
+    return count
+
+
+def add_moss(rng, mats, mesh):
+    """苔藓：主干中下段小斑块。"""
+    h = PARAMS["trunk_h"]
+    n_patches = rng.randint(6, 14)
+    for _ in range(n_patches):
+        t = rng.uniform(0.05, 0.55)
+        z = h * t
+        a = rng.gauss(math.pi * 1.5, 0.9)
+        r = PARAMS["trunk_bevel"] * (1.15 - 0.62 * t) * rng.uniform(0.85, 1.05)
+        x = math.cos(a) * r
+        y = math.sin(a) * r
+        size = rng.uniform(0.03, 0.07)
+        add_sphere(mesh, mats["moss"], (x, y, z),
+                   (size, size * 0.4, size), lat=4, lon=6)
+
+
+def add_ground(mats, mesh, radius):
+    """地面：大扁圆盘（仅渲染预览用，导出时删除）。"""
+    r, h = radius, 0.3
+    verts, faces = [], []
+    n = 48
+    for i in range(n):
+        a = 2.0 * math.pi * i / n
+        verts.append((math.cos(a) * r, math.sin(a) * r, 0.0))
+        verts.append((math.cos(a) * r, math.sin(a) * r, -h))
+    verts.append((0, 0, 0.0))
+    verts.append((0, 0, -h))
+    top_c, bot_c = 2 * n, 2 * n + 1
+    for i in range(n):
+        j = (i + 1) % n
+        a0, b0 = 2 * i, 2 * i + 1
+        a1, b1 = 2 * j, 2 * j + 1
+        faces.append((top_c, a0, a1))
+        faces.append((bot_c, b1, b0))
+        faces.append((a0, b0, b1, a1))
+    mesh.add(mats["ground"], verts, faces)
+
+
+# ================================================================ 相机灯光
+
+def setup_camera_lights(bbox_z, span_xy):
+    cam_data = bpy.data.cameras.new("GT_Cam")
+    cam_data.lens = 44.0
+    cam_data.clip_start = 0.05
+    cam_data.clip_end = 500.0
+    cam = bpy.data.objects.new("GT_Cam", cam_data)
+    bpy.context.scene.collection.objects.link(cam)
+    dist = max(span_xy, bbox_z) * 1.35 + 0.8
+    a = math.radians(24.0)
+    cam.location = (math.cos(a) * dist, math.sin(a) * dist, bbox_z * 0.52)
+    target = Vector((0.0, 0.0, bbox_z * 0.42))
+    dirv = target - cam.location
+    cam.rotation_euler = dirv.to_track_quat('-Z', 'Y').to_euler()
+    bpy.context.scene.camera = cam
+
+    sun_data = bpy.data.lights.new("GT_Sun", type="SUN")
+    sun_data.energy = 3.0
+    sun_data.color = (1.0, 0.92, 0.78)
+    sun = bpy.data.objects.new("GT_Sun", sun_data)
+    sun.rotation_euler = (math.radians(32), 0.0, math.radians(35))
+    bpy.context.scene.collection.objects.link(sun)
+
+    fill_data = bpy.data.lights.new("GT_Fill", type="SUN")
+    fill_data.energy = 0.9
+    fill_data.color = (0.65, 0.78, 1.0)
+    fill = bpy.data.objects.new("GT_Fill", fill_data)
+    fill.rotation_euler = (math.radians(50), 0.0, math.radians(-145))
+    bpy.context.scene.collection.objects.link(fill)
+
+    w = bpy.context.scene.world
+    if w is None:
+        w = bpy.data.worlds.new("GT_World")
+        bpy.context.scene.world = w
+    w.use_nodes = True
+    nt = w.node_tree
+    bg = nt.nodes.get("Background")
+    tex = nt.nodes.new("ShaderNodeTexGradient")
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position = 0.0
+    ramp.color_ramp.elements[0].color = (0.42, 0.58, 0.82, 1.0)
+    ramp.color_ramp.elements[1].position = 1.0
+    ramp.color_ramp.elements[1].color = (0.88, 0.84, 0.78, 1.0)
+    nt.links.new(tex.outputs["Color"], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs["Color"], bg.inputs[0])
+    bg.inputs[1].default_value = 1.0
+    mapping = nt.nodes.new("ShaderNodeMapping")
+    coord = nt.nodes.new("ShaderNodeTexCoord")
+    nt.links.new(coord.outputs["Generated"], mapping.inputs["Vector"])
+    nt.links.new(mapping.outputs["Vector"], tex.inputs["Vector"])
+
+
+def render_preview(path, res=(780, 900)):
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    sc = bpy.context.scene
+    engines = [i.identifier for i in
+               bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items]
+    sc.render.engine = ("BLENDER_EEVEE_NEXT" if "BLENDER_EEVEE_NEXT" in engines
+                        else "BLENDER_EEVEE")
+    try:
+        sc.eevee.use_gtao = True
+        sc.eevee.gtao_distance = 2.0
+    except Exception:
+        pass
+    sc.render.resolution_x, sc.render.resolution_y = res
+    # Standard 变换保持色彩饱和与明暗对比（AgX 会把饱和色压向灰白，画面发灰）；
+    # 配合降低灯光强度避免高光裁剪。
+    try:
+        sc.view_settings.view_transform = "Standard"
+    except Exception:
+        pass
+    sc.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+
+
+# ================================================================ 主流程
+
+def _measure_scene():
+    """量取场景尺寸（跳过地面），返回 (maxz, span_xy, n_vert)。"""
+    minx = miny = minz = 1e9
+    maxx = maxy = maxz = -1e9
+    n_vert = 0
+    for obj in bpy.context.scene.objects:
+        if obj.type != "MESH" or "GT_Ground" in obj.name:
+            continue
+        obj.data.update()
+        n_vert += len(obj.data.vertices)
+        for vco in obj.data.vertices:
+            pco = obj.matrix_world @ vco.co
+            minx = min(minx, pco.x); maxx = max(maxx, pco.x)
+            miny = min(miny, pco.y); maxy = max(maxy, pco.y)
+            minz = min(minz, pco.z); maxz = max(maxz, pco.z)
+    return maxz, max(maxx - minx, maxy - miny), n_vert
+
+
+def _render_and_export(mats, mesh, maxz, span, render_path, export_path):
+    """预览渲染（临时地面渲染后移除）+ 导出 .glb（导出前剔除相机/灯光/地面）。"""
+    if render_path:
+        ground_r = max(span * 0.8, 1.8) + 8.0   # 铺大地面填充背景
+        add_ground(mats, mesh, ground_r)
+        ground_objs = [o for o in mesh.flush() if "GT_Ground" in o.name]
+        setup_camera_lights(maxz, span)
+        render_preview(render_path)
+        print(f"[game_tree] rendered {render_path}")
+        for obj in ground_objs:
+            bpy.data.objects.remove(obj, do_unlink=True)
+    if export_path:
+        for obj in list(bpy.context.scene.objects):
+            if obj.type in ("CAMERA", "LIGHT") or "GT_Ground" in obj.name:
+                bpy.data.objects.remove(obj, do_unlink=True)
+        os.makedirs(os.path.dirname(os.path.abspath(export_path)), exist_ok=True)
+        flatten_vcol_for_export()
+        bpy.ops.export_scene.gltf(
+            filepath=export_path, export_format="GLB",
+            export_apply=True, use_selection=False)
+        print(f"[game_tree] exported {export_path}")
+
+
+def _apply_scale(p, s):
+    """对 PARAMS 做尺度等比放大 —— scale 档位系统的核心。
+
+    三档档位：1.0x 亚乔木层（3~5m）/ 1.6x 乔木层（5.5~8m）/ 2.4x 优势木层（8~12m）。
+    以下绝对值参数随 s 放大：trunk_h、trunk_bevel、root_bevel、amp、leaf_r、
+    sc.influence_dist/kill_dist/step/leaf_radius/root_radius。
+    outline 厚度做非线性放大（s^0.7），有上限避免大树描边过粗。
+    比例参数（canopy_dx/dy/dz、canopy_lift、branch_start、gravity 等）保持不变，
+    因为 trunk_h 放大后 canopy_size = h*dx 会自动等比放大。
+    颜色噪声、管边数等跟尺度无关的参数也保持不变。
+    """
+    if s == 1.0:
+        p["scale"] = 1.0
+        return p
+    p["trunk_h"] *= s
+    p["trunk_bevel"] *= s
+    p["root_bevel"] *= s
+    p["amp"] = tuple(a * s for a in p["amp"])
+    lo, hi = p["leaf_r"]
+    p["leaf_r"] = (lo * s, hi * s)
+    sc = p["sc"]
+    for k in ("influence_dist", "kill_dist", "step", "leaf_radius", "root_radius"):
+        if k in sc:
+            sc[k] *= s
+    # outline 非线性：视觉上描边厚度不该随树高线性增长
+    pow7 = s ** 0.7
+    p["outline_bark"] = min(p["outline_bark"] * pow7, 0.035)
+    p["outline_leaf"] = min(p["outline_leaf"] * pow7, 0.035)
+    p["outline_moss"] = min(p["outline_moss"] * pow7, 0.020)
+    p["scale"] = s
+    return p
+
+
+def build_tree(seed, variant_key, render_path=None, export_path=None, scale=1.0):
+    """生成一棵小树。返回统计 dict。"""
+    global PARAMS
+    v = VARIANTS[variant_key]
+    p = copy.deepcopy(BASE_PARAMS)
+    p.update(v["shape"])
+    p = _apply_scale(p, scale)
+    PARAMS = p
+
+    t0 = time.time()
+    rng = random.Random(seed)
+    print(f"[game_tree] variant={variant_key}({v['label']}) seed={seed}")
+
+    clear_scene()
+    mats = build_materials(v)
+
+    bark_curves = CurveBatch("GT_TrunkBranches", PARAMS["trunk_bevel_res"])
+    root_curves = CurveBatch("GT_Roots", PARAMS["trunk_bevel_res"])
+    mesh = MeshBatch(PARAMS["color_noise_amp"], PARAMS["color_noise_scale"])
+
+    trunk_pts = make_trunk(rng, bark_curves)
+    make_roots(rng, root_curves)
+
+    h = PARAMS["trunk_h"]
+    # 分枝起点取主干中上段，避免光秃长干
+    sc_origin = trunk_pts[max(1, int(len(trunk_pts) * PARAMS["branch_start"]))]
+    canopy_center = trunk_pts[-1] + Vector((0, 0, h * PARAMS["canopy_lift"]))
+    canopy_size = (h * PARAMS["canopy_dx"], h * PARAMS["canopy_dy"],
+                   h * PARAMS["canopy_dz"])
+    leaf_points = space_colonization(
+        rng, sc_origin, canopy_center, canopy_size, bark_curves)
+    # 低于树冠下沿的枝梢不长叶/不挂装饰（避免叶球粘在树干上），保留裸枝
+    z_min = canopy_center.z - canopy_size[2] * 0.55
+    high_tips = [p for p in leaf_points if p.z >= z_min] or leaf_points
+    _grow_leaves(high_tips, rng, mats, mesh, v)
+
+    deco = {}
+    if v.get("fruits"):
+        deco["fruits"] = add_fruits(high_tips, rng, mats, mesh, v["fruits"])
+    if v.get("crystals"):
+        deco["crystals"] = add_crystals(high_tips, rng, mats, mesh,
+                                        v["crystals"], h)
+    add_moss(rng, mats, mesh)
+
+    # 曲线 → mesh + 反壳描边（饥荒风硬约束）
+    bark_obj = curves_to_mesh(bark_curves.finish(mats["bark"]))
+    root_obj = curves_to_mesh(root_curves.finish(mats["root"]))
+    # 曲线转 mesh 后写入顶点色；随后 add_inverted_hull 重建 mesh 时会自动保留 Col
+    _apply_vcol(bark_obj.data, PARAMS["color_noise_amp"],
+                PARAMS["color_noise_scale"], off=1.0)
+    _apply_vcol(root_obj.data, PARAMS["color_noise_amp"],
+                PARAMS["color_noise_scale"], off=2.0)
+    add_inverted_hull(bark_obj, mats["outline"], PARAMS["outline_bark"])
+    add_inverted_hull(root_obj, mats["outline"], PARAMS["outline_bark"])
+    mesh_objs = mesh.flush()
+    for obj in mesh_objs:
+        key = obj.data.materials[0].name if obj.data.materials else ""
+        if key in ("GT_Leaf", "GT_Leaf2", "GT_Accent"):
+            add_inverted_hull(obj, mats["outline"], PARAMS["outline_leaf"])
+        elif key == "GT_Moss":
+            add_inverted_hull(obj, mats["outline"], PARAMS["outline_moss"])
+
+    # 量尺寸（跳过地面）+ 相机灯光 + 渲染/导出
+    n_obj = len(bpy.context.scene.objects)
+    maxz, span, n_vert = _measure_scene()
+    print(f"[game_tree] objects={n_obj} verts={n_vert} "
+          f"leaf_tips={len(leaf_points)} deco={deco}")
+    print(f"[game_tree] size: h={maxz:.2f}m span={span:.2f}m")
+
+    _render_and_export(mats, mesh, maxz, span, render_path, export_path)
+
+    print(f"[game_tree] done in {time.time() - t0:.1f}s")
+    return dict(variant=variant_key, seed=seed, h=round(maxz, 2),
+                span=round(span, 2), verts=n_vert, deco=deco)
+
+
+def build_species(seed, species_key, render_path=None, export_path=None, scale=1.0):
+    """按现实树种（SPECIES）生成一棵小树。返回统计 dict。
+
+    与 build_tree 的差别：树形由 builder 分派（pine/palm 专属，sc 走空间殖民），
+    叶片技术由 foliage 分派，cards/scatter 为开放面片不加反壳描边（hull=False）。
+    """
+    global PARAMS
+    sp = SPECIES[species_key]
+    v = VARIANTS[sp["variant"]]
+    p = copy.deepcopy(BASE_PARAMS)
+    p.update(v.get("shape", {}))
+    form = dict(sp.get("form", {}))
+    sc_over = form.pop("sc", None)
+    p.update(form)
+    if sc_over:
+        p["sc"].update(sc_over)
+    p = _apply_scale(p, scale)
+    PARAMS = p
+
+    t0 = time.time()
+    rng = random.Random(seed)
+    print(f"[game_tree] species={species_key}({v['label']}) seed={seed}")
+
+    clear_scene()
+    mats = build_materials(v)
+
+    bark_curves = CurveBatch("GT_TrunkBranches", PARAMS["trunk_bevel_res"])
+    root_curves = CurveBatch("GT_Roots", PARAMS["trunk_bevel_res"])
+    mesh = MeshBatch(PARAMS["color_noise_amp"], PARAMS["color_noise_scale"])
+
+    builder = sp["builder"]
+    if builder in ("pine", "palm"):
+        build_fn = _build_pine if builder == "pine" else _build_palm
+        leaf_points = build_fn(rng, mats, mesh, bark_curves)
+        make_roots(rng, root_curves)
+        segments, z_min = [], 0.0
+    else:
+        trunk_pts = make_trunk(rng, bark_curves)
+        make_roots(rng, root_curves)
+        h = PARAMS["trunk_h"]
+        sc_origin = trunk_pts[max(1, int(len(trunk_pts) * PARAMS["branch_start"]))]
+        canopy_center = trunk_pts[-1] + Vector((0, 0, h * PARAMS["canopy_lift"]))
+        canopy_size = (h * PARAMS["canopy_dx"], h * PARAMS["canopy_dy"],
+                       h * PARAMS["canopy_dz"])
+        # 记录空间殖民输出的曲线段，供 scatter 叶片垂挂
+        segments = []
+        orig_add = bark_curves.add
+        def rec_add(points, radii):
+            segments.append([Vector(q) for q in points])
+            orig_add(points, radii)
+        bark_curves.add = rec_add
+        leaf_points = space_colonization(
+            rng, sc_origin, canopy_center, canopy_size, bark_curves)
+        z_min = canopy_center.z - canopy_size[2] * 0.55
+
+    tips = [q for q in leaf_points if q.z >= z_min] or leaf_points
+
+    if builder == "sc":
+        foliage = sp["foliage"]
+        if foliage == "sphere":
+            _grow_leaves(tips, rng, mats, mesh, v)
+            n_leaf = len(tips)
+        elif foliage == "faceted":
+            n_leaf = _leaves_faceted(tips, rng, mats, mesh, v)
+        elif foliage == "cards":
+            n_leaf = _leaves_cards(tips, rng, mats, mesh, v)
+        else:   # scatter
+            n_leaf = _leaves_scatter(segments, tips, rng, mats, mesh, v, z_min)
+    else:
+        n_leaf = len(leaf_points)
+
+    deco = {}
+    if v.get("fruits"):
+        deco["fruits"] = add_fruits(tips, rng, mats, mesh, v["fruits"])
+    if v.get("crystals"):
+        deco["crystals"] = add_crystals(tips, rng, mats, mesh,
+                                        v["crystals"], PARAMS["trunk_h"])
+    if builder != "palm":       # 棕榈光干，无苔藓
+        add_moss(rng, mats, mesh)
+
+    bark_obj = curves_to_mesh(bark_curves.finish(mats["bark"]))
+    root_obj = curves_to_mesh(root_curves.finish(mats["root"]))
+    _apply_vcol(bark_obj.data, PARAMS["color_noise_amp"],
+                PARAMS["color_noise_scale"], off=1.0)
+    _apply_vcol(root_obj.data, PARAMS["color_noise_amp"],
+                PARAMS["color_noise_scale"], off=2.0)
+    add_inverted_hull(bark_obj, mats["outline"], PARAMS["outline_bark"])
+    add_inverted_hull(root_obj, mats["outline"], PARAMS["outline_bark"])
+    for obj in mesh.flush():
+        key = obj.data.materials[0].name if obj.data.materials else ""
+        if key in ("GT_Leaf", "GT_Leaf2", "GT_Accent") and sp.get("hull"):
+            add_inverted_hull(obj, mats["outline"], PARAMS["outline_leaf"])
+        elif key == "GT_Moss":
+            add_inverted_hull(obj, mats["outline"], PARAMS["outline_moss"])
+
+    maxz, span, n_vert = _measure_scene()
+    print(f"[game_tree] species={species_key} leaf_units={n_leaf} verts={n_vert} "
+          f"h={maxz:.2f}m span={span:.2f}m deco={deco}")
+
+    _render_and_export(mats, mesh, maxz, span, render_path, export_path)
+
+    print(f"[game_tree] done in {time.time() - t0:.1f}s")
+    return dict(species=species_key, seed=seed, h=round(maxz, 2),
+                span=round(span, 2), verts=n_vert, deco=deco)
+
+
+def main():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    seed = 1
+    variant = None
+    species = None
+    do_all = False
+    render_path = None
+    export_path = None
+    outdir = None
+    scale = 1.0
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--all":
+            do_all = True
+            i += 1
+        elif arg == "--variant" and i + 1 < len(argv):
+            variant = argv[i + 1]
+            i += 2
+        elif arg == "--species" and i + 1 < len(argv):
+            species = argv[i + 1]
+            i += 2
+        elif arg == "--render" and i + 1 < len(argv):
+            render_path = argv[i + 1]
+            i += 2
+        elif arg == "--export" and i + 1 < len(argv):
+            export_path = argv[i + 1]
+            i += 2
+        elif arg == "--outdir" and i + 1 < len(argv):
+            outdir = argv[i + 1]
+            i += 2
+        elif arg == "--seed" and i + 1 < len(argv):
+            seed = int(argv[i + 1])
+            i += 2
+        elif arg == "--scale" and i + 1 < len(argv):
+            scale = float(argv[i + 1])
+            i += 2
+        else:
+            seed = int(arg)
+            i += 1
+
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    if outdir is None:
+        outdir = os.path.normpath(os.path.join(script_dir, "..", "previews"))
+
+    # 统一构建目标序列 (kind, key)：先 5 个异世界变体，再 6 个现实树种。
+    # 种子固定 seed + idx*101（与 godot/tools/export_all.py 的 MANIFEST 一致）。
+    builds = ([("variant", k) for k in BASE_VARIANTS]
+              + [("species", k) for k in SPECIES])
+    if variant is not None:
+        builds = [b for b in builds if b == ("variant", variant)] or builds
+    if species is not None:
+        builds = [b for b in builds if b == ("species", species)] or builds
+
+    results = []
+    if do_all:
+        for idx, (kind, key) in enumerate(builds):
+            sd = seed + idx * 101
+            rp = os.path.join(outdir, f"tree_{key}.png")
+            if kind == "variant":
+                results.append(build_tree(sd, key, render_path=rp, scale=scale))
+            else:
+                results.append(build_species(sd, key, render_path=rp, scale=scale))
+        print("\n[game_tree] ===== 批量结果 =====")
+        for r in results:
+            key = r.get("variant") or r.get("species")
+            print(f"  {key:<10} seed={r['seed']:<5} h={r['h']}m span={r['span']}m "
+                  f"verts={r['verts']} deco={r['deco']}")
+    elif species is not None:
+        if species not in SPECIES:
+            species = "pine"
+        results.append(build_species(seed, species, render_path=render_path,
+                                     export_path=export_path, scale=scale))
+    else:
+        if variant is None or variant not in VARIANTS:
+            variant = "verdant"
+        results.append(build_tree(seed, variant, render_path=render_path,
+                                  export_path=export_path, scale=scale))
+
+
+if __name__ == "__main__":
+    main()

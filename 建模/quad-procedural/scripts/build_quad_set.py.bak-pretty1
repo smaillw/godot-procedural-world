@@ -1,0 +1,747 @@
+"""简约块面风格 · 全资产集生成器（v3）。
+
+约束（对齐参考视频的画法）：
+  * 纯四边形：from_pydata 只喂 4 顶点环，无三角化、无 Subdivision、无 Boolean
+  * 逐面顶点色：per-loop FLOAT_COLOR，domain=CORNER，一面一色
+  * 全平直着色：use_smooth=False，不碰 Auto Smooth
+  * 零贴图 / 零 UV / 零法线贴图
+
+用法：
+  blender.exe --background --factory-startup --python build_quad_set.py -- --export <dir> [--only tree_a]
+
+风格规则（写进 quad-style-spec.md）：
+  1. 一个结构面 = 一个色块，界面上不画缝、不描边
+  2. 明度只分 3 档（背光 0.72 / 正面 1.00 / 受光 1.14），不逐面随机抖动
+  3. 剪影优先：远看 20 m 能认出类别
+  4. 三角预算：树 ≤1500、屋 ≤2200、石 ≤300、植被 ≤120、道具 ≤600
+"""
+import sys, os, math, random
+import bpy
+from mathutils import Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import quad_lib as Q
+
+ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+
+
+def arg(name, default=None):
+    if name in ARGS:
+        i = ARGS.index(name)
+        if i + 1 < len(ARGS):
+            return ARGS[i + 1]
+    return default
+
+
+EXPORT_DIR = arg("--export", r"D:\游戏\建模\godot\assets\quad")
+ONLY = arg("--only", "")
+os.makedirs(EXPORT_DIR, exist_ok=True)
+
+# ══════════════════════════════════════════════════════════════════
+# 色板（12 色，全部先去饱和再分档）
+# ══════════════════════════════════════════════════════════════════
+C_BARK_D = Q.hexc("#2B2119")
+C_BARK = Q.hexc("#4A392B")
+C_BARK_L = Q.hexc("#6B5540")
+C_STONE_D = Q.hexc("#4F4C47")
+C_STONE = Q.hexc("#6E6A62")
+C_STONE_L = Q.hexc("#918C81")
+C_ROOF_D = Q.hexc("#332E2A")
+C_ROOF = Q.hexc("#4A423A")
+C_PLASTER = Q.hexc("#CFC6B4")
+C_LEAF_D = Q.hexc("#22301C")
+C_LEAF = Q.hexc("#31411F")
+C_LEAF_L = Q.hexc("#455A2A")
+C_SOIL = Q.hexc("#5A4632")
+C_GRASS = Q.hexc("#3F5226")
+C_LIT = Q.hexc("#FFA94D")
+C_CLOTH = Q.hexc("#8A6A46")
+
+
+def sh(c, k):
+    return tuple(min(1.0, x * k) for x in c)
+
+
+# 三档明度（背光 / 正面 / 受光）
+D, F, L = 0.72, 1.00, 1.14
+
+
+def hexa(b, pts, col, face_shade=(0.86, 1.00, 1.10, 0.94, 1.18, 0.80)):
+    """不规则六面体：8 角点 → 6 四边形（硬边块）。"""
+    v = [b.v(*p) for p in pts]
+    faces = [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4),
+             (3, 7, 6, 2), (0, 4, 7, 3), (1, 2, 6, 5)]
+    for f, k in zip(faces, face_shade):
+        b.quad(v[f[0]], v[f[1]], v[f[2]], v[f[3]], sh(col, k))
+
+
+def block_pts(cx, cz, y0, y1, rx, rz, yaw, rng, jag=0.18, lean=(0.0, 0.0), top=1.0):
+    cs, sn = math.cos(yaw), math.sin(yaw)
+    out = []
+    for (sx, sz, yy, tp, ln) in ((-1, -1, y0, 1.0, 0.0), (1, -1, y0, 1.0, 0.0),
+                                 (1, 1, y0, 1.0, 0.0), (-1, 1, y0, 1.0, 0.0),
+                                 (-1, -1, y1, top, 1.0), (1, -1, y1, top, 1.0),
+                                 (1, 1, y1, top, 1.0), (-1, 1, y1, top, 1.0)):
+        jx = rng.uniform(-jag, jag) * rx
+        jz = rng.uniform(-jag, jag) * rz
+        jy = rng.uniform(-jag, jag) * (y1 - y0) * 0.28
+        lx = rx * sx * tp + jx + lean[0] * ln
+        lz = rz * sz * tp + jz + lean[1] * ln
+        out.append((cx + cs * lx - sn * lz, yy + jy, cz + sn * lx + cs * lz))
+    return out
+
+
+def slab(b, cx, cz, y0, y1, r0, r1, yaw, col, dx=0.0, dz=0.0, r0z=None, r1z=None):
+    """带旋向的矩形台（6 面）：树干 / 树冠瓣 / 台基。上下各按明度分档。"""
+    cs, sn = math.cos(yaw), math.sin(yaw)
+    a0, c0 = r0, (r0 if r0z is None else r0z)
+    a1, c1 = r1, (r1 if r1z is None else r1z)
+
+    def ring(y, aa, cc, ox, oz):
+        return [b.v(cx + ox + cs * pa * aa - sn * pc * cc,
+                    y,
+                    cz + oz + sn * pa * aa + cs * pc * cc)
+                for (pa, pc) in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    lo, hi = ring(y0, a0, c0, 0.0, 0.0), ring(y1, a1, c1, dx, dz)
+    for i in range(4):
+        j = (i + 1) % 4
+        # 左右两个朝向用不同明度 → 读作受光/背光面
+        b.quad(lo[i], hi[i], hi[j], lo[j], sh(col, 0.88 if i in (1,) else (1.06 if i == 3 else F)))
+    b.quad(lo[0], lo[3], lo[2], lo[1], sh(col, 0.66))
+    b.quad(hi[0], hi[1], hi[2], hi[3], sh(col, 1.16))
+
+
+# ══════════════════════════════════════════════════════════════════
+# 树：4 变体（阔叶 / 针叶 / 幼树 / 枯木）
+# ══════════════════════════════════════════════════════════════════
+def tree_body(rng, height=8.0, segs=4, r_bot=0.42, r_top=0.13, lean=0.10):
+    """锥方台树干：segs 段，逐段收分 + 轻微偏斜。返回 (b, 顶端位置, 顶端半径, 分叉高度)。"""
+    b = Q.QB()
+    y = -0.45
+    top = r_bot
+    xoff = 0.0
+    fork_y = height * 0.52
+    for i in range(segs):
+        t0 = i / segs
+        t1 = (i + 1) / segs
+        y0 = -0.45 + (height + 0.45) * t0
+        y1 = -0.45 + (height + 0.45) * t1
+        r0 = r_bot + (r_top - r_bot) * t0
+        r1 = r_bot + (r_top - r_bot) * t1
+        dx = lean * (t1 - t0)
+        col = C_BARK_D if t0 < 0.16 else (C_BARK if t0 < 0.55 else C_BARK_L)
+        slab(b, xoff, 0.0, y0, y1, r0, r1, 0.0, col, dx=dx)
+        xoff += dx
+        top = r1
+    # 板根：4 根贴地斜撑
+    for i in range(4):
+        a = i * math.tau * 0.25 + math.pi * 0.28
+        ex, ez = math.cos(a), math.sin(a)
+        slab(b, ex * r_bot * 1.15, ez * r_bot * 1.15, -0.40, 0.34, r_bot * 0.52, r_bot * 0.30, a,
+             sh(C_BARK_D, 0.96), dx=ex * 0.20, dz=ez * 0.20,
+             r0z=r_bot * 0.86, r1z=r_bot * 0.52)
+    return b, Vector((xoff, y, 0.0)), top, fork_y
+
+
+def add_limbs(b, rng, fork_y, top_r, n=4, spread=1.7, rise=1.5):
+    """主枝：从树干中段向斜上出枝（两段方台拼一根近斜梁）。返回枝端列表。"""
+    tips = []
+    for i in range(n):
+        a = i * math.tau / n + rng.uniform(-0.2, 0.2)
+        rad = spread * rng.uniform(0.82, 1.15)
+        ex, ez = math.cos(a), math.sin(a)
+        y_tip = fork_y + rise * rng.uniform(0.82, 1.15)
+        mx, mz = ex * rad * 0.52, ez * rad * 0.52
+        my = fork_y + rise * 0.52
+        slab(b, ex * top_r * 1.2, ez * top_r * 1.2, fork_y - 0.35, my, top_r * 1.5, top_r * 1.15, a,
+             sh(C_BARK, 1.02), dx=mx - ex * top_r * 1.2, dz=mz - ez * top_r * 1.2)
+        slab(b, mx, mz, my, y_tip, top_r * 1.15, top_r * 0.82, a, sh(C_BARK, 1.08),
+             dx=ex * rad * 0.48, dz=ez * rad * 0.48)
+        tips.append((ex * rad, y_tip, ez * rad))
+    return tips
+
+
+def canopy_lobes(b, rng, lobes, amp=0.28, res=3):
+    """冠：若干立方体球互相咬合，读作一整块不规则冠（不是叠饼）。"""
+    for (cx, cy, cz, rad, sq, col) in lobes:
+        b.lump((cx, cy, cz), rad, rng, res=res, squash=sq, amp=amp, col_top=col)
+    b.weld(1e-4)
+    return b
+
+
+def build_tree_broad(seed=7):
+    """阔叶树：树干 + 4 主枝 + 5 团冠瓣。"""
+    rng = random.Random(seed)
+    b, top_pos, top_r, fork_y = tree_body(rng, height=7.2, segs=4, r_bot=0.44, r_top=0.15, lean=0.08)
+    add_limbs(b, rng, fork_y, top_r, n=4, spread=1.75, rise=1.7)
+    canopy_lobes(b, rng, [
+        (0.00, 6.55, 0.00, 2.30, 1.05, C_LEAF_D),
+        (1.62, 6.95, 0.55, 1.50, 1.00, C_LEAF),
+        (-1.55, 6.90, -0.60, 1.48, 1.00, C_LEAF),
+        (0.20, 7.95, -1.35, 1.32, 0.96, C_LEAF_L),
+        (0.10, 8.55, 0.65, 1.15, 0.94, C_LEAF),
+    ], amp=0.26, res=3)
+    return b, "qt_tree_broad"
+
+
+def build_tree_conifer(seed=17):
+    """针叶树：三级锥方台 + 尖顶，无叶卡。"""
+    rng = random.Random(seed)
+    b = Q.QB()
+    H = 9.6
+    slab(b, 0, 0, -0.45, 1.6, 0.30, 0.26, 0.0, C_BARK_D)
+    slab(b, 0, 0, 1.6, 3.2, 0.26, 0.22, 0.0, C_BARK)
+    for i in range(4):
+        t = i / 4.0
+        y0 = 1.35 + t * 5.6
+        y1 = y0 + 2.35 - t * 0.35
+        r0 = 2.05 * (1.0 - t * 0.66)
+        r1 = r0 * 0.26
+        col = sh(C_LEAF_D, 1.0 + t * 0.14)
+        slab(b, 0, 0, y0, y1, r0, r1, (i % 2) * 0.32, col, r0z=r0 * 0.94, r1z=r1 * 0.94)
+    # 尖顶
+    slab(b, 0, 0, 7.15, H, 0.52, 0.03, 0.16, sh(C_LEAF, 1.06), r0z=0.50, r1z=0.03)
+    # 树皮底裙
+    slab(b, 0, 0, 1.0, 1.42, 1.10, 0.90, 0.0, sh(C_BARK_D, 0.92), r0z=1.06, r1z=0.88)
+    b.weld(1e-4)
+    return b, "qt_tree_conifer"
+
+
+def build_tree_young(seed=23):
+    """幼树：细干 + 一团小冠。"""
+    rng = random.Random(seed)
+    b, top_pos, top_r, fork_y = tree_body(rng, height=3.4, segs=3, r_bot=0.16, r_top=0.07, lean=0.14)
+    canopy_lobes(b, rng, [
+        (0.10, 3.30, 0.00, 1.05, 1.05, C_LEAF),
+        (0.72, 3.85, 0.30, 0.70, 1.00, C_LEAF_L),
+        (-0.55, 3.60, -0.35, 0.66, 0.98, C_LEAF_D),
+    ], amp=0.30, res=2)
+    return b, "qt_tree_young"
+
+
+def build_tree_snag(seed=29):
+    """枯木：无冠，断顶 + 三根残枝。"""
+    rng = random.Random(seed)
+    b, top_pos, top_r, fork_y = tree_body(rng, height=5.2, segs=3, r_bot=0.34, r_top=0.11, lean=0.20)
+    add_limbs(b, rng, fork_y, top_r, n=3, spread=1.15, rise=0.75)
+    # 断口（斜切面）
+    hexa(b, block_pts(0.0, 0.0, 5.0, 5.34, 0.30, 0.28, 0.4, rng, jag=0.30, top=0.55),
+         C_BARK_L, face_shade=(0.90, 1.10, 1.00, 0.86, 1.18, 0.74))
+    b.weld(1e-4)
+    return b, "qt_tree_snag"
+
+
+# ══════════════════════════════════════════════════════════════════
+# 屋：3 变体（cottage / longhouse / shed）
+# ══════════════════════════════════════════════════════════════════
+def build_hut(seed=3, name="qt_hut_cottage", WX=1.45, WZ=1.12, W0=0.26, W1=1.82,
+              RIDGE=3.10, OVX=0.55, OVZ=0.24, windows=True, chimney=True, door_x=0.0):
+    """双坡顶小屋：石基 + 灰泥墙 + 半木构 + 大出檐。屋脊沿 Z，山墙朝 ±Z。"""
+    rng = random.Random(seed)
+    b = Q.QB()
+    EAVE = W1 + 0.06
+    DX = WX + OVX
+
+    b.box(-WX - 0.10, -0.12, -WZ - 0.10, WX + 0.10, 0.17, WZ + 0.10, C_STONE_D)
+    for i in range(4):
+        z = -WZ - 0.10 + (i + 0.5) * 2 * (WZ + 0.10) / 4.0
+        for sx in (-1, 1):
+            b.box(sx * (WX + 0.06), 0.17, z - 0.24, sx * (WX + 0.17), W0 + 0.03, z + 0.24,
+                  sh(C_STONE, 0.92 if i % 2 else 1.02))
+
+    b.box(-WX, W0, -WZ, WX, W1, WZ, C_PLASTER)
+
+    # 四角柱 + 三道横槛 + 竖棂
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            b.box(sx * WX - 0.085, W0, sz * WZ - 0.085, sx * WX + 0.085, W1, sz * WZ + 0.085, C_BARK_D)
+    for y in (W0 + 0.13, (W0 + W1) * 0.5, W1 - 0.12):
+        b.box(-WX, y - 0.07, -WZ - 0.07, WX, y + 0.07, -WZ + 0.02, C_BARK)
+        b.box(-WX, y - 0.07, WZ - 0.02, WX, y + 0.07, WZ + 0.07, C_BARK)
+        b.box(-WX - 0.07, y - 0.07, -WZ, -WX + 0.02, y + 0.07, WZ, C_BARK)
+        b.box(WX - 0.02, y - 0.07, -WZ, WX + 0.07, y + 0.07, WZ, C_BARK)
+    for sx in (-1, 1):
+        for zz in (-0.62, 0.62):
+            b.box(sx * WX - 0.055, W0, zz - 0.055, sx * WX + 0.055, W1, zz + 0.055, C_BARK)
+        b.beam((sx * WX, W0 + 0.30, -0.80), (sx * WX, W1 - 0.20, 0.62), 0.048, C_BARK)
+
+    # 山墙三角（台阶式收分）
+    tri = RIDGE - 0.06 - W1
+    for sz in (-1, 1):
+        z0 = sz * WZ - (0.075 if sz < 0 else 0.0)
+        z1 = sz * WZ + (0.0 if sz < 0 else 0.075)
+        for t0, t1, wf in ((0.00, 0.34, 1.00), (0.34, 0.66, 0.70), (0.66, 1.00, 0.34)):
+            b.box(-WX * wf, W1 + tri * t0, z0, WX * wf, W1 + tri * t1, z1,
+                  sh(C_PLASTER, 1.0 if sz < 0 else 0.93))
+        for sx in (-1, 1):
+            b.beam((sx * WX, W1 + 0.02, sz * (WZ + 0.06)),
+                   (0, RIDGE - 0.02, sz * (WZ + 0.06)), 0.070, C_BARK_D)
+
+    # 门（前山墙 -Z）
+    b.box(door_x - 0.26, W0, -WZ - 0.10, door_x + 0.26, W0 + 1.02, -WZ + 0.01, C_BARK_D)
+    b.box(door_x - 0.20, W0 + 0.03, -WZ - 0.125, door_x + 0.20, W0 + 0.96, -WZ - 0.095, sh(C_BARK, 0.80))
+    b.box(door_x - 0.020, W0 + 0.06, -WZ - 0.135, door_x + 0.020, W0 + 0.93, -WZ - 0.120, C_LIT)
+    b.box(door_x + 0.09, W0 + 0.50, -WZ - 0.150, door_x + 0.155, W0 + 0.55, -WZ - 0.120, C_STONE_L)
+
+    # 窗
+    if windows:
+        for cx in (-0.80, 0.62):
+            if abs(cx - door_x) < 0.45:
+                continue
+            w, h = 0.46, 0.52
+            cy = (W0 + W1) * 0.5 + 0.02
+            b.box(cx - w * 0.5 - 0.06, cy - h * 0.5 - 0.06, -WZ - 0.09,
+                  cx + w * 0.5 + 0.06, cy + h * 0.5 + 0.06, -WZ + 0.01, C_BARK_D)
+            b.box(cx - w * 0.5, cy - h * 0.5, -WZ - 0.075, cx + w * 0.5, cy + h * 0.5, -WZ - 0.060, C_LIT)
+            b.box(cx - 0.028, cy - h * 0.5, -WZ - 0.095, cx + 0.028, cy + h * 0.5, -WZ - 0.055, C_BARK_D)
+            b.box(cx - w * 0.5 - 0.10, cy - h * 0.5 - 0.11, -WZ - 0.13,
+                  cx + w * 0.5 + 0.10, cy - h * 0.5 - 0.03, -WZ + 0.01, C_BARK)
+
+    # 屋顶：两片厚斜板（坡向 ±X），带大出檐 + 顺坡瓦楞
+    dy = RIDGE - EAVE
+    ln = math.hypot(DX, dy)
+    c, s = DX / ln, dy / ln
+    hz = WZ + OVZ
+    for sx in (-1, 1):
+        ctr = (sx * DX * 0.5, EAVE + dy * 0.5, 0.0)
+        u, v, n = (0, 0, 1), (-sx * c, s, 0), (-s, -sx * c, 0)
+        tcol = C_ROOF if sx > 0 else sh(C_ROOF, 1.06)
+        b.boxin(ctr, u, v, n, -hz, hz, -ln * 0.5, ln * 0.5, -0.075, 0.075, tcol)
+        for i in range(4):
+            zz = -hz + 0.20 + i * (2 * hz - 0.40) / 3.0
+            b.boxin(ctr, u, v, n, zz - 0.075, zz + 0.075, -ln * 0.5, ln * 0.5,
+                    0.065, 0.112, sh(C_ROOF, 0.90))
+        b.boxin((sx * (DX + 0.02), EAVE - 0.04, 0.0), u, v, n,
+                -hz, hz, -0.055, 0.055, -0.11, 0.06, C_ROOF_D)
+    b.box(-0.16, RIDGE - 0.02, -hz - 0.03, 0.16, RIDGE + 0.12, hz + 0.03, C_ROOF_D)
+    for sz in (-1, 1):
+        for sx in (-1, 1):
+            b.beam((sx * DX, EAVE - 0.02, sz * (hz - 0.03)), (0, RIDGE + 0.04, sz * (hz - 0.03)),
+                   0.055, C_ROOF_D)
+
+    if chimney:
+        b.box(0.86, RIDGE - 0.92, -0.20, 1.22, RIDGE + 0.44, 0.16, C_STONE)
+        b.box(0.815, RIDGE + 0.44, -0.245, 1.265, RIDGE + 0.55, 0.205, C_STONE_L)
+        b.box(0.90, RIDGE + 0.55, -0.16, 1.18, RIDGE + 0.58, 0.12, sh(C_STONE_D, 0.70))
+
+    # 门前台阶 + 门廊小柱
+    b.box(door_x - 0.36, -0.10, -WZ - 0.46, door_x + 0.36, 0.07, -WZ + 0.01, C_STONE)
+    b.box(door_x - 0.32, -0.16, -WZ - 0.70, door_x + 0.32, -0.10, -WZ - 0.03, C_STONE_D)
+    for sx in (-1, 1):
+        b.box(sx * 0.44 - 0.05, 0.07, -WZ - 0.44, sx * 0.44 + 0.05, 1.34, -WZ - 0.34, C_BARK_D)
+    b.boxin((0.0, 1.42, -WZ - 0.39), (1, 0, 0), (0, 1, 0), (0, 0, 1),
+            -0.52, 0.52, -0.06, 0.06, -0.11, 0.11, C_ROOF_D)
+    b.weld(1e-4)
+    return b, name
+
+
+def build_hut_long(seed=5):
+    """长屋：加长山墙、双门、脊上排烟口。"""
+    return build_hut(seed=seed, name="qt_hut_long", WX=1.30, WZ=2.05, W0=0.24, W1=1.72,
+                     RIDGE=2.92, OVX=0.48, OVZ=0.22, windows=False, chimney=False, door_x=0.0)
+
+
+def build_shed(seed=9):
+    """棚屋：单坡顶 + 敞开前脸 + 三根立柱。"""
+    rng = random.Random(seed)
+    b = Q.QB()
+    WX, WZ = 1.30, 1.05
+    W0, WH, WB = 0.22, 1.62, 2.30
+    b.box(-WX - 0.08, -0.10, -WZ - 0.08, WX + 0.08, 0.16, WZ + 0.08, C_STONE_D)
+    # 后墙与两侧（前脸敞开）
+    b.box(-WX, W0, WZ - 0.16, WX, WH, WZ, C_PLASTER)
+    for sx in (-1, 1):
+        b.box(sx * WX - 0.10, W0, -WZ, sx * WX - 0.02 * sx, WH, WZ, C_PLASTER)
+    # 立柱
+    for sx in (-1, 1):
+        b.box(sx * WX - 0.075, W0, -WZ - 0.02, sx * WX + 0.075, WB, -WZ + 0.13, C_BARK_D)
+    b.box(-WX, W0, -WZ - 0.02, WX, W0 + 0.14, -WZ + 0.13, C_BARK)
+    # 单坡顶（前高后低）
+    dy = WB - WH
+    ln = math.hypot(WZ * 2 + 0.5, dy)
+    c, s = WZ / ln, dy / ln
+    ctr = (0.0, (WH + WB) * 0.5, 0.0)
+    u, v, n = (1, 0, 0), (0, s, -c), (0, c, s)
+    hw = WX + 0.42
+    hz = (WZ * 2 + 0.5) * 0.5
+    b.boxin(ctr, u, v, n, -hw, hw, -hz, hz, -0.075, 0.075, C_ROOF)
+    for i in range(3):
+        xx = -hw + 0.22 + i * (2 * hw - 0.44) / 2.0
+        b.boxin(ctr, u, v, n, xx - 0.075, xx + 0.075, -hz, hz, 0.065, 0.112, sh(C_ROOF, 0.90))
+    # 棚内货架
+    b.box(-WX + 0.16, 0.62, WZ - 0.62, WX - 0.16, 0.70, WZ - 0.22, C_BARK)
+    for i in range(3):
+        b.box(-WX + 0.28 + i * 0.55, 0.70, WZ - 0.55, -WX + 0.50 + i * 0.55, 0.96, WZ - 0.30,
+              sh(C_CLOTH, 0.90 + 0.10 * i))
+    b.weld(1e-4)
+    return b, "qt_shed"
+
+
+# ══════════════════════════════════════════════════════════════════
+# 石：3 变体
+# ══════════════════════════════════════════════════════════════════
+def build_rock_a(seed=11):
+    rng = random.Random(seed)
+    b = Q.QB()
+    hexa(b, block_pts(-0.10, 0.06, -0.60, 0.72, 1.16, 0.94, 0.26, rng,
+                      jag=0.13, lean=(0.14, -0.10), top=0.86), sh(C_STONE, 0.96))
+    hexa(b, block_pts(0.34, -0.16, 0.60, 1.46, 0.82, 0.70, -0.62, rng,
+                      jag=0.16, lean=(-0.22, 0.16), top=0.58), C_STONE)
+    hexa(b, block_pts(-1.02, -0.52, -0.42, 0.32, 0.52, 0.44, 1.05, rng,
+                      jag=0.18, lean=(0.10, 0.06), top=0.74), sh(C_STONE_D, 1.12))
+    hexa(b, block_pts(1.16, 0.64, -0.34, 0.66, 0.48, 0.42, -0.34, rng,
+                      jag=0.20, lean=(-0.06, 0.10), top=0.66), sh(C_STONE, 0.88))
+    for i in range(3):
+        a = rng.uniform(0, math.tau)
+        r = rng.uniform(1.3, 1.9)
+        s = rng.uniform(0.09, 0.15)
+        hexa(b, block_pts(math.cos(a) * r, math.sin(a) * r, -0.06, s * 1.7, s, s * 0.86, a, rng,
+                          jag=0.18, top=0.72), sh(C_STONE, 0.86 + rng.uniform(0, 0.24)))
+    return b, "qt_rock_a"
+
+
+def build_rock_b(seed=31):
+    """矮宽石：三块横向错叠。"""
+    rng = random.Random(seed)
+    b = Q.QB()
+    hexa(b, block_pts(0.0, 0.0, -0.32, 0.52, 1.35, 1.05, 0.12, rng, jag=0.16, top=0.88), C_STONE)
+    hexa(b, block_pts(-0.62, 0.42, 0.40, 0.86, 0.62, 0.54, 0.72, rng,
+                      jag=0.20, lean=(0.06, -0.10), top=0.70), sh(C_STONE_D, 1.10))
+    hexa(b, block_pts(0.78, -0.34, 0.30, 0.66, 0.54, 0.48, -0.44, rng,
+                      jag=0.22, top=0.76), sh(C_STONE, 1.08))
+    return b, "qt_rock_b"
+
+
+def build_rock_c(seed=37):
+    """立石：竖向，顶面斜断。"""
+    rng = random.Random(seed)
+    b = Q.QB()
+    hexa(b, block_pts(0.0, 0.0, -0.55, 1.95, 0.62, 0.44, 0.30, rng,
+                      jag=0.12, lean=(0.16, -0.08), top=0.52), C_STONE)
+    hexa(b, block_pts(0.06, -0.02, 1.80, 2.22, 0.36, 0.28, -0.5, rng,
+                      jag=0.24, lean=(0.10, 0.06), top=0.72), sh(C_STONE_L, 0.94))
+    for i in range(3):
+        a = rng.uniform(0, math.tau)
+        r = rng.uniform(0.62, 0.95)
+        s = rng.uniform(0.08, 0.13)
+        hexa(b, block_pts(math.cos(a) * r, math.sin(a) * r, -0.05, s * 1.5, s, s * 0.9, a, rng,
+                          jag=0.20, top=0.74), sh(C_STONE_D, 1.15))
+    return b, "qt_rock_c"
+
+
+# ══════════════════════════════════════════════════════════════════
+# 植被：草簇 / 灌木 / 蕨 / 花毯 / 枯木
+# ══════════════════════════════════════════════════════════════════
+def blade_quad(b, x, z, h, w, lean, col):
+    """一片草叶 = 1 个四边形（底宽顶尖）。"""
+    a = b.v(x - w, -0.04, z)
+    c = b.v(x + w, -0.04, z)
+    d = b.v(x + lean * h * 0.5, h, z + lean * h * 0.30)
+    e = b.v(x - w * 0.34 + lean * h * 0.5, h, z + lean * h * 0.30)
+    b.quad(a, c, d, e, col)
+
+
+def build_grass(seed=41, n=9, h=0.52):
+    rng = random.Random(seed)
+    b = Q.QB()
+    for i in range(n):
+        a = rng.uniform(0, math.tau)
+        r = rng.uniform(0.0, 0.26)
+        x, z = math.cos(a) * r, math.sin(a) * r
+        hh = h * rng.uniform(0.62, 1.18)
+        w = 0.045 * rng.uniform(0.7, 1.3)
+        lean = rng.uniform(-0.16, 0.16)
+        col = sh(C_GRASS if i % 3 else C_LEAF_L, 0.88 + rng.uniform(0, 0.26))
+        blade_quad(b, x, z, hh, w, lean, col)
+        blade_quad(b, x + 0.04, z + 0.03, hh * 0.82, w * 0.8, -lean, sh(col, 0.86))
+    return b, "qt_grass"
+
+
+def build_grass_tall(seed=43):
+    return build_grass(seed=seed, n=13, h=0.92)[0], "qt_grass_tall"
+
+
+def build_shrub(seed=47):
+    """灌木：3 团小立方体球压扁。"""
+    rng = random.Random(seed)
+    b = Q.QB()
+    for (cx, cy, cz, rad, sq, col) in (
+        (0.00, 0.22, 0.00, 0.62, 0.72, C_LEAF),
+        (0.46, 0.10, 0.24, 0.44, 0.66, C_LEAF_D),
+        (-0.40, 0.14, -0.20, 0.42, 0.68, C_LEAF_L),
+    ):
+        b.lump((cx, cy, cz), rad, rng, res=2, squash=sq, amp=0.30, col_top=col)
+    b.weld(1e-4)
+    return b, "qt_shrub"
+
+
+def build_fern(seed=53):
+    """蕨：5 片扇形羽叶，每片 2 段四边形。"""
+    rng = random.Random(seed)
+    b = Q.QB()
+    for i in range(5):
+        a = i * math.tau / 5.0 + 0.3
+        ex, ez = math.cos(a), math.sin(a)
+        ln = rng.uniform(0.55, 0.80)
+        w = 0.11
+        # 内段
+        p0 = b.v(ex * 0.06 - ez * w, 0.0, ez * 0.06 + ex * w)
+        p1 = b.v(ex * 0.06 + ez * w, 0.0, ez * 0.06 - ex * w)
+        p2 = b.v(ex * ln * 0.55 + ez * w * 0.7, 0.42, ez * ln * 0.55 - ex * w * 0.7)
+        p3 = b.v(ex * ln * 0.55 - ez * w * 0.7, 0.42, ez * ln * 0.55 + ex * w * 0.7)
+        b.quad(p0, p1, p2, p3, sh(C_LEAF, 0.94))
+        # 外段（上翘收尖）
+        q0 = b.v(ex * ln * 0.55 - ez * w * 0.7, 0.42, ez * ln * 0.55 + ex * w * 0.7)
+        q1 = b.v(ex * ln * 0.55 + ez * w * 0.7, 0.42, ez * ln * 0.55 - ex * w * 0.7)
+        q2 = b.v(ex * ln + ez * w * 0.22, 0.62, ez * ln - ex * w * 0.22)
+        q3 = b.v(ex * ln - ez * w * 0.22, 0.62, ez * ln + ex * w * 0.22)
+        b.quad(q0, q1, q2, q3, sh(C_LEAF_L, 1.06))
+    return b, "qt_fern"
+
+
+def build_flower(seed=59):
+    """花毯：贴地四边面 + 6 个小花块。"""
+    rng = random.Random(seed)
+    b = Q.QB()
+    b.quad(b.v(-0.60, -0.02, -0.60), b.v(0.60, -0.02, -0.60),
+           b.v(0.60, -0.02, 0.60), b.v(-0.60, -0.02, 0.60), sh(C_GRASS, 0.92))
+    # 花簇：贴地薄片 + 一串极小色点。刻意压扁到 3 cm 级，
+    # 否则 5 cm 见方的方块在近景读作"板条箱"（2026-10-21 首轮实拍出现该误读）。
+    for i in range(9):
+        a = rng.uniform(0, math.tau)
+        r = rng.uniform(0.10, 0.52)
+        x, z = math.cos(a) * r, math.sin(a) * r
+        s = rng.uniform(0.016, 0.026)
+        b.box(x - s, 0.0, z - s, x + s, s * 0.9, z + s, sh(C_LEAF_L, 1.06))
+        b.box(x - s * 0.9, s * 0.9, z - s * 0.9, x + s * 0.9, s * 1.15, z + s * 0.9,
+              sh(C_LIT, 0.95 + rng.uniform(0, 0.10)))
+    return b, "qt_flower"
+
+
+def build_deadwood(seed=61):
+    """枯木堆：3 根横倒圆木（方截面）。"""
+    rng = random.Random(seed)
+    b = Q.QB()
+    logs = [(-0.35, 0.14, 0.02, 25.0, 1.55, 0.15),
+            (0.10, 0.30, -0.28, -14.0, 1.35, 0.13),
+            (0.02, 0.46, 0.30, 8.0, 1.20, 0.12)]
+    for (x, y, z, ang, ln, r) in logs:
+        a = math.radians(ang)
+        dx, dz = math.cos(a) * ln * 0.5, math.sin(a) * ln * 0.5
+        b.beam((x - dx, y, z - dz), (x + dx, y, z + dz), r, C_BARK, up=(0, 1, 0))
+    for i in range(3):
+        hexa(b, block_pts(rng.uniform(-0.6, 0.6), rng.uniform(-0.5, 0.5), -0.05, 0.10, 0.12, 0.10,
+                          rng.uniform(0, 3), rng, jag=0.25, top=0.8), sh(C_BARK_D, 1.1))
+    return b, "qt_deadwood"
+
+
+# ══════════════════════════════════════════════════════════════════
+# 道具：栅栏 / 篱门 / 篝火 / 晾架 / 图腾 / 小桥
+# ══════════════════════════════════════════════════════════════════
+def build_fence(seed=67):
+    """栅栏 3 段：每段 2 桩 + 2 横杆，杆端收进桩内。"""
+    rng = random.Random(seed)
+    b = Q.QB()
+    seg = 1.10
+    for i in range(3):
+        x0 = -seg * 1.5 + i * seg
+        for sx in (-0.5, 0.5):
+            px = x0 + seg * sx
+            sl = rng.uniform(-0.02, 0.02)
+            b.box(px - 0.055 + sl, -0.18, -0.055, px + 0.055 + sl, 1.02, 0.055, C_BARK_D)
+            b.box(px - 0.068 + sl, 1.02, -0.068, px + 0.068 + sl, 1.08, 0.068, C_BARK)
+        for y in (0.34, 0.74):
+            b.box(x0 - seg * 0.5 + 0.03, y - 0.055, -0.036, x0 + seg * 0.5 - 0.03, y + 0.055, 0.036,
+                  sh(C_BARK, 1.04))
+    return b, "qt_fence"
+
+
+def build_fence_gate(seed=71):
+    rng = random.Random(seed)
+    b = Q.QB()
+    for sx in (-1, 1):
+        b.box(sx * 0.94 - 0.075, -0.20, -0.075, sx * 0.94 + 0.075, 1.22, 0.075, C_BARK_D)
+        b.box(sx * 0.94 - 0.09, 1.22, -0.09, sx * 0.94 + 0.09, 1.29, 0.09, C_BARK)
+    # 门扇（两片，半开）
+    for sgn in (-1, 1):
+        ang = math.radians(28 * sgn)
+        ca, sa = math.cos(ang), math.sin(ang)
+        for y in (0.42, 0.82):
+            p0 = (0.0, y, 0.0)
+            p1 = (0.0, y, 0.0)
+            b.beam((sgn * 0.06, y, 0.0), (sgn * 0.06 + sgn * 0.78 * ca, y, 0.78 * sa),
+                   0.045, sh(C_BARK, 1.02))
+        b.beam((sgn * 0.06, 0.42, 0.0), (sgn * 0.06 + sgn * 0.78 * ca, 0.82, 0.78 * sa), 0.038, C_BARK_D)
+    b.box(-0.10, 0.52, -0.02, 0.10, 0.56, 0.06, C_STONE_L)
+    return b, "qt_fence_gate"
+
+
+def build_fire(seed=73):
+    """篝火：石头圈 + 交叉柴 + 火苗。"""
+    rng = random.Random(seed)
+    b = Q.QB()
+    for i in range(9):
+        a = i * math.tau / 9.0
+        r = 0.62
+        hexa(b, block_pts(math.cos(a) * r, math.sin(a) * r, -0.06, 0.16, 0.13, 0.12, a, rng,
+                          jag=0.20, top=0.76), sh(C_STONE, 0.94 + rng.uniform(0, 0.18)))
+    for i in range(4):
+        a = i * math.tau / 4.0 + 0.4
+        b.beam((math.cos(a) * 0.52, 0.10, math.sin(a) * 0.52),
+               (math.cos(a) * 0.06, 0.44, math.sin(a) * 0.06), 0.055, C_BARK_D)
+    # 火苗：三层锥方台
+    for (y0, y1, r0, r1, col) in ((0.28, 0.62, 0.17, 0.10, C_LIT),
+                                  (0.62, 0.86, 0.10, 0.05, sh(C_LIT, 1.06)),
+                                  (0.86, 0.99, 0.05, 0.012, sh(C_LIT, 1.12))):
+        slab(b, 0, 0, y0, y1, r0, r1, 0.6, col, r0z=r0, r1z=r1)
+    return b, "qt_fire"
+
+
+def build_dryrack(seed=79):
+    """晾架：两立柱 + 顶横杆 + 三片垂布。"""
+    b = Q.QB()
+    for sx in (-1, 1):
+        b.box(sx * 0.86 - 0.055, -0.16, -0.055, sx * 0.86 + 0.055, 1.78, 0.055, C_BARK_D)
+        b.box(sx * 0.86 - 0.075, 1.78, -0.075, sx * 0.86 + 0.075, 1.86, 0.075, C_BARK)
+    b.beam((-0.86, 1.70, 0.0), (0.86, 1.70, 0.0), 0.045, C_BARK)
+    for i in range(3):
+        x = -0.52 + i * 0.52
+        w = 0.19
+        y0, y1 = 0.42, 1.68
+        col = sh(C_CLOTH, 0.88 + 0.10 * i)
+        b.box(x - w, y0, -0.028, x + w, y1, 0.028, col)
+        b.box(x - w, y0 - 0.06, -0.032, x + w, y0 + 0.02, 0.032, sh(col, 0.90))
+    return b, "qt_dryrack"
+
+
+def build_totem(seed=83):
+    """图腾柱：3 段层叠面具 + 两侧翼板 + 顶饰。"""
+    b = Q.QB()
+    b.box(-0.24, -0.16, -0.24, 0.24, 0.22, 0.24, C_BARK_D)
+    y = 0.22
+    for i in range(3):
+        h = 0.62
+        w = 0.26 - i * 0.02
+        col = sh(C_BARK, 0.92 + 0.10 * i)
+        b.box(-w, y, -w * 0.9, w, y + h, w * 0.9, col)
+        # 面部：眉脊 / 眼 / 鼻 / 嘴
+        b.box(-w * 0.86, y + h * 0.62, -w * 1.06, w * 0.86, y + h * 0.74, -w * 0.84, C_BARK_D)
+        b.box(-w * 0.52, y + h * 0.40, -w * 1.14, -w * 0.12, y + h * 0.56, -w * 0.80, C_STONE_L)
+        b.box(w * 0.12, y + h * 0.40, -w * 1.14, w * 0.52, y + h * 0.56, -w * 0.80, C_STONE_L)
+        b.box(-w * 0.14, y + h * 0.24, -w * 1.30, w * 0.14, y + h * 0.60, -w * 0.82, sh(C_BARK_L, 1.0))
+        b.box(-w * 0.44, y + h * 0.08, -w * 1.10, w * 0.44, y + h * 0.22, -w * 0.82, C_BARK_D)
+        y += h + 0.03
+    # 顶饰：斜出的角
+    for sx in (-1, 1):
+        b.beam((sx * 0.18, y, 0.0), (sx * 0.46, y + 0.42, 0.10), 0.048, C_STONE_L)
+    # 两侧翼板
+    for sx in (-1, 1):
+        for i in range(2):
+            yy = 0.9 + i * 0.9
+            b.box(sx * 0.28, yy, -0.04, sx * 0.86, yy + 0.62, 0.04, sh(C_CLOTH, 0.86 + 0.12 * i))
+    return b, "qt_totem"
+
+
+def build_bridge(seed=89):
+    """小桥：7 块横板 + 两侧纵梁 + 4 根栏杆柱。"""
+    b = Q.QB()
+    span, wd = 2.4, 0.62
+    for i in range(7):
+        x0 = -span * 0.5 + i * span / 7.0
+        b.box(x0 + 0.03, 0.16, -wd, x0 + span / 7.0 - 0.03, 0.24, wd, sh(C_BARK, 0.94 + 0.06 * (i % 2)))
+    for sz in (-1, 1):
+        b.box(-span * 0.5 - 0.10, 0.04, sz * (wd - 0.04), span * 0.5 + 0.10, 0.18, sz * wd, C_BARK_D)
+        for sx in (-1, 1):
+            px = sx * (span * 0.5 - 0.10)
+            b.box(px - 0.045, 0.24, sz * (wd - 0.09), px + 0.045, 0.92, sz * (wd - 0.02), C_BARK_D)
+        b.beam((-span * 0.5 + 0.10, 0.86, sz * (wd - 0.06)),
+               (span * 0.5 - 0.10, 0.86, sz * (wd - 0.06)), 0.035, C_BARK)
+    return b, "qt_bridge"
+
+
+def build_ladder(seed=97):
+    """独木梯：一根带刻槽的斜木 + 4 级踏杆。"""
+    b = Q.QB()
+    b.beam((0.0, -0.10, 0.0), (0.10, 2.05, 0.0), 0.062, C_BARK_D)
+    for i in range(4):
+        y = 0.42 + i * 0.44
+        t = (y + 0.10) / 2.15
+        b.box(-0.20, y - 0.028, -0.028, 0.24, y + 0.028, 0.028, sh(C_BARK, 0.94 + 0.06 * (i % 2)))
+    return b, "qt_ladder"
+
+
+# ══════════════════════════════════════════════════════════════════
+# 地面片：单色大块（4×4 四边，仅低频分档）
+# ══════════════════════════════════════════════════════════════════
+def build_tile(seed=101, kind="grass"):
+    rng = random.Random(seed)
+    b = Q.QB()
+    S, N = 3.0, 2
+    step = S / N
+    base = C_GRASS if kind == "grass" else (C_SOIL if kind == "soil" else C_STONE)
+    for i in range(N):
+        for j in range(N):
+            x0 = -S * 0.5 + i * step
+            z0 = -S * 0.5 + j * step
+            k = 0.94 + 0.12 * ((i * 3 + j * 5) % 3) / 2.0
+            b.quad(b.v(x0, 0.0, z0), b.v(x0 + step, 0.0, z0),
+                   b.v(x0 + step, 0.0, z0 + step), b.v(x0, 0.0, z0 + step), sh(base, k))
+    return b, "qt_tile_" + kind
+
+
+# ══════════════════════════════════════════════════════════════════
+# 主流程
+# ══════════════════════════════════════════════════════════════════
+BUILDERS = [
+    ("tree_broad", build_tree_broad),
+    ("tree_conifer", build_tree_conifer),
+    ("tree_young", build_tree_young),
+    ("tree_snag", build_tree_snag),
+    ("hut_cottage", lambda: build_hut(seed=3)),
+    ("hut_long", build_hut_long),
+    ("shed", build_shed),
+    ("rock_a", build_rock_a),
+    ("rock_b", build_rock_b),
+    ("rock_c", build_rock_c),
+    ("grass", lambda: build_grass(seed=41, n=9, h=0.52)),
+    ("grass_tall", build_grass_tall),
+    ("shrub", build_shrub),
+    ("fern", build_fern),
+    ("flower", build_flower),
+    ("deadwood", build_deadwood),
+    ("fence", build_fence),
+    ("fence_gate", build_fence_gate),
+    ("fire", build_fire),
+    ("dryrack", build_dryrack),
+    ("totem", build_totem),
+    ("bridge", build_bridge),
+    ("ladder", build_ladder),
+    ("tile_grass", lambda: build_tile(seed=101, kind="grass")),
+    ("tile_soil", lambda: build_tile(seed=103, kind="soil")),
+    ("tile_stone", lambda: build_tile(seed=107, kind="stone")),
+]
+
+bpy.ops.object.select_all(action='SELECT')
+bpy.ops.object.delete()
+MAT = Q.qmat("QuadVCOL", rough=0.94)
+
+made = []
+for key, fn in BUILDERS:
+    if ONLY and ONLY != key:
+        continue
+    b, name = fn()
+    ob = Q.build(name, b, MAT)
+    qn = len(b.q)
+    mn = [min(p[i] for p in b.pos) for i in range(3)]
+    mx = [max(p[i] for p in b.pos) for i in range(3)]
+    print(f"[build] {key:12s} quads={qn:5d} tris={qn*2:5d} verts={len(b.pos):6d} "
+          f"size=({mx[0]-mn[0]:.2f},{mx[1]-mn[1]:.2f},{mx[2]-mn[2]:.2f})")
+    made.append((key, name, ob))
+
+for key, name, ob in made:
+    glb = os.path.join(EXPORT_DIR, name + ".glb")
+    ok = Q.export_glb(glb, [ob])
+    s = os.path.getsize(glb) if os.path.exists(glb) else 0
+    print(f"[export] {glb} ok={ok} bytes={s}")
+
+print(f"[done] assets={len(made)} dir={EXPORT_DIR}")

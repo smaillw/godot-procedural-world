@@ -1,0 +1,1980 @@
+"""简约块面风格 · 全资产集生成器（v3）。
+
+约束（对齐参考视频的画法）：
+  * 纯四边形：from_pydata 只喂 4 顶点环，无三角化、无 Subdivision、无 Boolean
+  * 逐面顶点色：per-loop FLOAT_COLOR，domain=CORNER，一面一色
+  * 全平直着色：use_smooth=False，不碰 Auto Smooth
+  * 零贴图 / 零 UV / 零法线贴图
+
+用法：
+  blender.exe --background --factory-startup --python build_quad_set.py -- --export <dir> [--only tree_a]
+
+风格规则（写进 quad-style-spec.md）：
+  1. 一个结构面 = 一个色块，界面上不画缝、不描边
+  2. 明度只分 3 档（背光 0.72 / 正面 1.00 / 受光 1.14），不逐面随机抖动
+  3. 剪影优先：远看 20 m 能认出类别
+  4. 三角预算：树 ≤1500、屋 ≤2200、石 ≤300、植被 ≤120、道具 ≤600
+"""
+import sys, os, math, random
+import bpy
+from mathutils import Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import quad_lib as Q
+
+ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+
+
+def arg(name, default=None):
+    if name in ARGS:
+        i = ARGS.index(name)
+        if i + 1 < len(ARGS):
+            return ARGS[i + 1]
+    return default
+
+
+EXPORT_DIR = arg("--export", r"D:\游戏\建模\godot\assets\quad")
+ONLY = arg("--only", "")
+os.makedirs(EXPORT_DIR, exist_ok=True)
+
+# ══════════════════════════════════════════════════════════════════
+# 色板（12 色，全部先去饱和再分档）
+# ══════════════════════════════════════════════════════════════════
+C_BARK_D = Q.hexc("#33291F")
+C_BARK = Q.hexc("#57422F")
+C_BARK_L = Q.hexc("#8A6B4A")
+C_STONE_D = Q.hexc("#4E4E5C")
+C_STONE = Q.hexc("#767585")
+C_STONE_L = Q.hexc("#A3A1AE")
+# v9j：石族暖色（等线性相对亮度替换，只搬色相 240->34，明暗阶梯一分不改）。
+# 单独起一族而不是直接改 C_STONE_*：C_STONE_L 还被 build_totem 拿去画神像的
+# 两只眼睛（:883/:884）和两条手臂（:890），那是"石色"以外的人脸识别点，
+# 一起暖化会让眼睛变成木头色、整张脸读成空白。
+C_STONE_W_D = Q.hexc("#564E43")   # <- #4E4E5C  lum 0.078412 -> 0.078325 (-0.11%)
+C_STONE_W = Q.hexc("#887358")     # <- #767585  lum 0.182676 -> 0.182003 (-0.37%)
+C_STONE_W_L = Q.hexc("#B79F7F")   # <- #A3A1AE  lum 0.363323 -> 0.363959 (+0.18%)
+C_ROOF_D = Q.hexc("#333A48")
+C_ROOF = Q.hexc("#4B5566")
+C_PLASTER = Q.hexc("#E6D9C2")
+C_LEAF_D = Q.hexc("#27463A")
+C_LEAF = Q.hexc("#3C6B4C")
+C_LEAF_L = Q.hexc("#64975C")
+C_SOIL = Q.hexc("#6A5138")
+C_GRASS = Q.hexc("#5C7F35")
+C_LIT = Q.hexc("#FFB86B")
+C_CLOTH = Q.hexc("#A87C55")
+C_BERRY = Q.hexc("#B0392F")  # 浆果专用红：C_LIT 暖橙在实机偏棕，果/枝分不开
+# 狼/兽毛暖灰（v15）：原 C_STONE 家族 hue=240-249 落在 spec_audit G14 的
+# 180-300 违禁带里，狼 85.1% 顶点被判冷紫。这四色色相≈33 度、明度与旧的
+# 完全相等（dL<1e-4），换上去只动色温不动明暗。改石族时可复用这一族。
+C_FUR_D = Q.hexc("#56514A")   # 暗部（原 sh(C_STONE_D,1.06) 等明度）
+C_FUR = Q.hexc("#78746E")     # 主色（原 sh(C_STONE,0.96) 等明度）
+C_FUR_L = Q.hexc("#7F7B77")   # 亮部（原 sh(C_STONE,1.10) 等明度）
+C_FUR_M = Q.hexc("#59544E")   # 吻部/细节（原 sh(C_STONE_D,1.15) 等明度）
+
+
+def sh(c, k):
+    return tuple(min(1.0, x * k) for x in c)
+
+
+# 三档明度（背光 / 正面 / 受光）
+D, F, L = 0.58, 1.00, 1.24
+
+
+def hexa(b, pts, col, face_shade=(0.72, 1.00, 1.20, 0.86, 1.30, 0.64)):
+    """不规则六面体：8 角点 → 6 四边形（硬边块）。"""
+    v = [b.v(*p) for p in pts]
+    faces = [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4),
+             (3, 7, 6, 2), (0, 4, 7, 3), (1, 2, 6, 5)]
+    for f, k in zip(faces, face_shade):
+        b.quad(v[f[0]], v[f[1]], v[f[2]], v[f[3]], sh(col, k))
+
+
+def block_pts(cx, cz, y0, y1, rx, rz, yaw, rng, jag=0.18, lean=(0.0, 0.0), top=1.0):
+    cs, sn = math.cos(yaw), math.sin(yaw)
+    out = []
+    for (sx, sz, yy, tp, ln) in ((-1, -1, y0, 1.0, 0.0), (1, -1, y0, 1.0, 0.0),
+                                 (1, 1, y0, 1.0, 0.0), (-1, 1, y0, 1.0, 0.0),
+                                 (-1, -1, y1, top, 1.0), (1, -1, y1, top, 1.0),
+                                 (1, 1, y1, top, 1.0), (-1, 1, y1, top, 1.0)):
+        jx = rng.uniform(-jag, jag) * rx
+        jz = rng.uniform(-jag, jag) * rz
+        jy = rng.uniform(-jag, jag) * (y1 - y0) * 0.28
+        lx = rx * sx * tp + jx + lean[0] * ln
+        lz = rz * sz * tp + jz + lean[1] * ln
+        out.append((cx + cs * lx - sn * lz, yy + jy, cz + sn * lx + cs * lz))
+    return out
+
+
+def slab(b, cx, cz, y0, y1, r0, r1, yaw, col, dx=0.0, dz=0.0, r0z=None, r1z=None):
+    """带旋向的矩形台（6 面）：树干 / 树冠瓣 / 台基。上下各按明度分档。"""
+    cs, sn = math.cos(yaw), math.sin(yaw)
+    a0, c0 = r0, (r0 if r0z is None else r0z)
+    a1, c1 = r1, (r1 if r1z is None else r1z)
+
+    def ring(y, aa, cc, ox, oz):
+        return [b.v(cx + ox + cs * pa * aa - sn * pc * cc,
+                    y,
+                    cz + oz + sn * pa * aa + cs * pc * cc)
+                for (pa, pc) in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    lo, hi = ring(y0, a0, c0, 0.0, 0.0), ring(y1, a1, c1, dx, dz)
+    for i in range(4):
+        j = (i + 1) % 4
+        # 左右两个朝向用不同明度 → 读作受光/背光面
+        b.quad(lo[i], hi[i], hi[j], lo[j], sh(col, 0.74 if i in (1,) else (1.16 if i == 3 else F)))
+    b.quad(lo[0], lo[3], lo[2], lo[1], sh(col, 0.50))
+    b.quad(hi[0], hi[1], hi[2], hi[3], sh(col, 1.26))
+
+
+# ══════════════════════════════════════════════════════════════════
+# 树：4 变体（阔叶 / 针叶 / 幼树 / 枯木）
+# ══════════════════════════════════════════════════════════════════
+def tree_body(rng, height=8.0, segs=4, r_bot=0.42, r_top=0.13, lean=0.10,
+              buttress=True):
+    """锥方台树干：segs 段，逐段收分 + 轻微偏斜。返回 (b, 顶端位置, 顶端半径, 分叉高度)。
+    buttress=False 时不做板根（细干树种如桦树用）。"""
+    b = Q.QB()
+    y = -0.45
+    top = r_bot
+    xoff = 0.0
+    fork_y = height * 0.52
+    for i in range(segs):
+        t0 = i / segs
+        t1 = (i + 1) / segs
+        y0 = -0.45 + (height + 0.45) * t0
+        y1 = -0.45 + (height + 0.45) * t1
+        r0 = r_bot + (r_top - r_bot) * t0
+        r1 = r_bot + (r_top - r_bot) * t1
+        dx = lean * (t1 - t0)
+        col = C_BARK_D if t0 < 0.16 else (C_BARK if t0 < 0.55 else C_BARK_L)
+        slab(b, xoff, 0.0, y0, y1, r0, r1, 0.0, col, dx=dx)
+        xoff += dx
+        top = r1
+    # 板根：4 根贴地斜撑（细干树种可关）
+    if buttress:
+        for i in range(4):
+            a = i * math.tau * 0.25 + math.pi * 0.28
+            ex, ez = math.cos(a), math.sin(a)
+            slab(b, ex * r_bot * 1.15, ez * r_bot * 1.15, -0.40, 0.34, r_bot * 0.52, r_bot * 0.30, a,
+                 sh(C_BARK_D, 0.96), dx=ex * 0.20, dz=ez * 0.20,
+                 r0z=r_bot * 0.86, r1z=r_bot * 0.52)
+    return b, Vector((xoff, y, 0.0)), top, fork_y
+
+
+def add_limbs(b, rng, fork_y, top_r, n=4, spread=1.7, rise=1.5):
+    """主枝：从树干中段向斜上出枝（两段方台拼一根近斜梁）。返回枝端列表。"""
+    tips = []
+    for i in range(n):
+        a = i * math.tau / n + rng.uniform(-0.2, 0.2)
+        rad = spread * rng.uniform(0.82, 1.15)
+        ex, ez = math.cos(a), math.sin(a)
+        y_tip = fork_y + rise * rng.uniform(0.82, 1.15)
+        mx, mz = ex * rad * 0.52, ez * rad * 0.52
+        my = fork_y + rise * 0.52
+        slab(b, ex * top_r * 1.2, ez * top_r * 1.2, fork_y - 0.35, my, top_r * 1.5, top_r * 1.15, a,
+             sh(C_BARK, 1.02), dx=mx - ex * top_r * 1.2, dz=mz - ez * top_r * 1.2)
+        slab(b, mx, mz, my, y_tip, top_r * 1.15, top_r * 0.82, a, sh(C_BARK, 1.08),
+             dx=ex * rad * 0.48, dz=ez * rad * 0.48)
+        tips.append((ex * rad, y_tip, ez * rad))
+    return tips
+
+
+def canopy_lobes(b, rng, lobes, amp=0.24, res=2, shell=10, shell_k=0.46):
+    """冠：每团 = 1 个内芯球 + shell 个外壳球（方案 E「球簇」）。
+
+    内芯用 res=2（每面 2×2 格、接近球）撑住体积，避免从缝隙看穿到背面；
+    外壳球按斐波那契球面均布、球心内收 40~66%、半径 0.62~1.12 倍浮动，
+    所以外壳互相重叠并压进内芯 —— 轮廓读作「一串大小不一的鼓包」，
+    而不是散开的碎块（实测对比：整团单球太平、交叉卡片像碎纸、
+    外缘撒叶片像菜蓟，只有球簇既保体积又有颗粒感）。
+    外壳用 res=1（6 面）：它们小且嵌在内芯里，看不出是方块，还省一半三角。
+    """
+    core_res = 2 if res > 2 else res
+    for (cx, cy, cz, rad, sq, col) in lobes:
+        b.lump((cx, cy, cz), rad * 0.80, rng, res=core_res,
+               squash=sq * 0.94, amp=min(0.18, amp),
+               col_top=sh(col, 0.92), col_bot=sh(col, 0.70))
+        for k in range(shell):
+            # 斐波那契球面：t 均匀铺开 + 黄金角，避免出现明显的环带
+            t = (k + rng.uniform(0.15, 0.85)) / shell
+            uy = 1.0 - 2.0 * t
+            rxy = math.sqrt(max(0.0, 1.0 - uy * uy))
+            ph = k * 2.399963 + rng.uniform(-0.35, 0.35)
+            ux, uz = math.cos(ph) * rxy, math.sin(ph) * rxy
+            rr = rad * shell_k * rng.uniform(0.62, 1.12)
+            g = rng.uniform(0.40, 0.66)
+            c2 = sh(col, 0.88 + 0.32 * (0.5 + 0.5 * uy))
+            b.lump((cx + ux * rad * g, cy + uy * rad * sq * g,
+                    cz + uz * rad * g), rr, rng, res=1,
+                   squash=rng.uniform(0.78, 1.02), amp=0.22,
+                   col_top=c2, col_bot=sh(col, 0.70))
+    b.weld(1e-4)
+    return b
+
+
+def _canopy_relief(b, start, rng, lobes, base_y=6.0):
+    """树冠的细尺度层次：按朝向与高度统一分色。
+
+    不对每一面随机抖动——那会把整棵树打碎成斑点。这里只给受光的上表面
+    加亮、底面压低；颗粒感本身由 canopy_lobes 的外壳球提供，这里只补一层
+    宏观的明暗梯度（0.86~1.08），避免把球簇各自的明暗差异压平。
+    """
+    for i in range(start, len(b.q)):
+        a, b_, c, d, col = b.q[i]
+        p = [b.pos[j] for j in (a, b_, c, d)]
+        # Blender 空间是 (x, depth, height)
+        cy = sum(v[2] for v in p) * 0.25
+        top = max(lobes, key=lambda l: l[1] + l[3] * l[4])
+        t = max(0.0, min(1.0, (cy - base_y) / max(0.1, top[1] + top[3] * top[4] - base_y)))
+        dx, dz = p[1][0] - p[0][0], p[1][1] - p[0][1]
+        ex, ez = p[3][0] - p[0][0], p[3][1] - p[0][1]
+        dy, ey = p[1][2] - p[0][2], p[3][2] - p[0][2]
+        ny = dz * ex - dx * ez
+        ny = abs(ny) / max(1e-6, math.sqrt(dx * dx + dy * dy + dz * dz))
+        k = 0.86 + 0.22 * t + (0.06 if ny > 0.45 else -0.03)
+        b.q[i] = (a, b_, c, d, tuple(min(1.0, v * k) for v in col))
+
+
+def build_tree_broad(seed=7):
+    """阔叶树：有根部扩张的树干、四向枝杈和层次分明的叶冠。"""
+    rng = random.Random(seed)
+    b, top_pos, top_r, fork_y = tree_body(
+        rng, height=6.9, segs=5, r_bot=0.39, r_top=0.13, lean=0.18)
+    add_limbs(b, rng, fork_y, top_r, n=4, spread=1.9, rise=1.8)
+    start = len(b.q)
+    lobes = [
+        # (x, height, z, radius, squash, base color)
+        (0.00, 6.10, 0.00, 2.05, 0.92, C_LEAF_D),
+        (1.72, 6.72, 0.55, 1.52, 0.98, C_LEAF),
+        (-1.64, 6.68, -0.60, 1.50, 1.00, C_LEAF),
+        (0.42, 6.65, 1.58, 1.36, 0.88, C_LEAF),
+        (-0.36, 7.05, -1.48, 1.38, 0.96, C_LEAF),
+        (0.76, 7.82, 0.20, 1.28, 1.00, C_LEAF_L),
+        (-0.62, 8.22, 0.18, 0.94, 0.92, C_LEAF_L),
+    ]
+    canopy_lobes(b, rng, lobes, amp=0.24, res=3)
+    _canopy_relief(b, start, rng, lobes)
+    b.weld(1e-4)
+    return b, "qt_tree_broad"
+
+
+def build_tree_conifer(seed=17):
+    """针叶树：裸露的斑纹树干 + 多层下垂叶枝（细方梁拼的针叶，不用大体积块）。"""
+    rng = random.Random(seed)
+    b = Q.QB()
+    H = 10.1
+    # 树干：逐段错缝 + 两色拼接（深浅相间的竖条），避免纯色大平板。
+    trunk = [(-0.42, 2.2, 0.30, 0.24), (2.2, 5.2, 0.24, 0.16),
+             (5.2, 8.2, 0.16, 0.06), (8.2, H, 0.06, 0.03)]
+    for i, (y0, y1, r0, r1) in enumerate(trunk):
+        slab(b, 0.04 * i, -0.03 * i, y0, y1, r0, r1, 0.10, C_BARK_D)
+        # 浅色皮：窄一点、转 45°，只包住半边，形成深浅相间的树干纹路。
+        slab(b, 0.04 * i + 0.05, -0.03 * i, y0 + 0.1, y1 - 0.15,
+             r0 * 0.62, r1 * 0.62, 0.10 + 0.785 * (i % 2) + i * 0.3,
+             sh(C_BARK, 1.06 if i % 2 else 0.92), dx=0.02)
+    # 从叶层下面伸出的两根斜枝，剪影有变化。
+    slab(b, 0.05, 0.0, 3.4, 4.3, 0.09, 0.05, 2.2,
+         sh(C_BARK, 1.10), dx=1.0, dz=0.30)
+    slab(b, 0.09, 0.02, 5.6, 6.3, 0.07, 0.04, 4.1,
+         sh(C_BARK, 1.10), dx=-0.85, dz=0.22)
+    # 叶：多层下垂枝——每根枝由「平伸前段 + 下折末段 + 端尖亮针」三根细方梁
+    # 拼成，层内枝条加密到互相搭接，读作一摞针叶层，半透空气感。
+    layers = [(2.3, 2.55, 2.62), (4.4, 2.15, 2.30), (6.2, 1.55, 1.72),
+              (8.3, 0.75, 1.00)]
+    for li, (cy, r_in, r_out) in enumerate(layers):
+        n = 7 + li * 2
+        col = sh(C_LEAF_D, 0.95 + (cy / H) * 0.34)
+        for k in range(n):
+            a = math.tau * k / n + li * 0.55 + rng.uniform(-0.10, 0.10)
+            ca, sa = math.cos(a), math.sin(a)
+            rad = r_out * rng.uniform(0.92, 1.06)
+            droop = rng.uniform(0.22, 0.40)
+            hw = rng.uniform(0.10, 0.16)
+            mid = r_in + (rad - r_in) * 0.55
+            # 平伸前段（枝基）
+            b.beam((ca * r_in * 0.30, cy + 0.10, sa * r_in * 0.30),
+                   (ca * mid, cy + 0.02, sa * mid), hw, sh(col, 1.04))
+            # 微垂末段（叶梢轻微下垂）
+            b.beam((ca * mid, cy + 0.02, sa * mid),
+                   (ca * rad, cy - droop, sa * rad), hw * 0.78,
+                   sh(col, 0.92))
+            # 端尖一撮更亮的短针
+            b.beam((ca * rad, cy - droop, sa * rad),
+                   (ca * (rad + 0.30), cy - droop - 0.12,
+                    sa * (rad + 0.30)), hw * 0.40, sh(col, 1.20))
+            # 次级短枝：从枝中段斜出一根，填层内空隙
+            if k % 2 == 0:
+                a2 = a + rng.uniform(0.35, 0.7) * (1 if k % 4 else -1)
+                c2, s2 = math.cos(a2), math.sin(a2)
+                r2 = mid * rng.uniform(0.55, 0.75)
+                b.beam((ca * mid, cy + 0.02, sa * mid),
+                       (c2 * r2, cy - droop * 0.6, s2 * r2), hw * 0.55,
+                       sh(col, 0.98))
+    b.weld(1e-4)
+    return b, "qt_tree_conifer"
+
+
+def build_tree_young(seed=23):
+    """幼树：略弯的细干、低分枝和不对称的五团小冠。"""
+    rng = random.Random(seed)
+    b, top_pos, top_r, fork_y = tree_body(
+        rng, height=3.7, segs=4, r_bot=0.15, r_top=0.055, lean=0.20)
+    add_limbs(b, rng, 1.65, top_r, n=3, spread=0.72, rise=0.90)
+    start = len(b.q)
+    lobes = [
+        (0.02, 3.25, 0.00, 0.98, 0.95, C_LEAF),
+        (0.73, 3.62, 0.22, 0.67, 0.96, sh(C_LEAF_L, 1.10)),
+        (-0.61, 3.48, -0.28, 0.62, 0.96, C_LEAF_D),
+        (0.12, 3.62, -0.68, 0.57, 0.92, sh(C_LEAF, 1.18)),
+        (0.23, 4.02, 0.16, 0.60, 0.96, C_LEAF_L),
+    ]
+    canopy_lobes(b, rng, lobes, amp=0.22, res=2)
+    _canopy_relief(b, start, rng, lobes, base_y=2.8)
+    b.weld(1e-4)
+    return b, "qt_tree_young"
+
+
+def build_tree_snag(seed=29):
+    """枯木：偏折主干、高低残枝、斜切断口与浅色木质截面。"""
+    rng = random.Random(seed)
+    b = Q.QB()
+    H = 5.3
+    # 主干用手工方台而非 tree_body（板根另做，断口要自己控制形状）。
+    seg = [(-0.35, 0.34, 0.30), (0.34, 1.55, 0.26), (1.55, 3.05, 0.20),
+           (3.05, 4.45, 0.14), (4.45, H, 0.085)]
+    xo = 0.0
+    lean_a = 0.10
+    for i, (y0, y1, r) in enumerate(seg):
+        col = C_BARK_D if y0 < 0.6 else (C_BARK if y0 < 3.0 else C_BARK_L)
+        dx = lean_a * (0.14 if i >= 2 else 0.05)
+        slab(b, xo, 0.0, y0, y1, r, r * (0.62 if y1 >= H else 1.0),
+             0.06 * i, col, dx=dx)
+        xo += dx
+    # 断口：宽而平的浅色木质截面（两级错台），读作「劈断的年轮」而不是笔尖。
+    slab(b, xo + 0.02, 0.02, H, H + 0.13, 0.155, 0.13, 0.35,
+         sh(C_BARK_L, 1.42), dx=0.05)
+    slab(b, xo + 0.06, 0.03, H + 0.13, H + 0.24, 0.09, 0.115, 0.62,
+         sh(C_BARK_L, 1.22), dx=0.03)
+    # 残枝：三根高低错落的断枝（端口也用浅色小截面）。
+    for (a, y0, ln, r0) in ((0.7, 1.9, 1.25, 0.09), (2.5, 2.6, 1.05, 0.075),
+                            (4.4, 3.4, 0.85, 0.06)):
+        ex, ez = math.cos(a), math.sin(a)
+        my = y0 + ln * 0.55
+        slab(b, ex * 0.06, ez * 0.06, y0, my, r0 * 1.3, r0, a,
+             sh(C_BARK, 1.05), dx=ex * ln * 0.55, dz=ez * ln * 0.55)
+        slab(b, ex * ln * 0.55, ez * ln * 0.55, my, y0 + ln, r0, r0 * 0.5, a,
+             sh(C_BARK_L, 1.18), dx=ex * ln * 0.45, dz=ez * ln * 0.45)
+    # 根部扩张：五块矮板根，颜色与树干下段一致（不是黑底座）。
+    for i in range(5):
+        a = i * math.tau * 0.2 + 0.5
+        ex, ez = math.cos(a), math.sin(a)
+        slab(b, ex * 0.30, ez * 0.30, -0.35, 0.28, 0.13, 0.07, a,
+             sh(C_BARK, 0.98), dx=ex * 0.14, dz=ez * 0.14,
+             r0z=0.20, r1z=0.09)
+    b.weld(1e-4)
+    return b, "qt_tree_snag"
+
+
+def build_tree_palm(seed=53):
+    """棕榈树：细高弯干 + 顶部一圈下垂棕榈叶（frond 薄叶片，不是块）。"""
+    rng = random.Random(seed)
+    b = Q.QB()
+    H = 7.4
+    # 弯干：四段小方台，整体向 +x 倾 0.55
+    segs = [(0.0, 1.9, 0.24, 0.20), (1.9, 3.8, 0.20, 0.16),
+            (3.8, 5.6, 0.16, 0.12), (5.6, H, 0.12, 0.10)]
+    xo = 0.0
+    for i, (y0, y1, r0, r1) in enumerate(segs):
+        col = C_BARK_D if i == 0 else (C_BARK if i < 3 else C_BARK_L)
+        slab(b, xo, 0.0, y0, y1, r0, r1, 0.18, col,
+             dx=0.42 / len(segs) * (i + 1))
+        xo += 0.42 / len(segs) * (i + 1)
+    # 叶冠：两层 frond，外圈 8 片平展下垂（pitch 0.5）、内圈 5 片更陡（0.95），
+    # 顶心 3 片新叶近垂直；叶片薄（hw 0.10~0.14）才有「叶」的观感。
+    tx, tz = xo, 0.0
+    col_a, col_b = C_LEAF, sh(C_LEAF_L, 1.06)
+    for k in range(11):
+        a = math.tau * k / 11.0 + 0.2
+        b.frond(tx, H - 0.20, tz, a, 0.50, rng.uniform(2.6, 3.1),
+                0.20, col_a, rng=rng)
+    # 中层：略陡、略短，填外圈之间的空隙
+    for k in range(8):
+        a = math.tau * k / 8.0 + 0.55
+        b.frond(tx, H + 0.02, tz, a, 0.78, rng.uniform(1.9, 2.4),
+                0.17, sh(col_a, 0.94), rng=rng)
+    for k in range(5):
+        a = math.tau * k / 5.0 + 0.9
+        b.frond(tx, H + 0.10, tz, a, 0.95, rng.uniform(1.5, 1.9),
+                0.14, col_b, rng=rng)
+    for k in range(3):
+        a = math.tau * k / 3.0
+        b.frond(tx, H + 0.18, tz, a, 1.35, 1.2, 0.10,
+                sh(C_LEAF_L, 1.12), rng=rng)
+    # 树干顶部一节浅色叶柄环（比叶心低，不再包住叶）。
+    slab(b, tx, tz, H - 0.75, H - 0.45, 0.135, 0.115, 0.5,
+         sh(C_BARK_L, 1.12))
+    # 叶心补两团小球：叶柄交汇处原本是空的，从下方看得见树干断面；
+    # 塞两团小叶心（比外圈叶短）把顶封住，同时给叶片一个落点。
+    for k, (dy, rr) in enumerate(((0.10, 0.42), (0.34, 0.30))):
+        b.lump((tx, H + dy, tz), rr, rng, res=1, squash=0.72, amp=0.16,
+               col_top=sh(C_LEAF_L, 1.10), col_bot=sh(C_LEAF, 0.86))
+    b.weld(1e-4)
+    return b, "qt_tree_palm"
+
+
+def build_tree_birch(seed=59):
+    """桦树：白干黑纹、细高、小而亮的碎叶冠。"""
+    rng = random.Random(seed)
+    b = Q.QB()
+    H = 7.6
+    r_bot, r_top = 0.17, 0.06
+    # 桦树皮不能用「白底 slab + 更宽的黑纹 slab」叠：两块方台转了不同角度，
+    # 黑纹的四个角会从白底里穿出来，变成几根竖直黑条（实测就是这样）。
+    # 改成真正的分段树干：白段之间插一圈同半径的深色环带，读作横向黑纹。
+    y = -0.42
+    i = 0
+    while y < H:
+        t0 = (y + 0.42) / (H + 0.42)
+        # 白段长、黑纹短且不等距：0.72~1.05 m 白 + 0.09~0.16 m 深纹，
+        # 等距等宽的环带会读成斑马纹/邮箱柱（第一版就是那样）。
+        dark = (i % 2 == 1)
+        seg_h = rng.uniform(0.09, 0.17) if dark else rng.uniform(0.72, 1.05)
+        y1 = min(H, y + seg_h)
+        t1 = (y1 + 0.42) / (H + 0.42)
+        r0 = r_bot + (r_top - r_bot) * t0
+        r1 = r_bot + (r_top - r_bot) * t1
+        col = sh(C_BARK_D, rng.uniform(1.02, 1.16)) if dark \
+            else sh(C_PLASTER, rng.uniform(0.88, 0.96))
+        # 白段每段转个角度，黑纹不转 —— 相邻段的棱线错开，树干才有转折感
+        slab(b, 0.02 * t0, 0.0, y, y1, r0, r1,
+             rng.uniform(0.0, 0.5) if not dark else 0.0, col)
+        y = y1
+        i += 1
+    add_limbs(b, rng, 4.9, r_top, n=3, spread=1.15, rise=1.35)
+    start = len(b.q)
+    lobes = [
+        (0.05, 6.45, 0.00, 1.05, 0.90, C_LEAF),
+        (0.66, 6.85, 0.28, 0.66, 0.92, C_LEAF_L),
+        (-0.58, 6.70, -0.24, 0.62, 0.94, sh(C_LEAF, 1.12)),
+        (0.10, 7.30, -0.50, 0.58, 0.90, C_LEAF_L),
+        (-0.18, 7.55, 0.30, 0.55, 0.94, sh(C_LEAF_L, 1.08)),
+    ]
+    canopy_lobes(b, rng, lobes, amp=0.20, res=2)
+    _canopy_relief(b, start, rng, lobes, base_y=5.6)
+    b.weld(1e-4)
+    return b, "qt_tree_birch"
+
+
+def build_tree_giant(seed=37):
+    """巨树：粗壮的多段主干、托冠大枝和高位的伞形层叠树冠。"""
+    rng = random.Random(seed)
+    b, top_pos, top_r, fork_y = tree_body(
+        rng, height=11.8, segs=6, r_bot=0.70, r_top=0.20, lean=0.34)
+    add_limbs(b, rng, 6.6, top_r, n=6, spread=3.1, rise=3.5)
+    start = len(b.q)
+    lobes = [
+        # (x, height, z, radius, squash, base color)
+        # 伞形三层：底盘最大最扁、中层托住、顶心收圆，
+        # 半径差拉大让「层」读得出来，而不是一坨方球堆。
+        (0.00, 10.9, 0.00, 3.35, 0.52, C_LEAF_D),
+        (2.30, 11.5, 0.55, 2.05, 0.62, C_LEAF),
+        (-2.25, 11.4, -0.50, 2.00, 0.62, C_LEAF),
+        (0.70, 11.6, 2.20, 1.85, 0.60, C_LEAF),
+        (-0.65, 11.7, -2.15, 1.88, 0.62, C_LEAF),
+        (1.45, 12.9, -1.20, 1.70, 0.74, C_LEAF),
+        (-1.42, 13.0, 1.25, 1.66, 0.76, C_LEAF_L),
+        (0.10, 13.9, 0.15, 1.85, 0.86, C_LEAF_L),
+        (0.20, 14.9, 0.30, 1.15, 0.88, C_LEAF_L),
+    ]
+    canopy_lobes(b, rng, lobes, amp=0.18, res=3)
+    _canopy_relief(b, start, rng, lobes, base_y=10.5)
+    b.weld(1e-4)
+    return b, "qt_tree_giant"
+
+
+# ══════════════════════════════════════════════════════════════════
+# 屋：3 变体（cottage / longhouse / shed）
+# ══════════════════════════════════════════════════════════════════
+def build_hut(seed=3, name="qt_hut_cottage", WX=1.45, WZ=1.12, W0=0.26, W1=1.82,
+              RIDGE=3.10, OVX=0.55, OVZ=0.24, windows=True, chimney=True, door_x=0.0):
+    """双坡顶小屋：石基 + 灰泥墙 + 半木构 + 大出檐。屋脊沿 Z，山墙朝 ±Z。"""
+    rng = random.Random(seed)
+    b = Q.QB()
+    EAVE = W1 + 0.06
+    DX = WX + OVX
+
+    b.box(-WX - 0.10, -0.12, -WZ - 0.10, WX + 0.10, 0.17, WZ + 0.10, C_STONE_W_D)
+    for i in range(4):
+        z = -WZ - 0.10 + (i + 0.5) * 2 * (WZ + 0.10) / 4.0
+        for sx in (-1, 1):
+            b.box(sx * (WX + 0.06), 0.17, z - 0.24, sx * (WX + 0.17), W0 + 0.03, z + 0.24,
+                  sh(C_STONE_W, 0.92 if i % 2 else 1.02))
+
+    b.box(-WX, W0, -WZ, WX, W1, WZ, C_PLASTER)
+
+    # 四角柱 + 三道横槛 + 竖棂
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            b.box(sx * WX - 0.085, W0, sz * WZ - 0.085, sx * WX + 0.085, W1, sz * WZ + 0.085, C_BARK_D)
+    for y in (W0 + 0.13, (W0 + W1) * 0.5, W1 - 0.12):
+        b.box(-WX, y - 0.07, -WZ - 0.07, WX, y + 0.07, -WZ + 0.02, C_BARK)
+        b.box(-WX, y - 0.07, WZ - 0.02, WX, y + 0.07, WZ + 0.07, C_BARK)
+        b.box(-WX - 0.07, y - 0.07, -WZ, -WX + 0.02, y + 0.07, WZ, C_BARK)
+        b.box(WX - 0.02, y - 0.07, -WZ, WX + 0.07, y + 0.07, WZ, C_BARK)
+    for sx in (-1, 1):
+        for zz in (-0.62, 0.62):
+            b.box(sx * WX - 0.055, W0, zz - 0.055, sx * WX + 0.055, W1, zz + 0.055, C_BARK)
+        b.beam((sx * WX, W0 + 0.30, -0.80), (sx * WX, W1 - 0.20, 0.62), 0.048, C_BARK)
+
+    # 山墙三角（台阶式收分）
+    tri = RIDGE - 0.06 - W1
+    for sz in (-1, 1):
+        z0 = sz * WZ - (0.075 if sz < 0 else 0.0)
+        z1 = sz * WZ + (0.0 if sz < 0 else 0.075)
+        for t0, t1, wf in ((0.00, 0.34, 1.00), (0.34, 0.66, 0.70), (0.66, 1.00, 0.34)):
+            b.box(-WX * wf, W1 + tri * t0, z0, WX * wf, W1 + tri * t1, z1,
+                  sh(C_PLASTER, 1.0 if sz < 0 else 0.93))
+        for sx in (-1, 1):
+            b.beam((sx * WX, W1 + 0.02, sz * (WZ + 0.06)),
+                   (0, RIDGE - 0.02, sz * (WZ + 0.06)), 0.070, C_BARK_D)
+
+    # 门（前山墙 -Z）
+    b.box(door_x - 0.26, W0, -WZ - 0.10, door_x + 0.26, W0 + 1.02, -WZ + 0.01, C_BARK_D)
+    b.box(door_x - 0.20, W0 + 0.03, -WZ - 0.125, door_x + 0.20, W0 + 0.96, -WZ - 0.095, sh(C_BARK, 0.80))
+    b.box(door_x - 0.020, W0 + 0.06, -WZ - 0.135, door_x + 0.020, W0 + 0.93, -WZ - 0.120, C_LIT)
+    b.box(door_x + 0.09, W0 + 0.50, -WZ - 0.150, door_x + 0.155, W0 + 0.55, -WZ - 0.120, C_STONE_W_L)
+
+    # 窗
+    if windows:
+        for cx in (-0.80, 0.62):
+            if abs(cx - door_x) < 0.45:
+                continue
+            w, h = 0.46, 0.52
+            cy = (W0 + W1) * 0.5 + 0.02
+            b.box(cx - w * 0.5 - 0.06, cy - h * 0.5 - 0.06, -WZ - 0.09,
+                  cx + w * 0.5 + 0.06, cy + h * 0.5 + 0.06, -WZ + 0.01, C_BARK_D)
+            b.box(cx - w * 0.5, cy - h * 0.5, -WZ - 0.075, cx + w * 0.5, cy + h * 0.5, -WZ - 0.060, C_LIT)
+            b.box(cx - 0.028, cy - h * 0.5, -WZ - 0.095, cx + 0.028, cy + h * 0.5, -WZ - 0.055, C_BARK_D)
+            b.box(cx - w * 0.5 - 0.10, cy - h * 0.5 - 0.11, -WZ - 0.13,
+                  cx + w * 0.5 + 0.10, cy - h * 0.5 - 0.03, -WZ + 0.01, C_BARK)
+
+    # 屋顶：两片厚斜板（坡向 ±X），带大出檐 + 顺坡瓦楞
+    dy = RIDGE - EAVE
+    ln = math.hypot(DX, dy)
+    c, s = DX / ln, dy / ln
+    hz = WZ + OVZ
+    for sx in (-1, 1):
+        ctr = (sx * DX * 0.5, EAVE + dy * 0.5, 0.0)
+        u, v, n = (0, 0, 1), (-sx * c, s, 0), (-s, -sx * c, 0)
+        tcol = C_ROOF if sx > 0 else sh(C_ROOF, 1.06)
+        b.boxin(ctr, u, v, n, -hz, hz, -ln * 0.5, ln * 0.5, -0.075, 0.075, tcol)
+        for i in range(4):
+            zz = -hz + 0.20 + i * (2 * hz - 0.40) / 3.0
+            b.boxin(ctr, u, v, n, zz - 0.075, zz + 0.075, -ln * 0.5, ln * 0.5,
+                    0.065, 0.112, sh(C_ROOF, 0.90))
+        b.boxin((sx * (DX + 0.02), EAVE - 0.04, 0.0), u, v, n,
+                -hz, hz, -0.055, 0.055, -0.11, 0.06, C_ROOF_D)
+    b.box(-0.16, RIDGE - 0.02, -hz - 0.03, 0.16, RIDGE + 0.12, hz + 0.03, C_ROOF_D)
+    for sz in (-1, 1):
+        for sx in (-1, 1):
+            b.beam((sx * DX, EAVE - 0.02, sz * (hz - 0.03)), (0, RIDGE + 0.04, sz * (hz - 0.03)),
+                   0.055, C_ROOF_D)
+
+    if chimney:
+        b.box(0.86, RIDGE - 0.92, -0.20, 1.22, RIDGE + 0.44, 0.16, C_STONE_W)
+        b.box(0.815, RIDGE + 0.44, -0.245, 1.265, RIDGE + 0.55, 0.205, C_STONE_W_L)
+        b.box(0.90, RIDGE + 0.55, -0.16, 1.18, RIDGE + 0.58, 0.12, sh(C_STONE_W_D, 0.70))
+
+    # 门前台阶 + 门廊小柱
+    b.box(door_x - 0.36, -0.10, -WZ - 0.46, door_x + 0.36, 0.07, -WZ + 0.01, C_STONE_W)
+    b.box(door_x - 0.32, -0.16, -WZ - 0.70, door_x + 0.32, -0.10, -WZ - 0.03, C_STONE_W_D)
+    for sx in (-1, 1):
+        b.box(sx * 0.44 - 0.05, 0.07, -WZ - 0.44, sx * 0.44 + 0.05, 1.34, -WZ - 0.34, C_BARK_D)
+    b.boxin((0.0, 1.42, -WZ - 0.39), (1, 0, 0), (0, 1, 0), (0, 0, 1),
+            -0.52, 0.52, -0.06, 0.06, -0.11, 0.11, C_ROOF_D)
+    b.weld(1e-4)
+    return b, name
+
+
+def build_hut_long(seed=5):
+    """长屋：加长山墙、双门、脊上排烟口。"""
+    return build_hut(seed=seed, name="qt_hut_long", WX=1.30, WZ=2.05, W0=0.24, W1=1.72,
+                     RIDGE=2.92, OVX=0.48, OVZ=0.22, windows=False, chimney=False, door_x=0.0)
+
+
+def build_shed(seed=9):
+    """棚屋：单坡顶 + 敞开前脸 + 三根立柱。"""
+    rng = random.Random(seed)
+    b = Q.QB()
+    WX, WZ = 1.30, 1.05
+    W0, WH, WB = 0.22, 1.62, 2.30
+    b.box(-WX - 0.08, -0.10, -WZ - 0.08, WX + 0.08, 0.16, WZ + 0.08, C_STONE_W_D)
+    # 后墙与两侧（前脸敞开）
+    b.box(-WX, W0, WZ - 0.16, WX, WH, WZ, C_PLASTER)
+    for sx in (-1, 1):
+        b.box(sx * WX - 0.10, W0, -WZ, sx * WX - 0.02 * sx, WH, WZ, C_PLASTER)
+    # 立柱
+    for sx in (-1, 1):
+        b.box(sx * WX - 0.075, W0, -WZ - 0.02, sx * WX + 0.075, WB, -WZ + 0.13, C_BARK_D)
+    b.box(-WX, W0, -WZ - 0.02, WX, W0 + 0.14, -WZ + 0.13, C_BARK)
+    # 单坡顶（前高后低）
+    dy = WB - WH
+    ln = math.hypot(WZ * 2 + 0.5, dy)
+    c, s = WZ / ln, dy / ln
+    ctr = (0.0, (WH + WB) * 0.5, 0.0)
+    u, v, n = (1, 0, 0), (0, s, -c), (0, c, s)
+    hw = WX + 0.42
+    hz = (WZ * 2 + 0.5) * 0.5
+    b.boxin(ctr, u, v, n, -hw, hw, -hz, hz, -0.075, 0.075, C_ROOF)
+    for i in range(3):
+        xx = -hw + 0.22 + i * (2 * hw - 0.44) / 2.0
+        b.boxin(ctr, u, v, n, xx - 0.075, xx + 0.075, -hz, hz, 0.065, 0.112, sh(C_ROOF, 0.90))
+    # 棚内货架
+    b.box(-WX + 0.16, 0.62, WZ - 0.62, WX - 0.16, 0.70, WZ - 0.22, C_BARK)
+    for i in range(3):
+        b.box(-WX + 0.28 + i * 0.55, 0.70, WZ - 0.55, -WX + 0.50 + i * 0.55, 0.96, WZ - 0.30,
+              sh(C_CLOTH, 0.90 + 0.10 * i))
+    b.weld(1e-4)
+    return b, "qt_shed"
+
+
+# ══════════════════════════════════════════════════════════════════
+# 石：3 变体
+# ══════════════════════════════════════════════════════════════════
+def build_rock_a(seed=11):
+    rng = random.Random(seed)
+    b = Q.QB()
+    hexa(b, block_pts(-0.10, 0.06, -0.60, 0.72, 1.16, 0.94, 0.26, rng,
+                      jag=0.13, lean=(0.14, -0.10), top=0.86), sh(C_STONE_W, 0.96))
+    hexa(b, block_pts(0.34, -0.16, 0.60, 1.46, 0.82, 0.70, -0.62, rng,
+                      jag=0.16, lean=(-0.22, 0.16), top=0.58), C_STONE_W)
+    hexa(b, block_pts(-1.02, -0.52, -0.42, 0.32, 0.52, 0.44, 1.05, rng,
+                      jag=0.18, lean=(0.10, 0.06), top=0.74), sh(C_STONE_W_D, 1.12))
+    hexa(b, block_pts(1.16, 0.64, -0.34, 0.66, 0.48, 0.42, -0.34, rng,
+                      jag=0.20, lean=(-0.06, 0.10), top=0.66), sh(C_STONE_W, 0.88))
+    for i in range(3):
+        a = rng.uniform(0, math.tau)
+        r = rng.uniform(1.3, 1.9)
+        s = rng.uniform(0.09, 0.15)
+        hexa(b, block_pts(math.cos(a) * r, math.sin(a) * r, -0.06, s * 1.7, s, s * 0.86, a, rng,
+                          jag=0.18, top=0.72), sh(C_STONE_W, 0.86 + rng.uniform(0, 0.24)))
+    return b, "qt_rock_a"
+
+
+def build_rock_b(seed=31):
+    """矮宽石：三块横向错叠。"""
+    rng = random.Random(seed)
+    b = Q.QB()
+    hexa(b, block_pts(0.0, 0.0, -0.32, 0.52, 1.35, 1.05, 0.12, rng, jag=0.16, top=0.88), C_STONE_W)
+    hexa(b, block_pts(-0.62, 0.42, 0.40, 0.86, 0.62, 0.54, 0.72, rng,
+                      jag=0.20, lean=(0.06, -0.10), top=0.70), sh(C_STONE_W_D, 1.10))
+    hexa(b, block_pts(0.78, -0.34, 0.30, 0.66, 0.54, 0.48, -0.44, rng,
+                      jag=0.22, top=0.76), sh(C_STONE_W, 1.08))
+    return b, "qt_rock_b"
+
+
+def build_rock_c(seed=37):
+    """立石：竖向，顶面斜断。"""
+    rng = random.Random(seed)
+    b = Q.QB()
+    hexa(b, block_pts(0.0, 0.0, -0.55, 1.95, 0.62, 0.44, 0.30, rng,
+                      jag=0.12, lean=(0.16, -0.08), top=0.52), C_STONE_W)
+    hexa(b, block_pts(0.06, -0.02, 1.80, 2.22, 0.36, 0.28, -0.5, rng,
+                      jag=0.24, lean=(0.10, 0.06), top=0.72), sh(C_STONE_W_L, 0.94))
+    for i in range(3):
+        a = rng.uniform(0, math.tau)
+        r = rng.uniform(0.62, 0.95)
+        s = rng.uniform(0.08, 0.13)
+        hexa(b, block_pts(math.cos(a) * r, math.sin(a) * r, -0.05, s * 1.5, s, s * 0.9, a, rng,
+                          jag=0.20, top=0.74), sh(C_STONE_W_D, 1.15))
+    return b, "qt_rock_c"
+
+
+# ══════════════════════════════════════════════════════════════════
+# 植被：草簇 / 灌木 / 蕨 / 花毯 / 枯木
+# ══════════════════════════════════════════════════════════════════
+def blade_quad(b, x, z, h, w, lean, col):
+    """一片草叶 = 1 个四边形（底宽顶尖）。"""
+    a = b.v(x - w, -0.04, z)
+    c = b.v(x + w, -0.04, z)
+    d = b.v(x + lean * h * 0.5, h, z + lean * h * 0.30)
+    e = b.v(x - w * 0.34 + lean * h * 0.5, h, z + lean * h * 0.30)
+    b.quad(a, c, d, e, col)
+
+
+def build_grass(seed=41, n=9, h=0.52):
+    rng = random.Random(seed)
+    b = Q.QB()
+    for i in range(n):
+        a = rng.uniform(0, math.tau)
+        r = rng.uniform(0.0, 0.26)
+        x, z = math.cos(a) * r, math.sin(a) * r
+        hh = h * rng.uniform(0.62, 1.18)
+        w = 0.045 * rng.uniform(0.7, 1.3)
+        lean = rng.uniform(-0.16, 0.16)
+        col = sh(C_GRASS if i % 3 else C_LEAF_L, 0.88 + rng.uniform(0, 0.26))
+        blade_quad(b, x, z, hh, w, lean, col)
+        blade_quad(b, x + 0.04, z + 0.03, hh * 0.82, w * 0.8, -lean, sh(col, 0.86))
+    return b, "qt_grass"
+
+
+def build_grass_tall(seed=43):
+    return build_grass(seed=seed, n=13, h=0.92)[0], "qt_grass_tall"
+
+
+def build_shrub(seed=47):
+    """灌木：3 团小立方体球压扁。"""
+    rng = random.Random(seed)
+    b = Q.QB()
+    for (cx, cy, cz, rad, sq, col) in (
+        (0.00, 0.22, 0.00, 0.62, 0.72, C_LEAF),
+        (0.46, 0.10, 0.24, 0.44, 0.66, C_LEAF_D),
+        (-0.40, 0.14, -0.20, 0.42, 0.68, C_LEAF_L),
+    ):
+        b.lump((cx, cy, cz), rad, rng, res=2, squash=sq, amp=0.30, col_top=col)
+    b.weld(1e-4)
+    return b, "qt_shrub"
+
+
+def build_fern(seed=53):
+    """蕨：5 片扇形羽叶，每片 2 段四边形。"""
+    rng = random.Random(seed)
+    b = Q.QB()
+    for i in range(5):
+        a = i * math.tau / 5.0 + 0.3
+        ex, ez = math.cos(a), math.sin(a)
+        ln = rng.uniform(0.55, 0.80)
+        w = 0.11
+        # 内段
+        p0 = b.v(ex * 0.06 - ez * w, 0.0, ez * 0.06 + ex * w)
+        p1 = b.v(ex * 0.06 + ez * w, 0.0, ez * 0.06 - ex * w)
+        p2 = b.v(ex * ln * 0.55 + ez * w * 0.7, 0.42, ez * ln * 0.55 - ex * w * 0.7)
+        p3 = b.v(ex * ln * 0.55 - ez * w * 0.7, 0.42, ez * ln * 0.55 + ex * w * 0.7)
+        b.quad(p0, p1, p2, p3, sh(C_LEAF, 0.94))
+        # 外段（上翘收尖）
+        q0 = b.v(ex * ln * 0.55 - ez * w * 0.7, 0.42, ez * ln * 0.55 + ex * w * 0.7)
+        q1 = b.v(ex * ln * 0.55 + ez * w * 0.7, 0.42, ez * ln * 0.55 - ex * w * 0.7)
+        q2 = b.v(ex * ln + ez * w * 0.22, 0.62, ez * ln - ex * w * 0.22)
+        q3 = b.v(ex * ln - ez * w * 0.22, 0.62, ez * ln + ex * w * 0.22)
+        b.quad(q0, q1, q2, q3, sh(C_LEAF_L, 1.06))
+    return b, "qt_fern"
+
+
+def build_flower(seed=59):
+    """花毯：贴地四边面 + 6 个小花块。"""
+    rng = random.Random(seed)
+    b = Q.QB()
+    b.quad(b.v(-0.60, -0.02, -0.60), b.v(0.60, -0.02, -0.60),
+           b.v(0.60, -0.02, 0.60), b.v(-0.60, -0.02, 0.60), sh(C_GRASS, 0.92))
+    # 花簇：贴地薄片 + 一串极小色点。刻意压扁到 3 cm 级，
+    # 否则 5 cm 见方的方块在近景读作"板条箱"（2026-10-21 首轮实拍出现该误读）。
+    for i in range(9):
+        a = rng.uniform(0, math.tau)
+        r = rng.uniform(0.10, 0.52)
+        x, z = math.cos(a) * r, math.sin(a) * r
+        s = rng.uniform(0.016, 0.026)
+        b.box(x - s, 0.0, z - s, x + s, s * 0.9, z + s, sh(C_LEAF_L, 1.06))
+        b.box(x - s * 0.9, s * 0.9, z - s * 0.9, x + s * 0.9, s * 1.15, z + s * 0.9,
+              sh(C_LIT, 0.95 + rng.uniform(0, 0.10)))
+    return b, "qt_flower"
+
+
+def build_deadwood(seed=61):
+    """倒木堆：两根落地圆木 + 一根横搭在上 + 断桩，风化灰褐色。
+
+    读成「原木堆」的三个条件：①圆木彼此「搭」而不是互相穿插（搭着才有接触线
+    与断面轮廓）；②每根半径不同；③至少一根横搭在大角度上打破平行感。
+    旧版三根同高平行，所以任何角度都读成木板。树皮沟用重染侧面 facet 表现。
+    """
+    rng = random.Random(seed)
+    b = Q.QB()
+    base = tuple(C_BARK[i] * 0.74 + C_STONE_W_D[i] * 0.26 for i in range(3))
+    c_mid = sh(base, 1.00)
+    cut = sh(base, 0.74)
+    cut_d = sh(base, 0.62)
+    rind = sh(C_BARK, 1.04)
+    rind_d = sh(C_BARK_D, 1.30)
+    moss_t = sh(C_LEAF, 0.76)
+    moss_b = sh(C_LEAF_D, 1.14)
+
+    def groove(i0, n, idx, k):
+        for j in idx:
+            qi = i0 + (j % n)
+            a, qb, c, d, col = b.q[qi]
+            b.q[qi] = (a, qb, c, d, sh(col, k))
+
+    # ground log A: long, along X, sags slightly
+    i0 = len(b.q)
+    _prism(b, (-0.930, 0.158, -0.062), (0.930, 0.176, 0.014), 0.158, 0.130, 8,
+           c_mid, rng=rng, jag=0.05, col0=cut, col1=cut_d, shade=0.97)
+    groove(i0, 8, (2, 6), 0.66)
+
+    # ground log B: splayed backwards in +z
+    i0 = len(b.q)
+    _prism(b, (-0.610, 0.136, 0.352), (0.815, 0.126, 0.432), 0.136, 0.112, 6,
+           c_mid, rng=rng, jag=0.05, col0=cut_d, col1=cut, shade=0.97)
+    groove(i0, 6, (1, 4), 0.68)
+
+    # log C rests ON log A -- the contact is what makes it a pile
+    i0 = len(b.q)
+    _prism(b, (-0.735, 0.312, 0.398), (0.700, 0.300, -0.196), 0.122, 0.102, 8,
+           c_mid, rng=rng, jag=0.05, col0=cut, col1=cut_d, shade=0.97)
+    groove(i0, 8, (0, 3), 0.68)
+
+    # broken stump
+    i0 = len(b.q)
+    v0 = len(b.pos)
+    _prism(b, (-0.800, 0.0, 0.362), (-0.786, 0.605, 0.346), 0.156, 0.124, 6,
+           c_mid, rng=rng, jag=0.045, col0=cut_d, col1=cut, shade=0.94)
+    groove(i0, 6, (2, 5), 0.70)
+    top = [v0 + 6 + k for k in range(6)]
+    jag = []
+    for vi in top:
+        px, py, pz = b.pos[vi]
+        d = rng.uniform(0.006, 0.076)
+        jag.append(d)
+        b.pos[vi] = (px, py, pz - d)
+    ci = v0 + 12
+    if ci < len(b.pos):
+        px, py, pz = b.pos[ci]
+        b.pos[ci] = (px, py, pz - sum(jag) / 6.0 - 0.019)
+
+    # two snapped branch stubs
+    _prism(b, (0.330, 0.268, 0.014), (0.452, 0.352, 0.170), 0.034, 0.021, 4,
+           rind, rng=rng, jag=0.14, caps=False)
+
+    # moss: rounded clumps seated on the upper bark.  A flat hexa at this size
+    # reads as a green plate; _clump (lump + noise, bottom-clamped) has a
+    # visible crown and an irregular rim.
+    for (mx, mz, my, mr) in ((0.268, 0.036, 0.300, 0.098),
+                             (-0.436, 0.354, 0.284, 0.082)):
+        _clump(b, (mx, my, mz), mr, rng, moss_b,
+               res=2, squash=0.40, amp=0.30, jit=0.12, yaw=rng.uniform(0.0, 3.0),
+               c_bot=sh(C_LEAF_D, 0.86), c_top=moss_t)
+
+    # G8: horizontal pivot must sit at the origin (world_gen yaws/tiles this
+    # prop).  b.pos stores (x, -z, y), so modelling z is -pos[1].
+    xs = [p[0] for p in b.pos]
+    zs = [-p[1] for p in b.pos]
+    dx = -(min(xs) + max(xs)) * 0.5
+    dz = -(min(zs) + max(zs)) * 0.5
+    if abs(dx) > 1e-6 or abs(dz) > 1e-6:
+        b.pos = [(p[0] + dx, p[1] - dz, p[2]) for p in b.pos]
+
+    return b, "qt_deadwood"
+
+
+# ══════════════════════════════════════════════════════════════════
+# 道具：栅栏 / 篱门 / 篝火 / 晾架 / 图腾 / 小桥
+# ══════════════════════════════════════════════════════════════════
+def build_fence(seed=67):
+    """栅栏 3 段：每段 2 桩 + 2 横杆，杆端收进桩内。"""
+    rng = random.Random(seed)
+    b = Q.QB()
+    seg = 1.10
+    for i in range(3):
+        x0 = -seg * 1.5 + i * seg
+        for sx in (-0.5, 0.5):
+            px = x0 + seg * sx
+            sl = rng.uniform(-0.02, 0.02)
+            b.box(px - 0.055 + sl, -0.18, -0.055, px + 0.055 + sl, 1.02, 0.055, C_BARK_D)
+            b.box(px - 0.068 + sl, 1.02, -0.068, px + 0.068 + sl, 1.08, 0.068, C_BARK)
+        for y in (0.34, 0.74):
+            b.box(x0 - seg * 0.5 + 0.03, y - 0.055, -0.036, x0 + seg * 0.5 - 0.03, y + 0.055, 0.036,
+                  sh(C_BARK, 1.04))
+    return b, "qt_fence"
+
+
+def build_fence_gate(seed=71):
+    rng = random.Random(seed)
+    b = Q.QB()
+    for sx in (-1, 1):
+        b.box(sx * 0.94 - 0.075, -0.20, -0.075, sx * 0.94 + 0.075, 1.22, 0.075, C_BARK_D)
+        b.box(sx * 0.94 - 0.09, 1.22, -0.09, sx * 0.94 + 0.09, 1.29, 0.09, C_BARK)
+    # 门扇（两片，半开）
+    for sgn in (-1, 1):
+        ang = math.radians(28 * sgn)
+        ca, sa = math.cos(ang), math.sin(ang)
+        for y in (0.42, 0.82):
+            p0 = (0.0, y, 0.0)
+            p1 = (0.0, y, 0.0)
+            b.beam((sgn * 0.06, y, 0.0), (sgn * 0.06 + sgn * 0.78 * ca, y, 0.78 * sa),
+                   0.045, sh(C_BARK, 1.02))
+        b.beam((sgn * 0.06, 0.42, 0.0), (sgn * 0.06 + sgn * 0.78 * ca, 0.82, 0.78 * sa), 0.038, C_BARK_D)
+    b.box(-0.10, 0.52, -0.02, 0.10, 0.56, 0.06, C_STONE_W_L)
+    return b, "qt_fence_gate"
+
+
+def build_fire(seed=73):
+    """篝火：石头圈 + 交叉柴 + 火苗。"""
+    rng = random.Random(seed)
+    b = Q.QB()
+    for i in range(9):
+        a = i * math.tau / 9.0
+        r = 0.62
+        hexa(b, block_pts(math.cos(a) * r, math.sin(a) * r, -0.06, 0.16, 0.13, 0.12, a, rng,
+                          jag=0.20, top=0.76), sh(C_STONE_W, 0.94 + rng.uniform(0, 0.18)))
+    for i in range(4):
+        a = i * math.tau / 4.0 + 0.4
+        b.beam((math.cos(a) * 0.52, 0.10, math.sin(a) * 0.52),
+               (math.cos(a) * 0.06, 0.44, math.sin(a) * 0.06), 0.055, C_BARK_D)
+    # 火苗：三层锥方台
+    for (y0, y1, r0, r1, col) in ((0.28, 0.62, 0.17, 0.10, C_LIT),
+                                  (0.62, 0.86, 0.10, 0.05, sh(C_LIT, 1.06)),
+                                  (0.86, 0.99, 0.05, 0.012, sh(C_LIT, 1.12))):
+        slab(b, 0, 0, y0, y1, r0, r1, 0.6, col, r0z=r0, r1z=r1)
+    return b, "qt_fire"
+
+
+def build_dryrack(seed=79):
+    """晾架：两立柱 + 顶横杆 + 三片垂布。"""
+    b = Q.QB()
+    for sx in (-1, 1):
+        b.box(sx * 0.86 - 0.055, -0.16, -0.055, sx * 0.86 + 0.055, 1.78, 0.055, C_BARK_D)
+        b.box(sx * 0.86 - 0.075, 1.78, -0.075, sx * 0.86 + 0.075, 1.86, 0.075, C_BARK)
+    b.beam((-0.86, 1.70, 0.0), (0.86, 1.70, 0.0), 0.045, C_BARK)
+    for i in range(3):
+        x = -0.52 + i * 0.52
+        w = 0.19
+        y0, y1 = 0.42, 1.68
+        col = sh(C_CLOTH, 0.88 + 0.10 * i)
+        b.box(x - w, y0, -0.028, x + w, y1, 0.028, col)
+        b.box(x - w, y0 - 0.06, -0.032, x + w, y0 + 0.02, 0.032, sh(col, 0.90))
+    return b, "qt_dryrack"
+
+
+def build_totem(seed=83):
+    """图腾柱：3 段层叠面具 + 两侧翼板 + 顶饰。"""
+    b = Q.QB()
+    b.box(-0.24, -0.16, -0.24, 0.24, 0.22, 0.24, C_BARK_D)
+    y = 0.22
+    for i in range(3):
+        h = 0.62
+        w = 0.26 - i * 0.02
+        col = sh(C_BARK, 0.92 + 0.10 * i)
+        b.box(-w, y, -w * 0.9, w, y + h, w * 0.9, col)
+        # 面部：眉脊 / 眼 / 鼻 / 嘴
+        b.box(-w * 0.86, y + h * 0.62, -w * 1.06, w * 0.86, y + h * 0.74, -w * 0.84, C_BARK_D)
+        b.box(-w * 0.52, y + h * 0.40, -w * 1.14, -w * 0.12, y + h * 0.56, -w * 0.80, C_STONE_L)
+        b.box(w * 0.12, y + h * 0.40, -w * 1.14, w * 0.52, y + h * 0.56, -w * 0.80, C_STONE_L)
+        b.box(-w * 0.14, y + h * 0.24, -w * 1.30, w * 0.14, y + h * 0.60, -w * 0.82, sh(C_BARK_L, 1.0))
+        b.box(-w * 0.44, y + h * 0.08, -w * 1.10, w * 0.44, y + h * 0.22, -w * 0.82, C_BARK_D)
+        y += h + 0.03
+    # 顶饰：斜出的角
+    for sx in (-1, 1):
+        b.beam((sx * 0.18, y, 0.0), (sx * 0.46, y + 0.42, 0.10), 0.048, C_STONE_L)
+    # 两侧翼板
+    for sx in (-1, 1):
+        for i in range(2):
+            yy = 0.9 + i * 0.9
+            b.box(sx * 0.28, yy, -0.04, sx * 0.86, yy + 0.62, 0.04, sh(C_CLOTH, 0.86 + 0.12 * i))
+    return b, "qt_totem"
+
+
+def build_bridge(seed=89):
+    """小桥：7 块横板 + 两侧纵梁 + 4 根栏杆柱。"""
+    b = Q.QB()
+    span, wd = 2.4, 0.62
+    for i in range(7):
+        x0 = -span * 0.5 + i * span / 7.0
+        b.box(x0 + 0.03, 0.16, -wd, x0 + span / 7.0 - 0.03, 0.24, wd, sh(C_BARK, 0.94 + 0.06 * (i % 2)))
+    for sz in (-1, 1):
+        b.box(-span * 0.5 - 0.10, 0.04, sz * (wd - 0.04), span * 0.5 + 0.10, 0.18, sz * wd, C_BARK_D)
+        for sx in (-1, 1):
+            px = sx * (span * 0.5 - 0.10)
+            b.box(px - 0.045, 0.24, sz * (wd - 0.09), px + 0.045, 0.92, sz * (wd - 0.02), C_BARK_D)
+        b.beam((-span * 0.5 + 0.10, 0.86, sz * (wd - 0.06)),
+               (span * 0.5 - 0.10, 0.86, sz * (wd - 0.06)), 0.035, C_BARK)
+    return b, "qt_bridge"
+
+
+def build_ladder(seed=97):
+    """独木梯：一根带刻槽的斜木 + 4 级踏杆。"""
+    b = Q.QB()
+    b.beam((0.0, -0.10, 0.0), (0.10, 2.05, 0.0), 0.062, C_BARK_D)
+    for i in range(4):
+        y = 0.42 + i * 0.44
+        t = (y + 0.10) / 2.15
+        b.box(-0.20, y - 0.028, -0.028, 0.24, y + 0.028, 0.028, sh(C_BARK, 0.94 + 0.06 * (i % 2)))
+    return b, "qt_ladder"
+
+
+# ══════════════════════════════════════════════════════════════════
+# 地面片：单色大块（4×4 四边，仅低频分档）
+# ══════════════════════════════════════════════════════════════════
+# ==================================================================
+# Items + harvest two-state assets (decision doc 2026-11-04, steps 4-5)
+# Hard budget (v4, 2026-11-05 去方块感): item <= 160 tri, harvest <= 480 tri.
+#   v2 的 56/240 只够下一个方盒主体 + 几颗果，iso 俯视下读作“方块堆”；v3 改用 lump 圆块 + 体积渐变，以 82~284 tri 换取可读剪影。
+# Counts are exact by construction: hexa = 6 quads (12 tri), beam/box = 6
+# quads, blade_quad/plate = 1 quad (2 tri), lump(res=1) = 6 quads.
+# 为什么放宽：旧上限 40/120 只够“4 块压扁六面体 + 几颗浆果”，iso 视角下剪影读作方块堆；
+# 新主体 132 tri 把叶团托离地面并加两层冠，仍只有旧富模
+# qt_bush_berry（646 tri）的 1/3。
+# ==================================================================
+# --------------------------------------------------------------- v3 helpers
+# 造型原则：方盒 hexa 只用于硬边小碎块；主体一律用 lump 圆块 + 体积渐变，
+# 因为 iso 俯视下 6 面平涂的盒子会被读成"方块堆"，这是上一版被批粗糙的根因。
+
+
+def _blob(b, center, radius, rng, res=1, squash=1.0, amp=0.30,
+          c_bot=None, c_top=None, jit=0.09):
+    """圆块：lump + 高度渐变 + 面间微抖。
+
+    注意 quad_lib.lump() 的 col_bot 是死参数（循环里只用 col_top），
+    所以体积渐变必须事后用 recolor_height 补，否则整块是单色。
+    """
+    cx, cy, cz = center
+    i0 = len(b.q)
+    b.lump(center, radius, rng, res=res, squash=squash, amp=amp,
+           col_top=c_top if c_top is not None else (c_bot or (0.2, 0.2, 0.2)))
+    if c_bot is not None and c_top is not None:
+        half = radius * squash * 0.95
+        b.recolor_height(i0, cy - half, cy + half, c_bot, c_top)
+    if jit:
+        b.jitter(i0, rng, amt=jit)
+    return i0
+
+
+def _basis(d):
+    """给定轴向量，返回与之正交的 u, v（满足 u x v = d 归一化）。"""
+    ln = math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) or 1.0
+    d = (d[0] / ln, d[1] / ln, d[2] / ln)
+    ref = (0.0, 1.0, 0.0) if abs(d[1]) < 0.92 else (1.0, 0.0, 0.0)
+    u = (ref[1] * d[2] - ref[2] * d[1],
+         ref[2] * d[0] - ref[0] * d[2],
+         ref[0] * d[1] - ref[1] * d[0])
+    ul = math.sqrt(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]) or 1.0
+    u = (u[0] / ul, u[1] / ul, u[2] / ul)
+    v = (d[1] * u[2] - d[2] * u[1],
+         d[2] * u[0] - d[0] * u[2],
+         d[0] * u[1] - d[1] * u[0])
+    return d, u, v
+
+
+def _ring(c, u, v, r, n, rng=None, jag=0.0):
+    pts = []
+    for i in range(n):
+        a = 2.0 * math.pi * (i + 0.5) / n
+        rr = r * (1.0 + (rng.uniform(-jag, jag) if (rng is not None and jag > 0.0) else 0.0))
+        ca, sa = math.cos(a) * rr, math.sin(a) * rr
+        pts.append((c[0] + u[0] * ca + v[0] * sa,
+                    c[1] + u[1] * ca + v[1] * sa,
+                    c[2] + u[2] * ca + v[2] * sa))
+    return pts
+
+
+def _prism(b, p0, p1, r0, r1, n, col, rng=None, jag=0.0,
+           col0=None, col1=None, shade=0.92, caps=True):
+    """n 棱柱：侧 n 面 + 两端盖各 n/2 面（n 为偶数时），八棱柱=16 quad=32 tri。"""
+    d, u, v = _basis((p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]))
+    lo = [b.v(*q) for q in _ring(p0, u, v, r0, n, rng, jag)]
+    hi = [b.v(*q) for q in _ring(p1, u, v, r1, n, rng, jag)]
+    for i in range(n):
+        j = (i + 1) % n
+        k = shade * (1.0 + 0.22 * math.cos(2.0 * math.pi * (i + 0.5) / n))
+        b.quad(lo[i], lo[j], hi[j], hi[i], sh(col, k))
+    if caps and n % 2 == 0:
+        c0 = col0 if col0 is not None else sh(col, 0.72)
+        c1 = col1 if col1 is not None else sh(col, 0.86)
+        ci1 = b.v(*p1)
+        ci0 = b.v(*p0)
+        for i in range(0, n, 2):
+            i2 = (i + 2) % n
+            b.quad(hi[i], hi[(i + 1) % n], hi[i2], ci1, c1)
+            b.quad(lo[i], ci0, lo[i2], lo[(i + 1) % n], c0)
+
+
+
+def _rot_y(b, i0, ang, cx, cz):
+    """把 [i0, 末尾) 的四边形绕建模竖轴 (cx, cz) 旋转 ang。
+
+    b.pos 存的是 Blender 空间 (x, -z, y)，所以要先换算再转回去。
+    """
+    ca, sa = math.cos(ang), math.sin(ang)
+    cy = -cz
+    seen = set()
+    for qi in range(i0, len(b.q)):
+        for vi in b.q[qi][:4]:
+            if vi in seen:
+                continue
+            seen.add(vi)
+            x, y, z = b.pos[vi]
+            dx, dy = x - cx, y - cy
+            b.pos[vi] = (cx + dx * ca + dy * sa, cy + dy * ca - dx * sa, z)
+
+
+def _facet(b, i0, i1, rng, amt=0.14):
+    """Give every quad a slightly different shade.
+
+    ``hexa`` gets its volume from its per-face face_shade ramp (0.64-1.30);
+    ``lump`` colours a whole blob almost uniformly, so a res=2 blob renders
+    as one flat-shaded rock with no internal articulation.  Jittering each
+    face's colour costs zero triangles and is what makes the clumps read as
+    foliage instead of carved stone.
+    """
+    for qi in range(i0, i1):
+        a1, b1, c1, d1, col = b.q[qi]
+        f = rng.uniform(1.0 - amt, 1.0 + amt)
+        b.q[qi] = (a1, b1, c1, d1, tuple(min(1.0, v * f) for v in col))
+
+
+def _clump(b, c, r, rng, col, res=2, squash=1.0, amp=0.26,
+           c_bot=None, c_top=None, jit=0.09, yaw=None):
+    """一团结块 = lump 圆块 + 高度渐变 + 随机朝向。
+
+    lump() 内部 noise 不吃 rng，同参数两次调用形状完全一样且朝轴对齐 —— v3 就是
+    十几个一模一样、同朝向的方块堆在一起才读成"纸箱堆"。逐团随机 yaw 是必须的。
+    """
+    cx, cy, cz = c
+    i0 = len(b.q)
+    b.lump(c, r, rng, res=res, squash=squash, amp=amp, col_top=col)
+    half = r * squash
+    b.recolor_height(i0, cy - half, cy + half,
+                     sh(col, 0.62) if c_bot is None else c_bot,
+                     sh(col, 1.15) if c_top is None else c_top)
+    _rot_y(b, i0, rng.uniform(0.0, math.tau) if yaw is None else yaw, cx, cz)
+    b.jitter(i0, rng, amt=jit)
+    _facet(b, i0, len(b.q), rng, 0.14)
+    return len(b.q)
+
+
+def _berry(b, cx, cy, cz, r, rng, col):
+    """一颗浆果：两块压扁的小六面体叠成球（12 quad = 24 tri）。
+
+    v5 之前用 lump(res=1)，那是 6 quad 的正方体，出图读作"红方糖"。
+    下块底略收、腰最宽，上块从腰起收到 0.42r 的顶 → 轮廓是球不是锥帽。
+    """
+    yaw = rng.uniform(0.0, math.tau)
+    hexa(b, block_pts(cx, cz, cy - r * 0.90, cy + r * 0.10,
+                      r * 0.86, r * 0.86, yaw, rng, jag=0.08, top=1.03),
+         sh(col, 0.78))
+    hexa(b, block_pts(cx, cz, cy + r * 0.06, cy + r * 0.94,
+                      r * 0.92, r * 0.92, yaw + 0.55, rng, jag=0.08, top=0.42),
+         sh(col, 1.22))
+
+
+def _cap(b, cx, cy, cz, r, h, rng, col):
+    """One mushroom cap: dome + rim, two squashed hexas = 12 quads."""
+    hexa(b, block_pts(cx, cz, cy, cy + h * 0.70, r, r * 0.92,
+                      rng.uniform(0.0, 3.0), rng, jag=0.10, top=0.74), col)
+    hexa(b, block_pts(cx, cz, cy + h * 0.60, cy + h * 1.00, r * 0.74, r * 0.68,
+                      rng.uniform(0.0, 3.0), rng, jag=0.16, top=0.40),
+         sh(col, 1.20))
+
+
+def _stem(b, x, z, h, lean_x, lean_z, hw=0.020, col=None):
+    """One woody stem from the ground up to h, 6 quads."""
+    b.beam((x, 0.0, z), (x + lean_x, h, z + lean_z), hw,
+           col if col is not None else sh(C_BARK_D, 1.04), up=(0, 0, 1))
+
+
+def _harvest_body(b, rng=None, ys=1.0):
+    """Bush mass: 3 stems + 6 overlapping leaf blocks + 2 crown lumps.
+
+    18 + 36 + 12 = 66 quads = 132 tri, shared by the _full and _depleted
+    variants so the footprint matches exactly.  ``ys`` scales only the Y
+    axis (y0/y1 and, because block_pts() derives jy from (y1-y0), the
+    vertical jitter with it).  X/Z radii and the horizontal jitter are
+    untouched, and the number of rng draws is unchanged, so any ``ys``
+    yields a *bit-identical* XZ footprint: the depleted variant can be
+    squashed to ~70% height while still standing on exactly the same
+    ground.
+
+    The body owns a *private* fixed-seed RNG instead of using the caller's:
+    block_pts() jitters every corner by +/-jag*rx, so sharing the caller's
+    stream made the two variants differ by up to jag*0.30 = 5.4% of the
+    horizontal extent (measured 5.30% x / 6.33% z) even though the code is
+    the same. A fixed stream makes both variants bit-identical here.
+
+    Compared with the original four-stack version this adds visible woody
+    stems (the leaf mass is now *lifted* off the ground instead of sitting
+    on it), a two-tier crown and two lumpy top clusters, so the silhouette
+    reads as a bush rather than as a pile of blocks.
+    """
+    rng = random.Random(941)
+    for (x, z, h, lx, lz) in ((0.040, -0.020, 0.500, 0.10, -0.07),
+                              (-0.140, 0.075, 0.430, -0.11, 0.09),
+                              (0.150, 0.115, 0.390, 0.13, 0.09)):
+        _stem(b, x, z, h * ys, lx, lz)
+    for (cx, cz, y0, y1, rx, rz, yaw, top, col) in (
+        (0.000, 0.000, 0.000, 0.440, 0.290, 0.270, 0.25, 0.66, C_LEAF_D),
+        (0.215, 0.095, 0.100, 0.400, 0.205, 0.190, -0.35, 0.62, C_LEAF),
+        (-0.205, -0.085, 0.090, 0.420, 0.200, 0.185, 0.72, 0.60, C_LEAF),
+        (0.020, -0.215, 0.060, 0.360, 0.185, 0.175, 1.15, 0.58, C_LEAF_D),
+        (0.115, 0.180, 0.260, 0.505, 0.150, 0.140, 0.48, 0.62, C_LEAF_L),
+        (-0.130, 0.105, 0.280, 0.470, 0.140, 0.135, -0.62, 0.60, C_LEAF_L),
+    ):
+        hexa(b, block_pts(cx, cz, y0 * ys, y1 * ys, rx, rz, yaw, rng,
+                          jag=0.16, top=top), col)
+    b.lump((0.045, 0.450 * ys, 0.020), 0.150, rng, res=1, squash=0.62, amp=0.20,
+           col_top=sh(C_LEAF_L, 1.02), col_bot=sh(C_LEAF_D, 0.92))
+    b.lump((-0.170, 0.410 * ys, -0.060), 0.120, rng, res=1, squash=0.58, amp=0.22,
+           col_top=C_LEAF, col_bot=sh(C_LEAF_D, 0.90))
+
+
+# ---- A group: carried items, <= 56 tri each -----------------------
+
+def _berry_body(b, rng=None, ys=1.0):
+    """浆果丛主体（v4）：圆块叶团 + 木质茎 + 贴地叶尖。
+
+    ys 只乘建模高度 y，x/z 与 rng 消耗序列都不变 → 两态 AABB 的 x/z 位级一致。
+    """
+    rng = random.Random(941)
+
+    def Y(v):
+        return v * ys
+
+    # 木质主茎：三根从地面散开（竖直枝必须显式 up=(0,0,1)）
+    for (sx, sz, lx, lz, h) in ((-0.055, 0.020, -0.075, 0.045, 0.300),
+                                (0.060, -0.030, 0.080, -0.040, 0.275),
+                                (0.005, 0.065, 0.010, 0.095, 0.235)):
+        b.beam((sx, 0.0, sz), (sx + lx, Y(h), sz + lz), 0.016,
+               sh(C_BARK_D, 1.08), up=(0, 0, 1))
+
+    # 五个主叶团：res=2 的立方球，半径/压缩比/明度全不同
+    main = ((0.000, 0.300, 0.000, 0.185, 0.80, 1.00, C_LEAF),
+            (-0.240, 0.238, 0.055, 0.165, 0.84, 0.92, C_LEAF_D),
+            (0.232, 0.252, -0.048, 0.158, 0.82, 1.08, C_LEAF_L),
+            (0.048, 0.206, 0.248, 0.150, 0.80, 0.96, C_LEAF),
+            (-0.052, 0.196, -0.252, 0.148, 0.78, 1.04, C_LEAF_D))
+    for (cx, cy, cz, r, sq, k, col) in main:
+        _clump(b, (cx, Y(cy), cz), r, rng, sh(col, k), res=2, squash=sq, amp=0.26,
+               c_bot=sh(col, 0.56 * k), c_top=sh(col, 1.18 * k))
+
+    # 三个外沿小团：压低、缩小，把圆球轮廓打散成不规则冠幅
+    edge = ((0.252, 0.150, 0.228, 0.112, 0.72),
+            (-0.258, 0.146, -0.204, 0.108, 0.70),
+            (0.012, 0.140, -0.286, 0.100, 0.66))
+    for (cx, cy, cz, r, sq) in edge:
+        _clump(b, (cx, Y(cy), cz), r, rng, sh(C_LEAF_D, 0.94), res=2, squash=sq,
+               amp=0.22, c_bot=sh(C_LEAF_D, 0.50), c_top=sh(C_LEAF, 1.06))
+
+    # 贴地叶尖已删除：单片 blade_quad 立在冠外会被读成"地上小绿旗"。
+
+
+def build_item_log(b, rng=None):
+    """一截被斧头劈开过的原木（v13c）。
+
+    读成"柴"而不是"方料"靠五件事：
+
+    1) 比例先对：长 0.388 m、最大直径 0.126 m（约 3.1:1）。v12 是 0.39/0.19
+       的 2:1，无论怎么加细节都像枕木。
+    2) 不平行的四段轴心 + 24% 收分：A(粗端) -> P1 -> P2(腰，上弓 6 mm) ->
+       C(斧劈端，细 24%)。侧影是弯的、上粗下细，不是等径柱；侧面不开横沟。
+    3) +X 端是斧劈新鲜切面：末端环先按约 11 度倾角沿轴位移，再向内收两圈
+       (0.66 / 0.30) 并扇形封心。三档明度由外向内递亮：树皮截面(褐) -> 新木
+       (浅黄白) -> 髓心(最亮)。同心环贴八边形轮廓，不是方框。
+    4) -X 端是粗糙树皮断口：环顶点沿轴随机推出 1~14 mm + 横向抖动，扇形封心
+       并向内凹 10 mm，逐面抖动明度。两端"新 / 旧"对比明确。
+    5) 只留两道细长纵向树皮裂贴在面心（不透到端盖）；苔藓是 7 片两层的贴伏
+       小块（不是方块）；断枝是从侧面根部斜出的五棱短锥 + 两片断口木刺；
+       地面散 1 块楔形木屑 + 1 片浅色薄片。
+
+    预算 71 quad = 142 tri（item 硬上限 160）。
+    """
+    rng = random.Random(7331)
+
+    # 四段轴心：A = -X 树皮断口端，C = +X 斧劈端；腰部上弓并侧偏
+    A = (-0.172, 0.052, -0.004)
+    P1 = (-0.062, 0.063, 0.006)
+    P2 = (0.055, 0.065, 0.008)
+    C = (0.170, 0.041, -0.003)
+    KNOB = (A, P1, P2, C)
+    RADK = (0.066, 0.0645, 0.056, 0.043)     # 直径 0.132 -> 0.086，收 35%
+    N = 8
+    FC = math.cos(math.pi / N)               # 八边形"内切半径 / 外接半径"
+
+    d, u, v = _basis((C[0] - A[0], C[1] - A[1], C[2] - A[2]))
+
+    def _axis(t):
+        f = t * 3.0
+        k = min(2, int(f))
+        p, q = KNOB[k], KNOB[k + 1]
+        g = f - k
+        return (p[0] + (q[0] - p[0]) * g,
+                p[1] + (q[1] - p[1]) * g,
+                p[2] + (q[2] - p[2]) * g)
+
+    def _rad(t):
+        f = t * 3.0
+        k = min(2, int(f))
+        return RADK[k] + (RADK[k + 1] - RADK[k]) * (f - k)
+
+    def _surf(t, ang, out=0.0):
+        """轴参数 t、角度 ang 处的环顶点（距轴 _rad+r 处）与径向单位法线。"""
+        c = _axis(t)
+        rr = _rad(t) + out
+        ca, sa = math.cos(ang), math.sin(ang)
+        pt = (c[0] + u[0] * rr * ca + v[0] * rr * sa,
+              c[1] + u[1] * rr * ca + v[1] * rr * sa,
+              c[2] + u[2] * rr * ca + v[2] * rr * sa)
+        nr = (u[0] * ca + v[0] * sa, u[1] * ca + v[1] * sa, u[2] * ca + v[2] * sa)
+        return pt, nr, rr
+
+    def _face(t, ang, out=0.0):
+        """同一角度上的"面心"点：半径是 rr*FC 而不是 rr，贴片必须挂在这里。"""
+        c = _axis(t)
+        rr = _rad(t)
+        ca, sa = math.cos(ang), math.sin(ang)
+        nr = (u[0] * ca + v[0] * sa, u[1] * ca + v[1] * sa, u[2] * ca + v[2] * sa)
+        rp = rr * FC + out
+        pt = (c[0] + nr[0] * rp, c[1] + nr[1] * rp, c[2] + nr[2] * rp)
+        return pt, nr, rr
+
+    def _mv(vi, ax, ay, az):
+        """给顶点加"建模坐标"位移 (ax, ay, az)；b.pos 存的是 (x, -z, y)。"""
+        px, py, pz = b.pos[vi]
+        b.pos[vi] = (px + ax, py - az, pz + ay)
+
+    def _lat(vi, org):
+        """把顶点相对 org 分解成 (沿轴 ax, u 分量 lu, v 分量 lv)。
+
+        b.pos 存 (x, -z, y)，所以建模位移是 (px-ox, pz-oy, -py-oz)：
+        第三个分量要取负，不能把 stored-y 当建模 y 用。
+        """
+        px, py, pz = b.pos[vi]
+        ox, oy, oz = px - org[0], pz - org[1], -py - org[2]
+        return (ox * d[0] + oy * d[1] + oz * d[2],
+                ox * u[0] + oy * u[1] + oz * u[2],
+                ox * v[0] + oy * v[1] + oz * v[2])
+
+    bark = sh(C_BARK, 1.02)
+    pale = tuple(C_BARK_L[i] * 0.62 + C_PLASTER[i] * 0.38 for i in range(3))
+
+    # ---- 四段环（逐顶点半径抖动 3%，读作粗糙树皮而不是车床件）
+    rings = []
+    for ti in (0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0):
+        row = []
+        rr0 = _rad(ti)
+        for k in range(N):
+            ang = 2.0 * math.pi * (k + 0.5) / N
+            jit = rr0 * rng.uniform(-0.030, 0.030)
+            row.append(b.v(*_surf(ti, ang, jit)[0]))
+        rings.append(row)
+
+    # ---- 柱体：三个 8 边带；逐面明度按 cos 做受光/背光，硬块面
+    i0 = len(b.q)
+    for band in range(3):
+        lo, hi = rings[band], rings[band + 1]
+        for k in range(N):
+            j = (k + 1) % N
+            kk = 0.99 * (1.0 + 0.13 * math.cos(2.0 * math.pi * (k + 0.5) / N))
+            b.quad(lo[k], lo[j], hi[j], hi[k], sh(bark, kk))
+    _facet(b, i0, len(b.q), rng, 0.08)
+
+    # ---- +X 斧劈面：末端环整体摆到倾斜平面上（倾角约 11 度），再向内收两圈
+    top = list(rings[3])
+    tan_phi = 0.20
+    for vi in top:
+        _, _, lv = _lat(vi, C)
+        tt = tan_phi * lv
+        _mv(vi, d[0] * tt, d[1] * tt, d[2] * tt)
+
+    def _shrink(verts, s):
+        """环沿横向收缩到 s 倍；轴向位置（也就是切面倾角）保持不变。"""
+        outv = []
+        for vi in verts:
+            ax, lu, lv = _lat(vi, C)
+            outv.append(b.v(C[0] + d[0] * ax + u[0] * lu * s + v[0] * lv * s,
+                            C[1] + d[1] * ax + u[1] * lu * s + v[1] * lv * s,
+                            C[2] + d[2] * ax + u[2] * lu * s + v[2] * lv * s))
+        return outv
+
+    r1 = _shrink(top, 0.66)
+    r2 = _shrink(top, 0.30)
+    for k in range(N):
+        j = (k + 1) % N
+        b.quad(top[k], top[j], r1[j], r1[k], sh(C_BARK, 1.24))     # 树皮截面
+        b.quad(r1[k], r1[j], r2[j], r2[k], sh(pale, 0.94))         # 新木
+    # b.pos 存 (x, -z, y)：取回建模坐标是 (0, 2, -1)
+    cxs = sum(b.pos[vi][0] for vi in r2) / N
+    cys = sum(b.pos[vi][2] for vi in r2) / N
+    czs = sum(-b.pos[vi][1] for vi in r2) / N
+    ci = b.v(cxs + d[0] * 0.003, cys + d[1] * 0.003, czs + d[2] * 0.003)
+    for k in range(0, N, 2):
+        b.quad(r2[k], r2[(k + 1) % N], r2[(k + 2) % N], ci, sh(pale, 1.12))
+
+    # ---- -X 树皮断口：环顶点沿轴随机推出 + 横向抖，扇形封心并内凹
+    lo0 = rings[0]
+    i1 = len(b.q)
+    for vi in lo0:
+        push = rng.uniform(0.001, 0.014)
+        wob = rng.uniform(-0.004, 0.004)
+        _mv(vi, -d[0] * push - u[0] * wob,
+            -d[1] * push - u[1] * wob,
+            -d[2] * push - u[2] * wob)
+    ciA = b.v(A[0] - d[0] * 0.010, A[1] - d[1] * 0.010, A[2] - d[2] * 0.010)
+    for k in range(0, N, 2):
+        b.quad(lo0[k], ciA, lo0[(k + 2) % N], lo0[(k + 1) % N], sh(C_BARK_D, 0.92))
+    _facet(b, i1, len(b.q), rng, 0.26)
+
+    # ---- 纵向树皮裂：两道细长贴片挂在"面心"（不是棱上），只沿长度方向
+    for (tt, ang, ln, wd, m) in ((0.30, 0.393, 0.160, 0.0042, 0.50),
+                                 (0.52, 1.100, 0.130, 0.0038, 0.58),
+                                 (0.66, 2.749, 0.100, 0.0034, 0.66)):
+        pt, nr, _ = _face(tt, ang, 0.0006)
+        b.plate(pt[0], pt[1], pt[2], ln, wd, nr, sh(C_BARK_D, m))
+
+    # ---- 苔藓：2 个小团 + 1 片补隙贴片，贴在靠地的 +Z 下侧面。
+    # 单 quad 贴片在任何角度都只能读成"贴纸"，所以小团用 hexa 楔形（有厚度、
+    # 顶面收窄、jag 让轮廓不规则），只留一片贴片填两团之间的缝。
+    for (tt, aa, cx, cz, half, cm, top) in (
+            (0.245, 3.70, 0.0, 0.0, 0.023, 0.92, 0.46),
+            (0.335, 4.02, 0.0, 0.0, 0.017, 0.78, 0.52)):
+        pt, nr, _ = _face(tt, aa, 0.0022)
+        hexa(b, block_pts(pt[0], pt[2], pt[1] - half * 0.62, pt[1] + half * 0.52,
+                          half, half * 0.86,
+                          aa + rng.uniform(-0.35, 0.35), rng, jag=0.30, top=top),
+             sh(C_LEAF_D, cm))
+    pt, nr, _ = _face(0.29, 3.86, 0.0034)
+    b.plate(pt[0], pt[1], pt[2], 0.030, 0.016, nr, sh(C_LEAF, 0.72), roll=0.34)
+
+    # ---- 断枝：从侧上方根部斜出的五棱短锥（0.015 -> 0.004，无端盖 = 断口是通的）
+    b0 = (-0.126, A[1] + 0.030, A[2] + 0.036)
+    b1 = (-0.166, A[1] + 0.092, A[2] + 0.082)
+    _prism(b, b0, b1, 0.019, 0.0045, 5, sh(C_BARK, 1.10),
+           rng=rng, jag=0.16, caps=False)
+    # 断口木刺：法线必须垂直于枝干（贴着枝干铺开），若拿枝干方向当法线，
+    # 两片就变成横在枝尖上的"T"形隔板，读作一个小平台而不是断口。
+    tl = math.sqrt((b1[0] - b0[0]) ** 2 + (b1[1] - b0[1]) ** 2 + (b1[2] - b0[2]) ** 2)
+    tw = ((b1[0] - b0[0]) / tl, (b1[1] - b0[1]) / tl, (b1[2] - b0[2]) / tl)
+    sx, sy, sz = -tw[1], tw[0], 0.0
+    sl = math.sqrt(sx * sx + sy * sy) or 1.0
+    sp = (sx / sl, sy / sl, 0.42)
+    pl = math.sqrt(sp[0] ** 2 + sp[1] ** 2 + sp[2] ** 2)
+    sp = (sp[0] / pl, sp[1] / pl, sp[2] / pl)
+    for (ln, wd, m, k, side) in ((0.021, 0.0055, 1.08, -0.006, 0.0042),
+                                 (0.015, 0.0042, 0.90, -0.013, -0.0036)):
+        cx = b1[0] + tw[0] * k + sp[0] * side
+        cy = b1[1] + tw[1] * k + sp[1] * side
+        cz = b1[2] + tw[2] * k + sp[2] * side
+        b.plate(cx, cy, cz, ln, wd, sp, sh(C_BARK, m))
+
+    # ---- 碎木屑：1 块楔形角料（劈下来的）+ 1 片浅色薄片，压在 +X 端外侧
+    hexa(b, block_pts(0.196, 0.026, 0.0, 0.011, 0.014, 0.012, 0.65,
+                      rng, jag=0.12, top=0.45), sh(pale, 0.90))
+    b.plate(0.172, 0.0032, -0.054, 0.026, 0.013, (0.24, 0.96, 0.14), sh(pale, 1.06))
+
+
+def build_item_flint(b, rng=None):
+    """一块燧石（v6）：厚墩墩的石核 + 背侧暗皮层 + 顶面新鲜破裂面。"""
+    rng = random.Random(5051)
+    yaw = 0.34
+
+    # 主石核：底面埋进地里，块头更厚，顶面收成钝锥
+    hexa(b, block_pts(-0.004, 0.006, -0.004, 0.104, 0.100, 0.076, yaw, rng,
+                      jag=0.19, top=0.58), sh(C_STONE_W, 0.96))
+    # 背侧暗皮层：贴着主核后半部，给出"石头有厚度"的暗面
+    hexa(b, block_pts(-0.032, 0.032, 0.004, 0.112, 0.082, 0.052, yaw + 0.42, rng,
+                      jag=0.20, top=0.28), sh(C_STONE_W_D, 1.06))
+
+    # 新鲜破裂面：三块贴着顶面斜置的亮块（薄六面体，不用悬空平片）
+    for (px, pz, pr, pyaw, k) in ((0.020, -0.012, 0.030, 0.30, 1.18),
+                                  (-0.042, 0.026, 0.026, -0.50, 1.02),
+                                  (0.004, 0.042, 0.023, 1.10, 0.92)):
+        hexa(b, block_pts(px, pz, 0.058, 0.104, pr, pr * 0.72, pyaw, rng,
+                          jag=0.16, top=0.52), sh(C_STONE_W_L, k))
+
+    # 崩口碎屑
+    hexa(b, block_pts(0.140, 0.030, 0.0, 0.018, 0.016, 0.014, 0.70, rng, jag=0.30),
+         sh(C_STONE_W_L, 0.90))
+    hexa(b, block_pts(-0.122, -0.048, 0.0, 0.012, 0.013, 0.011, 1.90, rng, jag=0.30),
+         sh(C_STONE_W, 1.14))
+
+
+def build_item_berry(b, rng=None):
+    """一小截带果的断枝（v6）：斜放主枝 + 两分叉 + 三颗球果 + 三片小方叶。"""
+    rng = random.Random(3301)
+
+    # 主枝：斜放的一截断枝，果挂在梢上（不再是"从地里长出的三根竖杆"）
+    b.beam((-0.058, 0.012, 0.026), (0.052, 0.062, -0.014), 0.0075,
+           sh(C_BARK_D, 1.14), up=(0, 0, 1))
+    b.beam((-0.014, 0.030, 0.014), (-0.034, 0.064, 0.042), 0.0055,
+           sh(C_BARK_D, 1.04), up=(0, 0, 1))
+    b.beam((0.024, 0.046, -0.004), (0.016, 0.050, -0.046), 0.0050,
+           sh(C_BARK_D, 1.00), up=(0, 0, 1))
+
+    # 三颗果：中心间距 >= 2r，避免糊成一团红
+    for (cx, cy, cz, r) in ((0.058, 0.060, -0.018, 0.027),
+                            (-0.040, 0.076, 0.046, 0.025),
+                            (0.012, 0.046, -0.050, 0.024)):
+        _berry(b, cx, cy, cz, r, rng, C_BERRY)
+
+    # 三片小叶：小六面体，不用 blade_quad（俯视下平片读作"绿旗"）
+    for (lx, ly, lz, lr, k) in ((-0.064, 0.028, 0.030, 0.019, 1.06),
+                                (0.042, 0.072, 0.012, 0.016, 1.14),
+                                (-0.008, 0.022, -0.038, 0.014, 0.94)):
+        hexa(b, block_pts(lx, lz, ly - lr * 0.30, ly + lr * 0.40, lr, lr,
+                          rng.uniform(0.0, math.tau), rng, jag=0.26, top=0.52),
+             sh(C_LEAF, k))
+
+
+def build_item_mushroom(seed=149):
+    """Two mushrooms (one tall, one small) + 3 base blades. 27 quads = 54 tri."""
+    rng = random.Random(seed)
+    b = Q.QB()
+    hexa(b, block_pts(0.0, 0.0, 0.0, 0.062, 0.017, 0.015, 0.20, rng,
+                      jag=0.10, top=0.78), sh(C_PLASTER, 0.76))
+    hexa(b, block_pts(0.0, 0.0, 0.056, 0.100, 0.054, 0.048, 0.30, rng,
+                      jag=0.12, top=0.62), sh(C_CLOTH, 0.86))
+    hexa(b, block_pts(0.062, 0.030, 0.0, 0.040, 0.011, 0.010, -0.40, rng,
+                      jag=0.12, top=0.72), sh(C_PLASTER, 0.70))
+    hexa(b, block_pts(0.062, 0.030, 0.034, 0.064, 0.032, 0.029, 0.55, rng,
+                      jag=0.14, top=0.60), sh(C_CLOTH, 0.94))
+    for i in range(3):
+        a = i * math.tau / 3.0 + 0.40
+        blade_quad(b, math.cos(a) * 0.055, math.sin(a) * 0.055, 0.034, 0.012,
+                   0.20, sh(C_LEAF_D, 0.92))
+    return b, "qt_item_mushroom"
+
+
+def build_item_fiber(seed=151):
+    """Bundle of fine leaves, 0.18 tall. 24 quads = 48 tri."""
+    rng = random.Random(seed)
+    b = Q.QB()
+    for i in range(24):
+        a = i * math.tau / 24.0 + rng.uniform(-0.14, 0.14)
+        r = rng.uniform(0.008, 0.034)
+        h = rng.uniform(0.095, 0.180)
+        w = 0.0095 * rng.uniform(0.78, 1.28)
+        lean = rng.uniform(-0.34, 0.34)
+        col = sh(C_LEAF_L if i % 3 else C_GRASS, 0.88 + rng.uniform(0.0, 0.26))
+        blade_quad(b, math.cos(a) * r, math.sin(a) * r, h, w, lean, col)
+    return b, "qt_item_fiber"
+
+
+def build_item_clay(b, rng=None):
+    """黏土：三团压扁圆块 + 顶部湿泥高光。删掉了 v3 的 0.2 m 地面板（读作托盘）。"""
+    rng = random.Random(8801)
+    _clump(b, (0.000, 0.046, 0.000), 0.078, rng, sh(C_SOIL, 0.94), res=2,
+           squash=0.62, amp=0.30, c_bot=sh(C_SOIL, 0.62), c_top=sh(C_SOIL, 1.18))
+    _clump(b, (0.044, 0.072, -0.030), 0.046, rng, sh(C_SOIL, 1.04), res=2,
+           squash=0.68, amp=0.28, c_bot=sh(C_SOIL, 0.68), c_top=sh(C_SOIL, 1.22))
+    _clump(b, (-0.050, 0.058, 0.036), 0.038, rng, sh(C_SOIL, 0.86), res=1,
+           squash=0.66, amp=0.28, c_bot=sh(C_SOIL, 0.58), c_top=sh(C_SOIL, 1.12))
+
+    # v7b：删掉两片浮在表面上方的高光板（阅读为插在泥里的木板），
+    # 改为两个小泥团贴在主团顶部表面，靠 _facet 逐面明暗。
+    _clump(b, (0.016, 0.086, -0.004), 0.026, rng, sh(C_SOIL, 1.10), res=1,
+           squash=0.52, amp=0.22, c_bot=sh(C_SOIL, 0.78), c_top=sh(C_SOIL, 1.06))
+    _clump(b, (0.052, 0.082, -0.034), 0.019, rng, sh(C_SOIL, 1.04), res=1,
+           squash=0.50, amp=0.20, c_bot=sh(C_SOIL, 0.74), c_top=sh(C_SOIL, 1.02))
+
+
+def build_harvest_berry_full(b, rng=None):
+    """挂满果的浆果丛（v5）：三簇共 12 颗带体积的果，叶丛外沿补细叶。"""
+    _berry_body(b, rng, 1.0)
+    rng = random.Random(1207)
+    clusters = ((0.000, 0.404, 0.010), (-0.196, 0.336, 0.086), (0.186, 0.352, -0.052))
+    for (cx, cy, cz) in clusters:
+        for (dx, dy, dz, r) in ((0.000, 0.000, 0.014, 0.040),
+                                (-0.034, -0.014, -0.012, 0.036),
+                                (0.032, 0.012, -0.014, 0.033),
+                                (0.010, 0.020, 0.030, 0.030)):
+            _berry(b, cx + dx, cy + dy, cz + dz, r, rng, C_BERRY)
+
+
+def build_harvest_berry_depleted(b, rng=None):
+    """采空后的浆果丛（v5）：叶丛压到 70% + 枯枝伸进枯冠里，无裸露细杆。"""
+    _berry_body(b, rng, 0.70)
+    rng = random.Random(5309)
+
+    # 枯冠先定，枝梢一律收进冠内
+    crowns = ((0.000, 0.352, 0.010, 0.062),
+              (-0.190, 0.300, 0.082, 0.054),
+              (0.182, 0.312, -0.048, 0.050))
+
+    for (x, z, tx, ty, tz) in ((-0.060, 0.020, -0.004, 0.348, 0.014),
+                               (0.066, -0.034, 0.006, 0.330, 0.002),
+                               (0.010, 0.070, 0.014, 0.318, 0.058),
+                               (-0.170, 0.060, -0.196, 0.300, 0.078),
+                               (0.176, -0.058, 0.178, 0.306, -0.044)):
+        b.beam((x, 0.170, z), (tx, ty, tz), 0.0055, sh(C_BARK_L, 1.06), up=(0, 0, 1))
+
+    # 干冠：褐色团，边缘压扁
+    for (cx, cy, cz, r) in crowns:
+        _clump(b, (cx, cy, cz), r, rng, sh(C_BARK_L, 1.02), res=2, squash=0.46,
+               amp=0.24, c_bot=sh(C_BARK_D, 1.00), c_top=sh(C_BARK_L, 1.26))
+
+
+
+def build_harvest_shroom_full(seed=173):
+    """Mushroom bush, in fruit. body 66 + 4 caps 48 + 3 blades 3 = 117 quads = 234 tri."""
+    rng = random.Random(seed)
+    b = Q.QB()
+    _harvest_body(b, rng)
+    for (cx, cy, cz, r, h, k) in ((0.120, 0.400, 0.060, 0.075, 0.070, 1.00),
+                                  (-0.160, 0.440, -0.040, 0.068, 0.062, 0.94),
+                                  (0.020, 0.470, -0.200, 0.060, 0.055, 1.08),
+                                  (0.215, 0.360, 0.130, 0.052, 0.046, 0.88)):
+        _cap(b, cx, cy, cz, r, h, rng, sh(C_CLOTH, 0.86 * k))
+    for (x, z, h, lean) in ((0.0, 0.0, 0.540, 0.18),
+                            (0.0, 0.0, 0.500, -0.20),
+                            (0.160, -0.170, 0.470, 0.24)):
+        blade_quad(b, x, z, h, 0.018, lean, sh(C_LEAF_D, 0.90))
+    return b, "qt_harvest_shroom_full"
+
+
+def build_harvest_shroom_depleted(seed=177):
+    """Mushroom bush, picked. Squashed body 66 + 3 low stumps 18 + 2 dry crowns 12 = 96 quads = 192 tri.
+
+    Same rule as the berry variant: body is _harvest_body(..., ys=0.62), so
+    the XZ footprint is bit-identical to _full. Stumps top out at 0.300 /
+    0.278 / 0.252 (about 45% of the full 0.56) and stay within |x| <= 0.196,
+    well inside the body's 0.42 span - no caps, same ground.
+    """
+    rng = random.Random(seed)
+    b = Q.QB()
+    _harvest_body(b, rng, 0.62)
+    for (cx, cz, h, k) in ((0.120, 0.060, 0.300, 1.00),
+                           (-0.160, -0.040, 0.278, 0.92),
+                           (0.020, -0.200, 0.252, 0.86)):
+        b.box(cx - 0.030, 0.100, cz - 0.030, cx + 0.030, h, cz + 0.030,
+              sh(C_PLASTER, 0.72 * k))
+    b.lump((0.030, 0.290, -0.020), 0.155, rng, res=1, squash=0.35, amp=0.24,
+           col_top=sh(C_BARK_L, 0.86), col_bot=sh(C_SOIL, 0.62))
+    b.lump((-0.150, 0.272, 0.080), 0.118, rng, res=1, squash=0.32, amp=0.26,
+           col_top=sh(C_BARK_L, 0.70), col_bot=sh(C_SOIL, 0.54))
+    return b, "qt_harvest_shroom_depleted"
+
+
+def build_tile(seed=101, kind="grass"):
+    rng = random.Random(seed)
+    b = Q.QB()
+    S, N = 3.0, 2
+    step = S / N
+    base = C_GRASS if kind == "grass" else (C_SOIL if kind == "soil" else C_STONE_W)
+    # 一张砖内部**不能有明度台阶**：以前按 (i*3+j*5)%3 给 4 个格子三档明度，
+    # 铺开后就成一格一格的「地砖缝」。改成整张砖同一个色，缝就消失；
+    # 地面需要变化时由地表顶点色负责，不由砖负责。
+    col = sh(base, 1.00)
+    for i in range(N):
+        for j in range(N):
+            x0 = -S * 0.5 + i * step
+            z0 = -S * 0.5 + j * step
+            b.quad(b.v(x0, 0.0, z0), b.v(x0 + step, 0.0, z0),
+                   b.v(x0 + step, 0.0, z0 + step), b.v(x0, 0.0, z0 + step), col)
+    return b, "qt_tile_" + kind
+
+
+# ---- 生物：Minecraft 风轴对齐方块（v8，每件 <= 200 tri）----
+# 工程约定（godot/scripts/ai/creature.gd:460-461 原文）：
+#   "本脚本的模型把头和吻部建在 +Z，所以 rotation.y = atan2(dir.x, dir.z)"
+# 所以三只动物的正前方统一是 +Z，上是 +Y，脚底落在 y=0，原点在四脚落地点的中心。
+# 造型纪律：全部轴对齐长方体，不用 lump、不做侧倾收分；体积感只靠 hexa 的
+# face_shade 六面明暗差。不对称靠"每根腿/每只耳各自的坐标和尺寸都略有不同"，
+# 而不是靠整块旋转 —— 旋转会把方块变成平行四边形，MC 感立刻消失。
+
+
+def _axbox(b, cx, cz, y0, y1, hx, hz, col, top=1.0, ox=0.0, oz=0.0,
+           yaw=0.0, fs=(0.72, 1.00, 1.20, 0.86, 1.30, 0.64)):
+    """一个严格轴对齐的长方体。top 缩放顶面，ox/oz 平移顶面（做斜颈/斜尾）。
+
+    yaw 只给耳朵、獠牙、鬃毛、尾巴这类小块用；身体/头/腿一律 yaw=0。
+    """
+    cs, sn = math.cos(yaw), math.sin(yaw)
+    pts = []
+    for (sx, sz, yy, tp, ax, az) in (
+            (-1, -1, y0, 1.0, 0.0, 0.0), (1, -1, y0, 1.0, 0.0, 0.0),
+            (1, 1, y0, 1.0, 0.0, 0.0), (-1, 1, y0, 1.0, 0.0, 0.0),
+            (-1, -1, y1, top, ox, oz), (1, -1, y1, top, ox, oz),
+            (1, 1, y1, top, ox, oz), (-1, 1, y1, top, ox, oz)):
+        if tp == 1.0:
+            lx, lz = hx * sx, hz * sz
+        else:
+            lx, lz = hx * sx * tp + ax, hz * sz * tp + az
+        pts.append((cx + cs * lx - sn * lz, yy, cz + sn * lx + cs * lz))
+    hexa(b, pts, col, fs)
+
+
+def _eye(b, x, y, z, sgn, col, w=0.026, h=0.019):
+    """一只眼睛：贴在头面外侧的深色小方块，向外凸 3 mm（不凹进去、无 z-fighting）。"""
+    b.plate(x + sgn * 0.003, y, z, w, h, (sgn, 0, 0), col)
+
+
+def _mane_ridge(b, peaks, y0, hw, hz, col):
+    """背脊锯齿轮廓：peaks = [(cz, y_top), ...]，每段左右各一个斜面 quad。
+
+    每段 2 个 quad（左暗右亮）。前后两端是开口，但 y0 低于背线、
+    整圈埋进躯干内部，所以不需要端盖。
+    6 段只花 12 quad，比 6 个方块（36 quad）省 24 quad。
+    """
+    for (cz, ytop) in peaks:
+        z0, z1 = cz - hz, cz + hz
+        l0 = b.v(-hw, y0, z0)
+        l1 = b.v(-hw, y0, z1)
+        r0 = b.v(hw, y0, z0)
+        r1 = b.v(hw, y0, z1)
+        p0 = b.v(0.0, ytop, z0)
+        p1 = b.v(0.0, ytop, z1)
+        b.quad(l0, l1, p1, p0, sh(col, 0.86))
+        b.quad(r1, r0, p0, p1, sh(col, 1.10))
+
+
+def build_char_deer(b, rng=None):
+    """鹿（v14，MC 风）：四短腿 + 方身 + 短颈 + 大方头 + 短角，总高 0.988 m。
+
+    v12 -> v13（Lead 裁决：原来读作"羊驼"，问题在颈身比）：
+      1) 颈长从 0.270 砍到 0.167（0.62 倍），颈顶 0.900 -> 0.797，
+         露在躯干顶（0.680）之上的可见颈只剩 0.117 m；
+      2) 头整体放大 1.25 倍（hx 0.080->0.100、hz 0.093->0.116、高 0.132->0.165），
+         躯干同时加宽 hx 0.115->0.146，把头宽/体宽比重新锁回 0.685；
+      3) 耳朵从"两片竖片"（hx 0.014 / top 0.72）改成两块小方盒（hx 0.024 / top 0.86），
+         外移到 x=+-0.094，含框比头侧（0.100）再探出 18 mm；
+      4) 总高 1.062 -> 0.988，落回 0.95~1.00 m。
+
+    腿高 0.330 / 0.988 = 0.334（规范 0.28~0.36）；
+    头宽 0.200 / 体宽 0.292 = 0.685（规范 0.60~0.70）；92 quad = 184 tri。
+    """
+    rng = random.Random(6111)
+    fur = sh(C_CLOTH, 0.92)
+    fur_l = sh(C_CLOTH, 1.16)
+    fur_d = sh(C_CLOTH, 0.74)
+
+    # 四条腿：后腿比前腿粗 3 mm；随躯干加宽一并外移
+    for (lx, lz, hx, hz) in ((-0.104, 0.176, 0.033, 0.032),
+                             (0.106, 0.172, 0.032, 0.034),
+                             (-0.108, -0.180, 0.037, 0.038),
+                             (0.104, -0.176, 0.038, 0.036)):
+        _axbox(b, lx, lz, 0.0, 0.330, hx, hz, fur_d)
+
+    # 躯干：hx 加宽到 0.146（配头宽 0.200 得 0.685），顶面收分到 0.95
+    _axbox(b, 0.0, -0.015, 0.298, 0.680, 0.146, 0.240, fur, top=0.95)
+    # 前胸浅色带（比躯干窄，内嵌不外凸）
+    _axbox(b, 0.0, 0.150, 0.305, 0.585, 0.138, 0.074, fur_l, top=0.94)
+
+    # 短颈：根压进躯干，露出部分只有 0.117 m
+    _axbox(b, 0.0, 0.150, 0.630, 0.797, 0.075, 0.082, fur,
+           top=0.92, oz=0.044)
+    # 大方头：比原来宽 25%、深 25%、高 25%
+    _axbox(b, 0.0, 0.256, 0.775, 0.940, 0.100, 0.116, fur, top=0.97)
+    # 口鼻：短而方（前伸只有头深的 15%，不做成长管子）
+    _axbox(b, 0.0, 0.368, 0.784, 0.902, 0.072, 0.038, fur_l, top=0.98)
+
+    _eye(b, 0.100, 0.880, 0.318, 1, sh(C_BARK_D, 0.55), w=0.030, h=0.022)
+    _eye(b, -0.100, 0.880, 0.314, -1, sh(C_BARK_D, 0.55), w=0.030, h=0.022)
+
+    # 耳朵：两块小方盒，往外侧移（含框到 0.118，头侧只有 0.100）
+    _axbox(b, 0.094, 0.196, 0.930, 0.982, 0.024, 0.026, fur_d,
+           top=0.86, yaw=0.12)
+    _axbox(b, -0.090, 0.191, 0.932, 0.978, 0.022, 0.024, fur_d,
+           top=0.84, yaw=-0.15)
+
+    # 短角：两根立角 + 一根向上分叉（随头下移，峰顶 0.988）
+    _axbox(b, 0.046, 0.244, 0.938, 0.978, 0.012, 0.012,
+           sh(C_BARK_L, 1.02), top=0.66, yaw=0.10)
+    _axbox(b, -0.044, 0.240, 0.938, 0.966, 0.011, 0.011,
+           sh(C_BARK_L, 0.92), top=0.62, yaw=-0.13)
+    _axbox(b, 0.056, 0.250, 0.964, 0.988, 0.009, 0.009,
+           sh(C_BARK_L, 1.06), top=0.50, yaw=0.42)
+
+    # 短尾
+    _axbox(b, 0.0, -0.276, 0.570, 0.672, 0.019, 0.023, fur_l,
+           top=0.78, oz=-0.012, yaw=0.14)
+
+
+def build_char_boar(b, rng=None):
+    """野猪（v14，MC 风）：四短腿 + 矮胖方身 + 方头 + 骨色獠牙 + 深色锯齿轮廓背鬃。
+
+    v12 -> v13（Lead 裁决：背鬃几乎看不见、獠牙读不出）：
+      1) v12 的背鬃顶 0.492~0.503，只比背线 0.500 高 3 mm，等于隐形；
+         现在改 6 段锯齿轮廓，脊峰 0.508~0.572，最高比肩隆顶高 72 mm，
+         且最低的一段仍高于躯干背线（0.455）53 mm；
+      2) 背鬃颜色改 sh(C_BARK_D, 0.95)：C_BARK_D 的线性亮度约为身体
+         所用 C_BARK 族的 1/3，远超"比身体暗 30%"的要求；
+      3) 背鬃改用脊线三角棱（每段 2 quad）而不是方块（6 quad），
+         6 段只花 12 quad，比 v12 的 3 个方块（18 quad）还省 6 quad；
+      4) 獠牙加粗（hx/hz 0.011->0.014）、改白骨色 sh(C_PLASTER, 1.22/1.12)、
+         外移到 x=+-0.072（鼻头 hx 只有 0.062，整根落在鼻外侧）、
+         向外斜 17 度并上翘到 0.470；
+      5) 耳、腿、鼻盘、肩隆、总高 0.640 一律不动。
+
+    v13 -> v14：v13 的獠牙整根埋在头盒里（cz 0.316~0.344 < 头前脸 0.354，
+    |x| 0.072 < 头半宽 0.104），出图只剩一道白缝；现移到 cz 0.366 / |x| 0.080，
+    从鼻头两侧真正探出，尖端 0.484。
+
+    腿高 0.190 / 0.640 = 0.297（规范 0.28~0.36）；总高 0.640（耳尖），头 0.600；
+    头宽 0.208 / 体宽 0.300 = 0.693（规范 0.60~0.70）；93 quad = 186 tri。
+    """
+    rng = random.Random(6222)
+    hide = sh(C_BARK, 1.10)
+    hide_l = sh(C_BARK, 1.32)
+    hide_d = sh(C_BARK_D, 1.30)
+    mane = sh(C_BARK, 0.72)  # v16：原 sh(C_BARK_D,0.95) 线性亮度仅 0.023，俯视读成纯黑条纹，抬到 0.045
+
+    for (lx, lz, hx, hz) in ((-0.104, 0.146, 0.034, 0.033),
+                             (0.107, 0.142, 0.032, 0.035),
+                             (-0.107, -0.148, 0.033, 0.034),
+                             (0.103, -0.144, 0.035, 0.032)):
+        _axbox(b, lx, lz, 0.0, 0.190, hx, hz, hide_d)
+
+    # 矮胖方身
+    _axbox(b, 0.0, -0.020, 0.158, 0.455, 0.150, 0.228, hide, top=0.92)
+    # 肩隆：比躯干高、比头低，做出野猪的"背山"
+    _axbox(b, 0.0, 0.048, 0.430, 0.500, 0.130, 0.132, hide, top=0.90)
+
+    # 方头：明显高出肩隆，向前探出 5 cm
+    _axbox(b, 0.0, 0.254, 0.300, 0.600, 0.104, 0.100, hide, top=0.94)
+    # 猪鼻：与头同族、略暗
+    _axbox(b, 0.0, 0.352, 0.332, 0.430, 0.062, 0.034,
+           sh(C_BARK_D, 1.20), top=0.96)
+    # 鼻头板：贴在猪鼻正前
+    b.plate(0.0, 0.376, 0.392, 0.100, 0.058, (0, 0, 1), sh(C_BARK_D, 0.60))
+
+    _eye(b, 0.104, 0.512, 0.300, 1, sh(C_BARK_D, 0.42), w=0.021, h=0.015)
+    _eye(b, -0.104, 0.512, 0.296, -1, sh(C_BARK_D, 0.42), w=0.021, h=0.015)
+
+    # 獠牙：白骨色；cz 必须 > 头前脸 0.354、|x| 必须接近头半宽 0.104，
+    # 否则整根埋进头盒里，出图只剩一道白缝（v13 就是这个错）
+    _axbox(b, 0.080, 0.366, 0.340, 0.484, 0.015, 0.016,
+           sh(C_PLASTER, 1.22), top=0.44, oz=0.024, yaw=0.26)
+    _axbox(b, -0.077, 0.362, 0.338, 0.456, 0.014, 0.015,
+           sh(C_PLASTER, 1.12), top=0.42, oz=0.022, yaw=-0.29)
+
+    # 耳朵：头顶两角，向外张开、一大一小（v13 不动）
+    _axbox(b, 0.090, 0.198, 0.588, 0.640, 0.023, 0.030, hide_d,
+           top=0.80, yaw=0.20)
+    _axbox(b, -0.086, 0.193, 0.586, 0.632, 0.021, 0.028, hide_d,
+           top=0.78, yaw=-0.23)
+
+    # 背脊鬃：6 段深色锯齿轮廓，脊峰 0.508~0.572（背线 0.500 / 0.455）
+    _mane_ridge(b, ((0.100, 0.556), (0.045, 0.572), (-0.010, 0.568),
+                    (-0.065, 0.554), (-0.120, 0.532), (-0.175, 0.508)),
+                0.440, 0.023, 0.032, mane)
+
+    # 短卷尾
+    _axbox(b, 0.010, -0.286, 0.328, 0.402, 0.017, 0.021, hide_l,
+           top=0.72, oz=-0.012, yaw=0.24)
+
+
+def build_char_wolf(b, rng=None):
+    """狼（v10，MC 风）：四短腿 + 方身 + 方头 + 竖耳 + 尾，总高 0.720 m。
+
+    v9 -> v10：删掉比躯干宽 6 mm 的"后臀"浮贴块，臀部由加粗的后腿表达。
+
+    腿高 0.250 / 0.720 = 0.347（规范 0.28~0.36）；
+    头宽 0.140 / 体宽 0.200 = 0.700（规范 0.60~0.70）；44 quad = 88 tri。
+    """
+    rng = random.Random(6333)
+    # v15：冷灰 C_STONE 家族 -> 暖灰 C_FUR 家族（等明度，只改色温）
+    coat = C_FUR
+    coat_m = C_FUR_L
+    coat_d = C_FUR_D
+
+    # 后腿比前腿粗 2 mm
+    for (lx, lz, hx, hz) in ((-0.088, 0.150, 0.030, 0.030),
+                             (0.091, 0.146, 0.029, 0.032),
+                             (-0.091, -0.152, 0.033, 0.032),
+                             (0.087, -0.148, 0.034, 0.031)):
+        _axbox(b, lx, lz, 0.0, 0.250, hx, hz, coat_d)
+
+    _axbox(b, 0.0, -0.020, 0.218, 0.505, 0.100, 0.230, coat, top=0.94)
+
+    # 颈：向前上方探
+    _axbox(b, 0.0, 0.145, 0.455, 0.592, 0.066, 0.072, coat,
+           top=0.92, oz=0.042)
+    # 方头
+    _axbox(b, 0.0, 0.232, 0.540, 0.668, 0.070, 0.086, coat, top=0.96)
+    # 短吻
+    _axbox(b, 0.0, 0.330, 0.550, 0.615, 0.043, 0.038,
+           C_FUR_M, top=0.94)
+
+    _eye(b, 0.070, 0.622, 0.272, 1, sh(C_BARK_D, 0.50), w=0.023, h=0.017)
+    _eye(b, -0.070, 0.622, 0.268, -1, sh(C_BARK_D, 0.50), w=0.023, h=0.017)
+
+    # 竖耳：两只尖立，一大一小
+    _axbox(b, 0.045, 0.200, 0.655, 0.720, 0.015, 0.020, coat_d,
+           top=0.55, yaw=0.11)
+    _axbox(b, -0.042, 0.195, 0.652, 0.712, 0.014, 0.019, coat_d,
+           top=0.52, yaw=-0.14)
+
+    # 胸毛：小块，压低、偏灰，不做成围兜
+    _axbox(b, 0.0, 0.178, 0.318, 0.452, 0.062, 0.036, coat_m,
+           top=0.84, oz=0.010)
+    # 尾：向后下方垂
+    _axbox(b, 0.008, -0.290, 0.292, 0.418, 0.020, 0.044, coat_d,
+           top=0.72, oz=-0.032, yaw=0.18)
+
+
+# ══════════════════════════════════════════════════════════════════
+# 主流程
+# ══════════════════════════════════════════════════════════════════
+def _mk(fn, name):
+    """v4 的 builder 改成 (b, rng) 形参，这里把它适配成 BUILDERS 要的 factory。"""
+    b = Q.QB()
+    fn(b)
+    return b, name
+
+
+BUILDERS = [
+    ("tree_broad", build_tree_broad),
+    ("tree_conifer", build_tree_conifer),
+    ("tree_young", build_tree_young),
+    ("tree_snag", build_tree_snag),
+    ("tree_giant", build_tree_giant),
+    ("tree_palm", build_tree_palm),
+    ("tree_birch", build_tree_birch),
+    ("hut_cottage", lambda: build_hut(seed=3)),
+    ("hut_long", build_hut_long),
+    ("shed", build_shed),
+    ("rock_a", build_rock_a),
+    ("rock_b", build_rock_b),
+    ("rock_c", build_rock_c),
+    ("grass", lambda: build_grass(seed=41, n=9, h=0.52)),
+    ("grass_tall", build_grass_tall),
+    ("shrub", build_shrub),
+    ("fern", build_fern),
+    ("flower", build_flower),
+    ("deadwood", build_deadwood),
+    ("fence", build_fence),
+    ("fence_gate", build_fence_gate),
+    ("fire", build_fire),
+    ("dryrack", build_dryrack),
+    ("totem", build_totem),
+    ("bridge", build_bridge),
+    ("ladder", build_ladder),
+    ("tile_grass", lambda: build_tile(seed=101, kind="grass")),
+    ("tile_soil", lambda: build_tile(seed=103, kind="soil")),
+    ("tile_stone", lambda: build_tile(seed=107, kind="stone")),
+    # ---- items (A group, <= 140 tri) + harvest two-state (B group, <= 320 tri)
+    ("item_log", lambda: _mk(build_item_log, "qt_item_log")),
+    ("item_flint", lambda: _mk(build_item_flint, "qt_item_flint")),
+    ("item_berry", lambda: _mk(build_item_berry, "qt_item_berry")),
+    ("item_mushroom", build_item_mushroom),
+    ("item_fiber", build_item_fiber),
+    ("item_clay", lambda: _mk(build_item_clay, "qt_item_clay")),
+    ("harvest_berry_full", lambda: _mk(build_harvest_berry_full, "qt_harvest_berry_full")),
+    ("harvest_berry_depleted", lambda: _mk(build_harvest_berry_depleted, "qt_harvest_berry_depleted")),
+    ("harvest_shroom_full", build_harvest_shroom_full),
+    ("harvest_shroom_depleted", build_harvest_shroom_depleted),
+    # ---- v8：Minecraft 风动物（每件 <= 200 tri，+Z 为正前方）
+    ("char_deer", lambda: _mk(build_char_deer, "qt_char_deer")),
+    ("char_boar", lambda: _mk(build_char_boar, "qt_char_boar")),
+    ("char_wolf", lambda: _mk(build_char_wolf, "qt_char_wolf")),
+]
+
+bpy.ops.object.select_all(action='SELECT')
+bpy.ops.object.delete()
+MAT = Q.qmat("QuadVCOL", rough=0.94)
+
+made = []
+for key, fn in BUILDERS:
+    if ONLY and ONLY != key:
+        continue
+    b, name = fn()
+    ob = Q.build(name, b, MAT)
+    qn = len(b.q)
+    mn = [min(p[i] for p in b.pos) for i in range(3)]
+    mx = [max(p[i] for p in b.pos) for i in range(3)]
+    print(f"[build] {key:12s} quads={qn:5d} tris={qn*2:5d} verts={len(b.pos):6d} "
+          f"size=({mx[0]-mn[0]:.2f},{mx[1]-mn[1]:.2f},{mx[2]-mn[2]:.2f})")
+    made.append((key, name, ob))
+
+for key, name, ob in made:
+    glb = os.path.join(EXPORT_DIR, name + ".glb")
+    ok = Q.export_glb(glb, [ob])
+    s = os.path.getsize(glb) if os.path.exists(glb) else 0
+    print(f"[export] {glb} ok={ok} bytes={s}")
+
+print(f"[done] assets={len(made)} dir={EXPORT_DIR}")

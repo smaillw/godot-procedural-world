@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://bmmpartest01"]
+
+[ext_resource type="Script" path="res://tools/mm_param_test.gd" id="1_mmp"]
+
+[node name="MMParamTest" type="Node3D"]
+script = ExtResource("1_mmp")

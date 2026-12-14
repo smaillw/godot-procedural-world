@@ -1,0 +1,103 @@
+def build_char_wolf(b, rng=None):
+    """狼（v10，MC 风）：四短腿 + 方身 + 方头 + 竖耳 + 尾，总高 0.720 m。
+
+    v9 -> v10：删掉比躯干宽 6 mm 的"后臀"浮贴块，臀部由加粗的后腿表达。
+
+    腿高 0.250 / 0.720 = 0.347（规范 0.28~0.36）；
+    头宽 0.140 / 体宽 0.200 = 0.700（规范 0.60~0.70）；44 quad = 88 tri。
+    """
+    rng = random.Random(6333)
+    coat = sh(C_STONE, 0.96)
+    coat_m = sh(C_STONE, 1.10)
+    coat_d = sh(C_STONE_D, 1.06)
+
+    # 后腿比前腿粗 2 mm
+    for (lx, lz, hx, hz) in ((-0.088, 0.150, 0.030, 0.030),
+                             (0.091, 0.146, 0.029, 0.032),
+                             (-0.091, -0.152, 0.033, 0.032),
+                             (0.087, -0.148, 0.034, 0.031)):
+        _axbox(b, lx, lz, 0.0, 0.250, hx, hz, coat_d)
+
+    _axbox(b, 0.0, -0.020, 0.218, 0.505, 0.100, 0.230, coat, top=0.94)
+
+    # 颈：向前上方探
+    _axbox(b, 0.0, 0.145, 0.455, 0.592, 0.066, 0.072, coat,
+           top=0.92, oz=0.042)
+    # 方头
+    _axbox(b, 0.0, 0.232, 0.540, 0.668, 0.070, 0.086, coat, top=0.96)
+    # 短吻
+    _axbox(b, 0.0, 0.330, 0.550, 0.615, 0.043, 0.038,
+           sh(C_STONE_D, 1.15), top=0.94)
+
+    _eye(b, 0.070, 0.622, 0.272, 1, sh(C_BARK_D, 0.50), w=0.023, h=0.017)
+    _eye(b, -0.070, 0.622, 0.268, -1, sh(C_BARK_D, 0.50), w=0.023, h=0.017)
+
+    # 竖耳：两只尖立，一大一小
+    _axbox(b, 0.045, 0.200, 0.655, 0.720, 0.015, 0.020, coat_d,
+           top=0.55, yaw=0.11)
+    _axbox(b, -0.042, 0.195, 0.652, 0.712, 0.014, 0.019, coat_d,
+           top=0.52, yaw=-0.14)
+
+    # 胸毛：小块，压低、偏灰，不做成围兜
+    _axbox(b, 0.0, 0.178, 0.318, 0.452, 0.062, 0.036, coat_m,
+           top=0.84, oz=0.010)
+    # 尾：向后下方垂
+    _axbox(b, 0.008, -0.290, 0.292, 0.418, 0.020, 0.044, coat_d,
+           top=0.72, oz=-0.032, yaw=0.18)
+
+
+# ══════════════════════════════════════════════════════════════════
+# 主流程
+# ══════════════════════════════════════════════════════════════════
+def _mk(fn, name):
+    """v4 的 builder 改成 (b, rng) 形参，这里把它适配成 BUILDERS 要的 factory。"""
+    b = Q.QB()
+    fn(b)
+    return b, name
+
+
+BUILDERS = [
+    ("tree_broad", build_tree_broad),
+    ("tree_conifer", build_tree_conifer),
+    ("tree_young", build_tree_young),
+    ("tree_snag", build_tree_snag),
+    ("tree_giant", build_tree_giant),
+    ("tree_palm", build_tree_palm),
+    ("tree_birch", build_tree_birch),
+    ("hut_cottage", lambda: build_hut(seed=3)),
+    ("hut_long", build_hut_long),
+    ("shed", build_shed),
+    ("rock_a", build_rock_a),
+    ("rock_b", build_rock_b),
+    ("rock_c", build_rock_c),
+    ("grass", lambda: build_grass(seed=41, n=9, h=0.52)),
+    ("grass_tall", build_grass_tall),
+    ("shrub", build_shrub),
+    ("fern", build_fern),
+    ("flower", build_flower),
+    ("deadwood", build_deadwood),
+    ("fence", build_fence),
+    ("fence_gate", build_fence_gate),
+    ("fire", build_fire),
+    ("dryrack", build_dryrack),
+    ("totem", build_totem),
+    ("bridge", build_bridge),
+    ("ladder", build_ladder),
+    ("tile_grass", lambda: build_tile(seed=101, kind="grass")),
+    ("tile_soil", lambda: build_tile(seed=103, kind="soil")),
+    ("tile_stone", lambda: build_tile(seed=107, kind="stone")),
+    # ---- items (A group, <= 140 tri) + harvest two-state (B group, <= 320 tri)
+    ("item_log", lambda: _mk(build_item_log, "qt_item_log")),
+    ("item_flint", lambda: _mk(build_item_flint, "qt_item_flint")),
+    ("item_berry", lambda: _mk(build_item_berry, "qt_item_berry")),
+    ("item_mushroom", build_item_mushroom),
+    ("item_fiber", build_item_fiber),
+    ("item_clay", lambda: _mk(build_item_clay, "qt_item_clay")),
+    ("harvest_berry_full", lambda: _mk(build_harvest_berry_full, "qt_harvest_berry_full")),
+    ("harvest_berry_depleted", lambda: _mk(build_harvest_berry_depleted, "qt_harvest_berry_depleted")),
+    ("harvest_shroom_full", build_harvest_shroom_full),
+    ("harvest_shroom_depleted", build_harvest_shroom_depleted),
+    # ---- v8：Minecraft 风动物（每件 <= 200 tri，+Z 为正前方）
+    ("char_deer", lambda: _mk(build_char_deer, "qt_char_deer")),
+    ("char_boar", lambda: _mk(build_char_boar, "qt_char_boar")),
+    ("char_wolf", lambda: _mk(build_char_wolf, "qt_c

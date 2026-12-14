@@ -1,0 +1,540 @@
+"""合成成品模型生成器（P2）。
+
+风格与 quad 场景件一致：
+  * 纯四边形、逐面顶点色、平直着色；
+  * 零贴图/零 UV；
+  * 模型坐标 Y 向上、原点在脚底/握点中心，导出时转 glTF Y-up。
+
+产出：
+  D:/游戏/建模/godot/assets/craft/*.glb
+  D:/游戏/建模/godot/assets/icons/craft/*.png （256×256 透明底）
+  D:/游戏/建模/craft-procedural/previews/*.png （带地面的预览）
+
+运行：
+  blender --background --factory-startup --python craft_models.py -- --all
+  blender ... -- --only stone_axe,workbench --icons
+"""
+import math
+import os
+import random
+import sys
+
+import bpy
+from mathutils import Vector
+
+sys.path.insert(0, os.path.normpath(os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "..",
+    "quad-procedural", "scripts")))
+import quad_lib as Q
+
+ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+
+
+def arg(name, default=None):
+    if name in ARGS:
+        i = ARGS.index(name)
+        if i + 1 < len(ARGS):
+            return ARGS[i + 1]
+    return default
+
+
+ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+OUTDIR = arg("--outdir", r"D:\游戏\建模\godot\assets\craft")
+ICONDIR = arg("--icondir", r"D:\游戏\建模\godot\assets\icons\craft")
+PREVDIR = arg("--prevdir", os.path.join(ROOT, "previews"))
+ONLY = [x.strip() for x in arg("--only", "").split(",") if x.strip()]
+DO_ICONS = "--icons" in ARGS
+DO_PREVIEW = "--preview" in ARGS
+os.makedirs(OUTDIR, exist_ok=True)
+os.makedirs(ICONDIR, exist_ok=True)
+os.makedirs(PREVDIR, exist_ok=True)
+
+# ---- 色板（全部走 Q.hexc，线性空间；和 quad 场景色温同族） ----
+C_WOOD_D = Q.hexc("#33251A")
+C_WOOD = Q.hexc("#5A4228")
+C_WOOD_L = Q.hexc("#805E39")
+C_STONE_D = Q.hexc("#4B4D52")
+C_STONE = Q.hexc("#7B7D82")
+C_STONE_L = Q.hexc("#AAAEB4")
+C_STONE_W = Q.hexc("#8A7460")
+C_IRON_D = Q.hexc("#2B3036")
+C_IRON = Q.hexc("#59616D")
+C_IRON_L = Q.hexc("#8995A3")
+C_STEEL = Q.hexc("#C5CED8")
+C_FIBER_D = Q.hexc("#5E4C2C")
+C_FIBER = Q.hexc("#947C4C")
+C_ROPE = Q.hexc("#B39A63")
+C_HIDE_D = Q.hexc("#4F3822")
+C_HIDE = Q.hexc("#80603E")
+C_HIDE_L = Q.hexc("#AA865D")
+C_CLAY_D = Q.hexc("#5F4433")
+C_CLAY = Q.hexc("#95694F")
+C_CLAY_L = Q.hexc("#BD8966")
+C_SOOT = Q.hexc("#191817")
+C_FLAME = Q.hexc("#D9782A")
+C_FLAME_L = Q.hexc("#FFD36A")
+C_MOSS = Q.hexc("#5E6845")
+TAU = math.pi * 2.0
+
+D, F, L = 0.60, 1.00, 1.26
+
+
+def sh(c, k):
+    return tuple(min(1.0, x * k) for x in c)
+
+
+def hexa(b, pts, col, face_shade=(0.72, 1.00, 1.20, 0.86, 1.30, 0.64)):
+    """8 角点 → 6 个朝外四边面，按面法线分三档明度。"""
+    v = [b.v(*p) for p in pts]
+    faces = [(1, 2, 3, 0), (7, 6, 5, 4), (4, 5, 1, 0),
+             (2, 6, 7, 3), (3, 7, 4, 0), (5, 6, 2, 1)]
+    for f, k in zip(faces, face_shade):
+        b.quad(v[f[0]], v[f[1]], v[f[2]], v[f[3]], sh(col, k))
+
+
+def box(b, x0, y0, z0, x1, y1, z1, col):
+    """按建模坐标画一个硬边六面体。"""
+    hexa(b, [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0),
+             (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)], col)
+
+
+def boxc(b, cx, cy, cz, sx, sy, sz, col):
+    box(b, cx - sx * 0.5, cy - sy * 0.5, cz - sz * 0.5,
+        cx + sx * 0.5, cy + sy * 0.5, cz + sz * 0.5, col)
+
+
+def beam(b, p0, p1, hw, col, up=(0, 1, 0)):
+    b.beam(p0, p1, hw, col, up)
+
+
+def frustum(b, x, z, y0, y1, r0, r1, col):
+    b.frustum(x, z, y0, y1, r0, r1, col)
+
+
+# ================================================================ 工具
+def tool_handle(b, y0=-0.28, y1=0.36, hw=0.022, col=C_WOOD):
+    boxc(b, 0.0, (y0 + y1) * 0.5, 0.0, hw * 2, y1 - y0, hw * 2, col)
+    # 柄头/柄尾各一圈深色收口，避免一根均匀方棍
+    boxc(b, 0.0, y1 - 0.016, 0.0, hw * 2.5, 0.032, hw * 2.5, C_WOOD_D)
+    boxc(b, 0.0, y0 + 0.016, 0.0, hw * 2.3, 0.032, hw * 2.3, C_WOOD_D)
+
+
+def tool_lash(b, y):
+    boxc(b, 0.0, y, 0.0, 0.068, 0.028, 0.068, C_FIBER_D)
+    boxc(b, 0.0, y + 0.006, 0.0, 0.072, 0.008, 0.072, C_FIBER)
+
+
+def wedge_x(b, x0, x1, y0, y1, z0, z1, col):
+    """沿 X 收薄的刃：x0 厚、x1 薄；刃口向外张开，读成斧刃而不是方块。"""
+    dy = (y1 - y0) * 0.18
+    hexa(b, [(x0, y0, -z0), (x1, y0 - dy, -z1), (x1, y1 + dy, -z1), (x0, y1, -z0),
+             (x0, y0, z0), (x1, y0 - dy, z1), (x1, y1 + dy, z1), (x0, y1, z0)], col)
+
+
+def build_axe(b, iron=False):
+    tool_handle(b, -0.30, 0.36, 0.022, C_WOOD_D if iron else C_WOOD)
+    if iron:
+        # 斧脑套在柄上，刃向前收薄；背侧一小块配重
+        boxc(b, 0.0, 0.33, 0.0, 0.085, 0.17, 0.070, C_IRON_D)
+        wedge_x(b, 0.020, 0.200, 0.255, 0.415, 0.030, 0.007, C_IRON)
+        wedge_x(b, 0.175, 0.215, 0.270, 0.400, 0.006, 0.002, C_STEEL)
+        boxc(b, -0.055, 0.33, 0.0, 0.045, 0.10, 0.056, C_IRON_D)
+    else:
+        # 燧石刃：厚背薄刃，刃口再压一条亮石
+        wedge_x(b, 0.010, 0.215, 0.250, 0.410, 0.040, 0.009, C_STONE)
+        wedge_x(b, 0.185, 0.225, 0.262, 0.400, 0.007, 0.002, C_STONE_L)
+        boxc(b, 0.0, 0.33, 0.0, 0.075, 0.13, 0.068, C_STONE_D)
+    tool_lash(b, 0.245)
+    tool_lash(b, 0.285)
+    if iron:
+        boxc(b, 0.060, 0.410, 0.0, 0.12, 0.012, 0.060, C_STEEL)
+
+
+def build_pick(b, iron=False):
+    tool_handle(b, -0.30, 0.37, 0.021, C_WOOD_D if iron else C_WOOD)
+    # 镐头：5 段折线，中心高、两端下垂；石镐厚一点，铁镐细一点
+    pts = [(-0.24, 0.285), (-0.14, 0.345), (0.0, 0.365),
+           (0.14, 0.345), (0.24, 0.285)]
+    hw = 0.021 if iron else 0.024
+    col = C_IRON if iron else C_STONE
+    for i in range(len(pts) - 1):
+        beam(b, (pts[i][0], pts[i][1], 0.0), (pts[i + 1][0], pts[i + 1][1], 0.0),
+             hw, col)
+    # 中心插口 + 两端收尖
+    boxc(b, 0.0, 0.355, 0.0, 0.075, 0.055, 0.075, C_IRON_D if iron else C_STONE_D)
+    for x, y in (pts[0], pts[-1]):
+        boxc(b, x, y, 0.0, 0.026, 0.078, 0.042, C_STONE_L if not iron else C_STEEL)
+    if iron:
+        # 亮钢窄脊：贴着主条带前侧
+        for i in range(len(pts) - 1):
+            beam(b, (pts[i][0], pts[i][1], -0.014), (pts[i + 1][0], pts[i + 1][1], -0.014),
+                 0.007, C_STEEL)
+    tool_lash(b, 0.235)
+    tool_lash(b, 0.275)
+
+
+def build_torch(b):
+    tool_handle(b, -0.28, 0.22, 0.020, C_WOOD)
+    # 顶端纤维束 + 两圈绑绳
+    boxc(b, 0.0, 0.22, 0.0, 0.10, 0.10, 0.10, C_FIBER_D)
+    boxc(b, 0.0, 0.245, 0.0, 0.085, 0.04, 0.085, C_FIBER)
+    boxc(b, 0.0, 0.16, 0.0, 0.058, 0.025, 0.058, C_FIBER_D)
+    # 火焰：外层暖橙、内层亮黄，低模锥体
+    frustum(b, 0.0, 0.0, 0.25, 0.40, 0.045, 0.0, C_FLAME)
+    frustum(b, 0.0, 0.0, 0.27, 0.36, 0.022, 0.0, C_FLAME_L)
+
+
+def build_spear(b, iron=False):
+    # 长柄：1.4 m；原点在握点，柄下端 -0.35
+    tool_handle(b, -0.35, 1.00, 0.017, C_WOOD_D if iron else C_WOOD)
+    if iron:
+        boxc(b, 0.0, 0.99, 0.0, 0.058, 0.10, 0.058, C_IRON_D)
+        boxc(b, 0.0, 1.06, 0.0, 0.075, 0.16, 0.045, C_IRON)
+        boxc(b, 0.0, 1.16, 0.0, 0.052, 0.14, 0.032, C_STEEL)
+        boxc(b, 0.0, 1.235, 0.0, 0.030, 0.06, 0.018, C_STEEL)
+        boxc(b, 0.0, 0.905, 0.0, 0.055, 0.022, 0.055, C_IRON_D)
+    else:
+        boxc(b, 0.0, 0.98, 0.0, 0.060, 0.08, 0.060, C_STONE_D)
+        frustum(b, 0.0, 0.0, 1.02, 1.23, 0.046, 0.0, C_STONE)
+        boxc(b, 0.0, 1.13, 0.0, 0.025, 0.10, 0.020, C_STONE_L)
+        boxc(b, 0.0, 0.90, 0.0, 0.055, 0.022, 0.055, C_FIBER_D)
+
+
+# ================================================================ 容器
+def build_backpack(b, big=False):
+    if big:
+        w, d, h = 0.52, 0.34, 0.66
+    else:
+        w, d, h = 0.40, 0.26, 0.48
+    # 主袋
+    boxc(b, 0.0, h * 0.5, 0.0, w, h, d, C_HIDE)
+    # 前盖/上盖
+    boxc(b, 0.0, h + 0.025, 0.015, w + 0.03, 0.07, d + 0.03, C_HIDE_D)
+    boxc(b, 0.0, h - 0.065, d * 0.5 + 0.005, w * 0.86, 0.11, 0.035, C_HIDE_L)
+    # 背带
+    for sx in (-1, 1):
+        boxc(b, sx * w * 0.28, h * 0.55, -d * 0.5 - 0.018, 0.055, h * 0.78, 0.028, C_WOOD_D)
+    # 侧袋
+    if big:
+        for sx in (-1, 1):
+            boxc(b, sx * (w * 0.5 + 0.055), h * 0.46, 0.0, 0.10, 0.30, d * 0.8, C_HIDE_D)
+            boxc(b, sx * (w * 0.5 + 0.055), h * 0.62, 0.0, 0.11, 0.08, d * 0.84, C_HIDE_L)
+        # 顶部卷铺盖
+        boxc(b, 0.0, h + 0.105, 0.0, w + 0.10, 0.11, 0.16, C_FIBER)
+        boxc(b, 0.0, h + 0.105, 0.0, w + 0.12, 0.04, 0.18, C_FIBER_D)
+    else:
+        # 前小袋 + 骨扣
+        boxc(b, 0.0, h * 0.30, d * 0.5 + 0.035, w * 0.50, 0.16, 0.07, C_HIDE_L)
+        boxc(b, 0.0, h * 0.62, d * 0.5 + 0.075, 0.035, 0.07, 0.025, C_STONE_L)
+    # 顶部提手
+    boxc(b, 0.0, h + 0.075, 0.0, 0.12, 0.035, 0.035, C_WOOD_D)
+
+
+def build_waterskin(b):
+    # 皮囊身体用两个方形箍，低模但读得出“鼓起来”
+    frustum(b, 0.0, 0.0, 0.0, 0.10, 0.15, 0.17, C_HIDE)
+    frustum(b, 0.0, 0.0, 0.10, 0.27, 0.17, 0.20, C_HIDE)
+    frustum(b, 0.0, 0.0, 0.27, 0.36, 0.20, 0.10, C_HIDE_D)
+    # 颈/塞
+    frustum(b, 0.0, 0.0, 0.36, 0.44, 0.055, 0.045, C_HIDE_L)
+    boxc(b, 0.0, 0.445, 0.0, 0.075, 0.025, 0.075, C_WOOD_D)
+    # 背带
+    boxc(b, 0.0, 0.25, -0.205, 0.045, 0.38, 0.025, C_FIBER_D)
+    boxc(b, 0.0, 0.25, 0.205, 0.045, 0.38, 0.025, C_FIBER_D)
+    # 缝线：两道横向深色
+    boxc(b, 0.0, 0.14, 0.0, 0.34, 0.012, 0.34, C_FIBER_D)
+    boxc(b, 0.0, 0.30, 0.0, 0.35, 0.010, 0.35, C_FIBER_D)
+
+
+def build_pot(b):
+    # 陶罐：底座、鼓腹、收颈、口沿
+    frustum(b, 0.0, 0.0, 0.0, 0.04, 0.12, 0.14, C_CLAY_D)
+    frustum(b, 0.0, 0.0, 0.04, 0.20, 0.14, 0.18, C_CLAY)
+    frustum(b, 0.0, 0.0, 0.20, 0.30, 0.18, 0.13, C_CLAY)
+    frustum(b, 0.0, 0.0, 0.30, 0.36, 0.13, 0.11, C_CLAY_L)
+    frustum(b, 0.0, 0.0, 0.36, 0.39, 0.13, 0.15, C_CLAY_D)
+    # 双耳 / 绳纹
+    for sx in (-1, 1):
+        boxc(b, sx * 0.16, 0.25, 0.0, 0.045, 0.10, 0.05, C_CLAY_D)
+    boxc(b, 0.0, 0.18, 0.0, 0.30, 0.012, 0.30, C_CLAY_L)
+
+
+def build_rope(b):
+    # 盘绳：12 段环形方条
+    n = 12
+    r = 0.18
+    for i in range(n):
+        a0 = TAU * i / n
+        a1 = TAU * (i + 1) / n
+        p0 = (math.cos(a0) * r, 0.035, math.sin(a0) * r)
+        p1 = (math.cos(a1) * r, 0.035, math.sin(a1) * r)
+        beam(b, p0, p1, 0.026, C_ROPE if i % 2 == 0 else C_FIBER, up=(0, 1, 0))
+    # 中间一捆
+    boxc(b, 0.0, 0.035, 0.0, 0.16, 0.075, 0.16, C_FIBER_D)
+
+
+# ================================================================ 建筑
+def build_campfire(b):
+    # 8 块围石：用低模 lump 太贵，用带缺口的八块方块即可
+    for i in range(8):
+        a = TAU * i / 8.0
+        x, z = math.cos(a) * 0.68, math.sin(a) * 0.68
+        boxc(b, x, 0.10, z, 0.34, 0.20, 0.26, C_STONE_W if i % 2 else C_STONE)
+        boxc(b, x, 0.20, z, 0.22, 0.06, 0.18, C_STONE_L)
+    # 三根交叉木
+    for i in range(3):
+        a = TAU * i / 3.0 + 0.35
+        beam(b, (math.cos(a) * 0.32, 0.10, math.sin(a) * 0.32),
+             (math.cos(a + 2.6) * 0.32, 0.24, math.sin(a + 2.6) * 0.32),
+             0.045, C_WOOD_D if i % 2 else C_WOOD)
+    # 中央炭床
+    boxc(b, 0.0, 0.06, 0.0, 0.38, 0.06, 0.38, C_SOOT)
+
+
+def build_shelter(b):
+    hw = 1.45
+    # 四根立柱 + 柱头
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            boxc(b, sx * hw, 0.9, sz * hw, 0.14, 1.8, 0.14, C_WOOD)
+            boxc(b, sx * hw, 1.76, sz * hw, 0.18, 0.06, 0.18, C_WOOD_D)
+    # 前低后高的整块斜顶：不是几块悬空板，而是一块有厚度的屋面
+    roof_pts = [(-hw - 0.35, 1.78, -hw - 0.25), (hw + 0.35, 1.78, -hw - 0.25),
+                (hw + 0.35, 1.54, hw + 0.25), (-hw - 0.35, 1.54, hw + 0.25)]
+    # 上表面整体抬高 0.12，形成屋面厚度
+    top = [(p[0], p[1] + 0.12, p[2]) for p in roof_pts]
+    hexa(b, roof_pts + top, C_WOOD_D, face_shade=(0.70, 1.00, 1.22, 0.82, 1.18, 0.62))
+    # 三根顺坡屋梁（沿 X 方向），让屋面读成木构而不是一块板
+    for i, z in enumerate((-hw + 0.15, 0.0, hw - 0.15)):
+        y = 1.78 - (z + hw + 0.25) / (2 * hw + 0.50) * 0.24 + 0.16
+        beam(b, (-hw - 0.30, y, z), (hw + 0.30, y, z), 0.045,
+             C_WOOD_L if i == 1 else C_WOOD)
+    # 后墙：三块兽皮/木板拼接，挡出“棚”的纵深
+    for i, x in enumerate((-0.92, 0.0, 0.92)):
+        boxc(b, x, 0.88, -hw - 0.04, 0.84, 1.58, 0.055,
+             C_HIDE if i == 1 else C_HIDE_D)
+        boxc(b, x, 1.66, -hw - 0.05, 0.88, 0.06, 0.07, C_WOOD_D)
+    # 两侧斜撑
+    for sz in (-1, 1):
+        beam(b, (-hw, 0.35, sz * (hw + 0.06)), (-hw - 0.32, 1.70, sz * (hw + 0.06)),
+             0.05, C_WOOD_D)
+        beam(b, (hw, 0.35, sz * (hw + 0.06)), (hw + 0.32, 1.70, sz * (hw + 0.06)),
+             0.05, C_WOOD_D)
+    # 门口地席
+    boxc(b, 0.0, 0.015, 0.15, 2.4, 0.03, 2.2, C_FIBER_D)
+    # 屋面压脊：两根短木压住顶沿
+    for z in (-hw - 0.20, hw + 0.20):
+        boxc(b, 0.0, 1.93, z, 2.9, 0.06, 0.10, C_WOOD_D)
+
+def build_chest(b):
+    boxc(b, 0.0, 0.30, 0.0, 0.82, 0.60, 0.55, C_WOOD)
+    boxc(b, 0.0, 0.62, 0.0, 0.88, 0.10, 0.61, C_WOOD_D)
+    # 三道铁箍
+    for x in (-0.28, 0.0, 0.28):
+        boxc(b, x, 0.30, 0.285, 0.045, 0.60, 0.012, C_IRON_D)
+        boxc(b, x, 0.63, 0.31, 0.050, 0.08, 0.012, C_IRON)
+    # 锁扣 + 提手
+    boxc(b, 0.0, 0.48, 0.30, 0.10, 0.14, 0.05, C_IRON_D)
+    boxc(b, 0.0, 0.48, 0.33, 0.06, 0.06, 0.02, C_STEEL)
+    boxc(b, 0.0, 0.73, 0.0, 0.14, 0.035, 0.035, C_WOOD_D)
+
+
+def build_fence(b):
+    # 2 m 长，沿 Z 向；两根立柱 + 三根横杆
+    for z in (-0.9, 0.9):
+        boxc(b, 0.0, 0.58, z, 0.14, 1.16, 0.14, C_WOOD)
+        boxc(b, 0.0, 1.12, z, 0.17, 0.06, 0.17, C_WOOD_D)
+    for y in (0.32, 0.68, 1.02):
+        boxc(b, 0.0, y, 0.0, 0.08, 0.10, 2.0, C_WOOD_D if y != 0.68 else C_WOOD)
+    # 斜撑：一根短木
+    beam(b, (0.0, 0.10, -0.7), (0.0, 0.55, 0.7), 0.035, C_WOOD_D)
+
+
+def build_workbench(b):
+    # 0.9 × 0.9 台面，0.95 高；四条腿 + 横撑
+    boxc(b, 0.0, 0.90, 0.0, 0.92, 0.10, 0.92, C_WOOD)
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            boxc(b, sx * 0.37, 0.43, sz * 0.37, 0.12, 0.84, 0.12, C_WOOD_D)
+    for z in (-0.37, 0.37):
+        boxc(b, 0.0, 0.28, z, 0.72, 0.07, 0.07, C_WOOD_D)
+    for x in (-0.37, 0.37):
+        boxc(b, x, 0.28, 0.0, 0.07, 0.07, 0.72, C_WOOD_D)
+    # 台面工具：石凿 + 石料 + 木槌
+    boxc(b, 0.16, 0.975, 0.10, 0.30, 0.05, 0.07, C_STONE, )
+    boxc(b, 0.30, 0.975, 0.10, 0.10, 0.07, 0.07, C_WOOD_D)
+    boxc(b, -0.20, 0.985, -0.14, 0.13, 0.10, 0.13, C_STONE_D)
+    boxc(b, -0.20, 1.045, -0.14, 0.08, 0.06, 0.08, C_STONE_L)
+    # 台沿：前侧一条深色挡木
+    boxc(b, 0.0, 0.955, 0.44, 0.86, 0.06, 0.04, C_WOOD_D)
+
+
+def build_furnace(b):
+    # 基座 + 散石
+    boxc(b, 0.0, 0.14, 0.0, 1.60, 0.28, 1.60, C_STONE_D)
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            boxc(b, sx * 0.86, 0.08, sz * 0.62, 0.30, 0.16, 0.24,
+                 C_STONE_W if (sx * sz) > 0 else C_STONE)
+    # 炉身 + 四角壁柱
+    boxc(b, 0.0, 1.02, 0.0, 1.18, 1.50, 1.18, C_STONE)
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            boxc(b, sx * 0.585, 0.98, sz * 0.585, 0.22, 1.36, 0.22, C_STONE_W)
+    # 两道石缝
+    for y in (0.62, 1.30):
+        boxc(b, 0.0, y, 0.0, 1.30, 0.07, 1.30, C_STONE_D)
+    # 肩/烟囱/顶盖
+    boxc(b, 0.0, 1.88, 0.0, 1.34, 0.22, 1.34, C_STONE_W)
+    boxc(b, 0.0, 2.20, 0.0, 0.46, 0.55, 0.46, C_STONE)
+    boxc(b, 0.0, 2.50, 0.0, 0.58, 0.10, 0.58, C_STONE_D)
+    # 炉口 + 门柱 + 灰坑
+    boxc(b, 0.0, 0.84, 0.60, 0.62, 0.60, 0.10, C_SOOT)
+    boxc(b, 0.0, 1.18, 0.61, 0.82, 0.10, 0.12, C_STONE_W)
+    for sx in (-1, 1):
+        boxc(b, sx * 0.38, 0.86, 0.61, 0.10, 0.62, 0.10, C_STONE_W)
+    boxc(b, 0.0, 0.33, 0.61, 0.46, 0.16, 0.10, C_SOOT)
+    # 正面三块浅色门楣石，强调“炉口”
+    for x in (-0.22, 0.0, 0.22):
+        boxc(b, x, 1.09, 0.665, 0.18, 0.07, 0.035, C_STONE_L)
+
+
+# ================================================================ 构建与导出
+MODELS = {
+    "stone_axe": ("craft_stone_axe", build_axe, False),
+    "iron_axe": ("craft_iron_axe", build_axe, True),
+    "stone_pickaxe": ("craft_stone_pickaxe", build_pick, False),
+    "iron_pickaxe": ("craft_iron_pickaxe", build_pick, True),
+    "torch": ("craft_torch", build_torch, None),
+    "spear": ("craft_spear", build_spear, False),
+    "iron_spear": ("craft_iron_spear", build_spear, True),
+    "backpack": ("craft_backpack", build_backpack, False),
+    "big_backpack": ("craft_big_backpack", build_backpack, True),
+    "waterskin": ("craft_waterskin", build_waterskin, None),
+    "clay_pot": ("craft_clay_pot", build_pot, None),
+    "rope": ("craft_rope", build_rope, None),
+    "campfire": ("craft_campfire", build_campfire, None),
+    "shelter": ("craft_shelter", build_shelter, None),
+    "chest": ("craft_chest", build_chest, None),
+    "fence": ("craft_fence", build_fence, None),
+    "workbench": ("craft_workbench", build_workbench, None),
+    "furnace": ("craft_furnace", build_furnace, None),
+}
+
+
+def reset_scene():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+
+
+def bounds(objs):
+    mn = [1e9, 1e9, 1e9]
+    mx = [-1e9, -1e9, -1e9]
+    for o in objs:
+        for v in o.data.vertices:
+            w = o.matrix_world @ v.co
+            for i in range(3):
+                mn[i] = min(mn[i], w[i])
+                mx[i] = max(mx[i], w[i])
+    return mn, mx
+
+
+def icon_render(objs, path, res=256, yaw=34.0, pitch=18.0):
+    """透明底 256×256 图标：正交相机 + 双灯，不铺地面。"""
+    for o in list(bpy.data.objects):
+        if o.name.startswith(("IconCam", "IconSun", "IconFill")):
+            bpy.data.objects.remove(o, do_unlink=True)
+    mn, mx = bounds(objs)
+    ctr = [(mn[i] + mx[i]) * 0.5 for i in range(3)]
+    size = max(mx[i] - mn[i] for i in range(3)) or 1.0
+    cam = bpy.data.objects.new("IconCam", bpy.data.cameras.new("IconCam"))
+    bpy.context.scene.collection.objects.link(cam)
+    bpy.context.scene.camera = cam
+    cam.data.type = "ORTHO"
+    cam.data.ortho_scale = size * 1.08
+    el = math.radians(pitch)
+    ang = math.radians(yaw)
+    d = size * 4.0
+    cam.location = (ctr[0] + d * math.cos(el) * math.sin(ang),
+                    ctr[1] - d * math.cos(el) * math.cos(ang),
+                    ctr[2] + d * math.sin(el))
+    cam.rotation_euler = (Vector(ctr) - cam.location).to_track_quat("-Z", "Y").to_euler()
+
+    sd = bpy.data.lights.new("IconSun", type="SUN")
+    sd.energy = 3.2
+    sd.angle = math.radians(4)
+    so = bpy.data.objects.new("IconSun", sd)
+    bpy.context.scene.collection.objects.link(so)
+    so.rotation_euler = (math.radians(54), 0, math.radians(38))
+    fd = bpy.data.lights.new("IconFill", type="SUN")
+    fd.energy = 1.0
+    fd.angle = math.radians(50)
+    fo = bpy.data.objects.new("IconFill", fd)
+    bpy.context.scene.collection.objects.link(fo)
+    fo.rotation_euler = (math.radians(-52), 0, math.radians(-135))
+
+    w = bpy.data.worlds.new("IconW")
+    bpy.context.scene.world = w
+    w.use_nodes = True
+    bg = w.node_tree.nodes["Background"]
+    bg.inputs[0].default_value = (0.42, 0.47, 0.52, 1)
+    bg.inputs[1].default_value = 0.55
+    sc = bpy.context.scene
+    sc.render.film_transparent = True
+    sc.render.resolution_x = res
+    sc.render.resolution_y = res
+    sc.render.resolution_percentage = 100
+    sc.render.image_settings.file_format = "PNG"
+    sc.render.image_settings.color_mode = "RGBA"
+    for eng in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE", "CYCLES"):
+        try:
+            sc.render.engine = eng
+            break
+        except Exception:
+            continue
+    sc.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+
+
+def preview_render(objs, path, res=(780, 780)):
+    Q.preview(path, objs, res=res, yaw=34, pitch=16, dist=2.6, lens=55)
+
+
+def run_one(key):
+    if key not in MODELS:
+        print("[skip] unknown", key)
+        return None
+    stem, fn, flag = MODELS[key]
+    reset_scene()
+    b = Q.QB()
+    if flag is None:
+        fn(b)
+    else:
+        fn(b, flag)
+    ob = Q.build(stem, b)
+    glb = os.path.join(OUTDIR, stem + ".glb")
+    ok = Q.export_glb(glb, [ob])
+    size = os.path.getsize(glb) if os.path.exists(glb) else 0
+    print(f"[export] {key:14s} -> {glb} ok={ok} bytes={size} quads={len(b.q)}")
+    if DO_ICONS:
+        icon_render([ob], os.path.join(ICONDIR, key + ".png"))
+    if DO_PREVIEW:
+        for o in list(bpy.data.objects):
+            if o.name.startswith(("IconCam", "IconSun", "IconFill")):
+                bpy.data.objects.remove(o, do_unlink=True)
+        preview_render([ob], os.path.join(PREVDIR, key + ".png"))
+    return ob
+
+
+if ONLY:
+    keys = ONLY
+else:
+    keys = list(MODELS.keys())
+
+for k in keys:
+    run_one(k)
+
+print("[done] models=", len(keys), "out=", OUTDIR)
+
+
+
+

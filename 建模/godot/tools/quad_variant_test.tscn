@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://bqvariantedt01"]
+
+[ext_resource type="Script" path="res://tools/quad_variant_test.gd" id="1_qvt"]
+
+[node name="QuadVariantTest" type="Node3D"]
+script = ExtResource("1_qvt")

@@ -1,0 +1,320 @@
+"""落叶 / 花瓣地毯生成器 — 异世界风 · 饥荒描边风 · 纯 bpy 管线。
+
+贴地装饰层：成片散落的小瓣 / 小叶（单个贴地平面片，非组合体），
+铺在生态区地表提升辨识度。水面即 z=0 平面（游戏侧贴地形高度）。
+
+    petals_blossom  绯樱花瓣毯（绯樱古谷地）
+    leaves_ember    焰秋落叶毯（焰秋旱原，混少量细枯枝）
+    petals_glowmoon 蓝月光瓣毯（蓝月湖岸，缀发光珠）
+    leaves_verdant  苍翠落叶毯（苍翠林地）
+    moss_amethyst   紫晶苔毯（紫晶高台，缀小晶簇）
+
+运行
+====
+    blender --background --factory-startup --python game_carpet.py -- --all [--seed 1]
+    blender --background --factory-startup --python game_carpet.py -- --variant petals_blossom 7 --export out.glb
+"""
+
+import copy
+import importlib.util
+import math
+import os
+import random
+import sys
+import time
+
+import bpy
+from mathutils import Vector
+
+# ---- 共享设施：草管线 + 灌木几何（leaf_geo2 / stem_geo） + 点缀
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_spec = importlib.util.spec_from_file_location(
+    "game_grass", os.path.join(_HERE, "game_grass.py"))
+gg = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(gg)
+_spec2 = importlib.util.spec_from_file_location(
+    "game_shrub", os.path.join(_HERE, "game_shrub.py"))
+gs = importlib.util.module_from_spec(_spec2)
+_spec2.loader.exec_module(gs)
+
+# ================================================================ 基础参数
+
+BASE_PARAMS = dict(
+    piece_n=(650, 850),       # 叶 / 瓣数量（毯 = 高密度连片）
+    piece_l=(0.07, 0.12),     # 叶片长（花瓣变体收窄覆盖）
+    piece_w=(0.50, 0.66),     # 宽长比（阔瓣 / 阔叶平贴）
+    radius=1.25,              # 铺设半径
+    cluster_n=(2, 3),         # 密度团簇数（成团铺陈，避免均匀圆盘）
+    cluster_pull=0.72,        # 挂簇比例（其余全局均匀）
+    z_lift=(0.008, 0.030),    # 贴地悬浮高度（微叠自然）
+    twig_n=(0, 0),            # 附加细枯枝（ember 用）
+    glow_n=(0, 0),            # 发光珠（glowmoon 用）
+    crystal_n=(0, 0),         # 小晶簇（amethyst 用）
+    color_noise_amp=0.10,
+    color_noise_scale=7.0,
+    color_jitter=0.06,
+    blade2_p=0.30,
+    accent_p=0.18,
+    outline_leaf=0.0028,      # 小片描边
+    outline_twig=0.0030,
+)
+
+VARIANTS = dict(
+    petals_blossom=dict(label="绯樱花瓣毯", src="blossom", kind="petal",
+                        petal_a=(0.72, 0.34, 0.42), petal_b=(0.90, 0.60, 0.64),
+                        piece_l=(0.060, 0.100), piece_w=(0.62, 0.78),
+                        piece_n=(680, 880)),
+    leaves_ember=dict(label="焰秋落叶毯", src="ember",
+                      petal_a=(0.62, 0.28, 0.10), petal_b=(0.80, 0.52, 0.14),
+                      piece_n=(620, 820), twig_n=(4, 7)),
+    petals_glowmoon=dict(label="蓝月光瓣毯", src="glowmoon", kind="petal",
+                         petal_a=(0.36, 0.50, 0.60), petal_b=(0.58, 0.72, 0.78),
+                         piece_l=(0.060, 0.100), piece_w=(0.62, 0.78),
+                         piece_n=(620, 820), glow_n=(8, 12)),
+    leaves_verdant=dict(label="苍翠落叶毯", src="verdant",
+                        petal_a=(0.30, 0.38, 0.14), petal_b=(0.50, 0.52, 0.18),
+                        piece_n=(620, 820)),
+    moss_amethyst=dict(label="紫晶苔毯", src="amethyst",
+                       petal_a=(0.22, 0.26, 0.16), petal_b=(0.38, 0.26, 0.46),
+                       crystal_n=(3, 4), piece_l=(0.055, 0.095),
+                       piece_n=(680, 880), blade2_p=0.36),
+)
+
+# ================================================================ 铺设
+
+def build_carpet(rng, mats, mesh, p, cfg):
+    """散落小片：2~3 密度团簇 + 全局均匀，单个贴地平面片。"""
+
+    def pick(rng, mats):
+        roll = rng.random()
+        if roll < p["accent_p"]:
+            return mats["petal_b"]
+        return mats["petal_a"]
+
+    clusters = []
+    for _ in range(rng.randint(*p["cluster_n"])):
+        a = rng.uniform(0.0, 6.283)
+        d = rng.uniform(0.0, p["radius"] * 0.55)
+        clusters.append((math.cos(a) * d, math.sin(a) * d))
+
+    n = rng.randint(*p["piece_n"])
+    for _ in range(n):
+        if clusters and rng.random() < p["cluster_pull"]:
+            cx, cy = rng.choice(clusters)
+            a = rng.uniform(0.0, 6.283)
+            d = abs(rng.gauss(0.0, p["radius"] * 0.30))
+            d = min(d, p["radius"])
+            x, y = cx + math.cos(a) * d, cy + math.sin(a) * d
+        else:
+            a = rng.uniform(0.0, 6.283)
+            d = rng.uniform(0.0, 1.0) ** 0.5 * p["radius"]
+            x, y = math.cos(a) * d, math.sin(a) * d
+        l = rng.uniform(*p["piece_l"])
+        v0, f0 = gs.leaf_geo2(l, l * rng.uniform(*p["piece_w"]),
+                              l * rng.uniform(0.06, 0.14),
+                              l * rng.uniform(0.06, 0.14))
+        v0 = gg.transform_points(v0, rng.uniform(1.35, 1.52),
+                                 rng.uniform(0.0, 6.283))
+        z = rng.uniform(*p["z_lift"])
+        v0 = [(v[0] + x, v[1] + y, v[2] + z) for v in v0]
+        mesh.add(pick(rng, mats), v0, f0,
+                 colors=gg.blade_colors(v0, rng, p))
+
+    # 附加点缀：细枯枝 / 发光珠 / 小晶簇
+    if p["twig_n"][-1] > 0:
+        for _ in range(rng.randint(*p["twig_n"])):
+            a = rng.uniform(0.0, 6.283)
+            d = rng.uniform(0.0, p["radius"])
+            pts = []
+            la = rng.uniform(0.0, 6.283)
+            ll = rng.uniform(0.18, 0.34)
+            for k in range(3):
+                t = k / 2
+                pts.append((math.cos(a) * d + math.cos(la) * ll * t
+                            + rng.uniform(-0.02, 0.02),
+                            math.sin(a) * d + math.sin(la) * ll * t
+                            + rng.uniform(-0.02, 0.02),
+                            0.012 + rng.uniform(0.0, 0.02)))
+            mesh.add(mats["twig"], *gs.stem_geo(pts, 0.006, 0.002, sides=4))
+    if p["glow_n"][-1] > 0:
+        for _ in range(rng.randint(*p["glow_n"])):
+            a = rng.uniform(0.0, 6.283)
+            d = rng.uniform(0.0, p["radius"])
+            gg.add_glow_bead(mesh, mats,
+                             (math.cos(a) * d, math.sin(a) * d, 0.020),
+                             rng, scale=rng.uniform(0.7, 1.1))
+    if p["crystal_n"][-1] > 0:
+        for _ in range(rng.randint(*p["crystal_n"])):
+            a = rng.uniform(0.0, 6.283)
+            d = rng.uniform(0.1, p["radius"] * 0.8)
+            gg.add_crystal_cluster(mesh, mats,
+                                   (math.cos(a) * d, math.sin(a) * d, 0.01),
+                                   rng)
+
+
+# ================================================================ 材质
+
+def build_materials(cfg):
+    """地毯专用双瓣色材质（GC_PetalA/B，接顶点色，随 GLB 导出）。"""
+    mats = gg.build_materials(gg.VARIANTS[cfg["src"]])   # 借 outline / glow / crystal
+    for key in ("petal_a", "petal_b"):
+        m = gg.make_mat("GC_" + key.capitalize(), cfg[key], 0.90)
+        gg._add_vcol_mul(m)      # Base Color = 本色 × 顶点色 Col
+        mats[key] = m
+    mats["twig"] = gg.make_mat("GC_Twig", (0.33, 0.23, 0.13), 0.92)
+    return mats
+
+
+# ================================================================ 主流程
+
+def build_carpet_asset(seed, variant_key, render_path=None, export_path=None):
+    cfg = VARIANTS[variant_key]
+    src = gg.VARIANTS[cfg["src"]]
+    p = copy.deepcopy(BASE_PARAMS)
+    p["accent_p"] = src.get("accent_p", p["accent_p"])   # 生态区基础
+    for k, v in cfg.items():                             # 变体覆写优先
+        if k in ("src", "kind", "label"):
+            continue
+        if k in p:
+            p[k] = v
+
+    t0 = time.time()
+    rng = random.Random(seed)
+    print(f"[game_carpet] variant={variant_key}({cfg['label']}) seed={seed}")
+
+    gg.clear_scene()
+    mats = build_materials(cfg)
+    mesh = gg.MeshBatch()
+
+    build_carpet(rng, mats, mesh, p, cfg)
+
+    # 反壳描边
+    for obj in mesh.flush():
+        name = obj.data.materials[0].name if obj.data.materials else ""
+        if name in ("GC_PetalA", "GC_PetalB"):
+            gg.add_inverted_hull(obj, mats["outline"], p["outline_leaf"])
+        elif name in ("GC_Twig",):
+            gg.add_inverted_hull(obj, mats["outline"], p["outline_twig"])
+
+    # 量尺寸
+    maxz = 0.0
+    n_vert = 0
+    minx = miny = 1e9
+    maxx = maxy = -1e9
+    for obj in bpy.context.scene.objects:
+        if obj.type != "MESH" or "GC_Ground" in obj.name:
+            continue
+        n_vert += len(obj.data.vertices)
+        for vtx in obj.data.vertices:
+            co = vtx.co
+            minx = min(minx, co.x); maxx = max(maxx, co.x)
+            miny = min(miny, co.y); maxy = max(maxy, co.y)
+            maxz = max(maxz, co.z)
+    span = max(maxx - minx, maxy - miny)
+    print(f"[game_carpet] verts={n_vert} size: h={maxz:.2f}m span={span:.2f}m")
+
+    if render_path:
+        gg.add_ground(mats, mesh, span * 0.9 + 2.0)
+        ground_objs = [o for o in mesh.flush() if "GC_Ground" in o.name]
+        gg.setup_camera_lights(max(maxz, 0.30), span)
+        # 贴地资产专用俯视机位（默认机位过低会把地毯压成一条线）
+        cam = bpy.data.objects.get("GC_Cam")
+        if cam:
+            eye = Vector((span * 0.28, -span * 0.80, span * 0.92))
+            cam.location = eye
+            cam.rotation_euler = (Vector((0.0, 0.15, 0.0)) - eye
+                                  ).to_track_quat('-Z', 'Y').to_euler()
+        sun = bpy.data.objects.get("GC_Sun")
+        if sun:
+            sun.data.energy = 2.8
+        fill = bpy.data.objects.get("GC_Fill")
+        if fill:
+            fill.data.energy = 0.9
+        sc = bpy.context.scene
+        try:
+            sc.view_settings.look = "AgX - Medium High Contrast"
+        except Exception:
+            pass
+        sc.view_settings.exposure = -0.2
+        gg.render_preview(render_path, res=(640, 560))
+        print(f"[game_carpet] rendered {render_path}")
+        for obj in ground_objs:
+            bpy.data.objects.remove(obj, do_unlink=True)
+
+    if export_path:
+        for obj in list(bpy.context.scene.objects):
+            if obj.type in ("CAMERA", "LIGHT") or "GC_Ground" in obj.name:
+                bpy.data.objects.remove(obj, do_unlink=True)
+        os.makedirs(os.path.dirname(os.path.abspath(export_path)),
+                    exist_ok=True)
+        gg.flatten_vcol_for_export()
+        bpy.ops.export_scene.gltf(
+            filepath=export_path, export_format="GLB",
+            export_apply=True, use_selection=False)
+        print(f"[game_carpet] exported {export_path}")
+
+    print(f"[game_carpet] done in {time.time() - t0:.1f}s")
+    return dict(variant=variant_key, seed=seed, h=round(maxz, 2),
+                span=round(span, 2), verts=n_vert)
+
+
+def main():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    seed = 1
+    variant = None
+    do_all = False
+    render_path = None
+    export_path = None
+    outdir = None
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--all":
+            do_all = True
+            i += 1
+        elif arg == "--variant" and i + 1 < len(argv):
+            variant = argv[i + 1]
+            i += 2
+        elif arg == "--render" and i + 1 < len(argv):
+            render_path = argv[i + 1]
+            i += 2
+        elif arg == "--export" and i + 1 < len(argv):
+            export_path = argv[i + 1]
+            i += 2
+        elif arg == "--outdir" and i + 1 < len(argv):
+            outdir = argv[i + 1]
+            i += 2
+        elif arg == "--seed" and i + 1 < len(argv):
+            seed = int(argv[i + 1])
+            i += 2
+        else:
+            seed = int(arg)
+            i += 1
+
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    if outdir is None:
+        outdir = os.path.normpath(os.path.join(script_dir, "..", "previews"))
+
+    if do_all:
+        keys = list(VARIANTS.keys())
+        if variant and variant in VARIANTS:
+            keys = [variant]
+        results = []
+        for k, key in enumerate(keys):
+            results.append(build_carpet_asset(
+                seed + k * 101, key,
+                render_path=os.path.join(outdir, f"carpet_{key}.png")))
+        print("\n[game_carpet] ===== 批量结果 =====")
+        for r in results:
+            print(f"  {VARIANTS[r['variant']]['label']:<6} "
+                  f"seed={r['seed']:<5} h={r['h']}m span={r['span']}m "
+                  f"verts={r['verts']}")
+    else:
+        if variant is None or variant not in VARIANTS:
+            variant = "petals_blossom"
+        build_carpet_asset(seed, variant, render_path=render_path,
+                           export_path=export_path)
+
+
+if __name__ == "__main__":
+    main()

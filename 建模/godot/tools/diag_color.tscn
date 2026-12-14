@@ -1,0 +1,6 @@
+﻿[gd_scene load_steps=2 format=3 uid="uid://bdiagcolor01"]
+
+[ext_resource type="Script" path="res://tools/diag_color.gd" id="1_dc"]
+
+[node name="DiagColor" type="Node3D"]
+script = ExtResource("1_dc")
