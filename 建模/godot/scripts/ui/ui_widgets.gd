@@ -113,7 +113,7 @@ static func item_slot(id: String, count: int = -1, state: String = "normal",
 			UITheme.FS_TINY,
 			UITheme.GOLD if state == "equipped" else (UITheme.DIM if locked else UITheme.BODY))
 	nm.position = Vector2(0, 58)
-	nm.size = Vector2(sz.x, 14)
+	nm.size = Vector2(sz.x, 17)
 	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	nm.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	nm.clip_text = true
@@ -123,7 +123,7 @@ static func item_slot(id: String, count: int = -1, state: String = "normal",
 	if count >= 0:
 		var cnt := UITheme.make_label(str(count), UITheme.FS_TINY, UITheme.GOLD_DIM)
 		cnt.position = Vector2(sz.x - 24, sz.y - 20)
-		cnt.size = Vector2(20, 14)
+		cnt.size = Vector2(20, 17)
 		cnt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		cnt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		b.add_child(cnt)
@@ -139,8 +139,8 @@ static func item_slot(id: String, count: int = -1, state: String = "normal",
 	var key := hotkey if hotkey != "" else String(HOTKEY.get(id, ""))
 	if key != "" and not locked:
 		var k := UITheme.make_label(key, UITheme.FS_TINY, UITheme.DIM)
-		k.position = Vector2(SLOT_SIZE.x - 16, 4)
-		k.size = Vector2(12, 14)
+		k.position = Vector2(SLOT_SIZE.x - 18, 3)
+		k.size = Vector2(14, 17)
 		k.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		b.add_child(k)
 	return b

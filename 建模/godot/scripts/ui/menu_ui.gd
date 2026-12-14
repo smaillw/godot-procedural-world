@@ -176,10 +176,10 @@ func _build_shell() -> void:
 	UITheme.make_rule(_panel, Vector2(0, 0), Vector2(PANEL_SIZE.x, 2),
 			Color(UITheme.GOLD.r, UITheme.GOLD.g, UITheme.GOLD.b, 0.55))
 
-	UITheme.place_label(_panel, "生存手册", Vector2(28, 20), Vector2(260, 42),
+	UITheme.place_label(_panel, "生存手册", Vector2(28, 18), Vector2(300, 46),
 			UITheme.FS_TITLE, UITheme.TEXT)
-	# 副题从 11 px DIM 提到 12 px MUTED：它是页头唯一的说明行，不该像装饰噪点。
-	_subtitle = UITheme.place_label(_panel, "", Vector2(30, 62), Vector2(400, 16),
+	# 副题从 11 px DIM 提到 14 px MUTED：它是页头唯一的说明行，不该像装饰噪点。
+	_subtitle = UITheme.place_label(_panel, "", Vector2(30, 66), Vector2(400, 20),
 			UITheme.FS_SMALL, UITheme.MUTED)
 	UITheme.make_rule(_panel, Vector2(28, 88), Vector2(1184, 1), Color(1, 1, 1, 0.07))
 
@@ -202,7 +202,7 @@ func _build_shell() -> void:
 	# 页签必须在页面之上「既能画也能点」。
 	nav.z_index = 2
 	_panel.add_child(nav)
-	var labels := {"catalog": "图鉴 J", "character": "角色 P"}
+	var labels := {"catalog": "图鉴 J", "character": "角色 · 背包 I"}
 	for id in PAGE_IDS:
 		var b := UITheme.make_button(labels[id], UITheme.FS_SMALL)
 		b.custom_minimum_size = Vector2(148, 44)
@@ -389,7 +389,7 @@ func _show_tab(id: String) -> void:
 ## 页签选中态：黄铜底 + 1 px 金边 + 3 px 金下边 + 金字。
 ## 之前只有一条 2 px 下划线，翻页时几乎没有「换到哪一页」的体感。
 func _style_nav_button(b: Button, active: bool) -> void:
-	b.add_theme_font_size_override("font_size", 16 if active else 15)
+	b.add_theme_font_size_override("font_size", 18 if active else 16)
 	var normal: StyleBoxFlat
 	if active:
 		normal = UITheme.flat(UITheme.BRASS_WASH, Color(0.784, 0.643, 0.294, 0.55), 0, 1)

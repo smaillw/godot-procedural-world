@@ -69,7 +69,7 @@ func _build() -> void:
 	UITheme.place_label(self, "图鉴", Vector2(PAD, HEAD_Y), Vector2(120, 34),
 			UITheme.FS_H2, UITheme.TEXT)
 	_subtitle = UITheme.place_label(self, "", Vector2(PAD + 76, HEAD_Y + 12),
-			Vector2(400, 18), UITheme.FS_TINY, UITheme.DIM)
+			Vector2(400, 20), UITheme.FS_TINY, UITheme.DIM)
 
 	# 六个标签横排，不占左栏
 	var x := PAD
@@ -128,7 +128,7 @@ func _build() -> void:
 	_detail_name = UITheme.place_label(_detail_panel, "未选择", Vector2(144, 20),
 			Vector2(300, 32), UITheme.FS_H2, UITheme.TEXT)
 	_detail_cat = UITheme.place_label(_detail_panel, "", Vector2(144, 58),
-			Vector2(300, 18), UITheme.FS_TINY, UITheme.MUTED)
+			Vector2(300, 20), UITheme.FS_TINY, UITheme.MUTED)
 	UITheme.make_rule(_detail_panel, Vector2(16, 136), Vector2(DET_INNER, 1),
 			Color(1, 1, 1, 0.10))
 	_detail_desc = UITheme.place_label(_detail_panel, "", Vector2(16, 152),
@@ -143,7 +143,7 @@ func _build() -> void:
 	_detail_panel.add_child(_detail_rows)
 	UITheme.make_rule(_detail_panel, Vector2(16, 470), Vector2(96, 2), UITheme.GOLD)
 	_detail_action = UITheme.place_label(_detail_panel, "", Vector2(16, 486),
-			Vector2(DET_INNER, 26), UITheme.FS_EMPH, UITheme.GOLD)
+			Vector2(DET_INNER, 28), UITheme.FS_EMPH, UITheme.GOLD)
 
 
 func refresh() -> void:
@@ -243,25 +243,25 @@ func _build_card(kind: String, size: Vector2, large: bool) -> Button:
 	var nm := UITheme.make_label(String(d.get("name", kind)),
 			UITheme.FS_BODY if not large else UITheme.FS_EMPH, UITheme.TEXT)
 	nm.position = Vector2(tx, 9 if not large else 32)
-	nm.size = Vector2(size.x - tx - 8, 22)
+	nm.size = Vector2(size.x - tx - 8, 26)
 	nm.clip_text = true
 	b.add_child(nm)
 	var cost := UITheme.make_label(UIWidgets.make_cost_text(d.get("materials", {})),
 			UITheme.FS_TINY, UITheme.MUTED)
-	cost.position = Vector2(tx, 31 if not large else 62)
-	cost.size = Vector2(size.x - tx - 8, 18)
+	cost.position = Vector2(tx, 33 if not large else 62)
+	cost.size = Vector2(size.x - tx - 8, 20)
 	cost.clip_text = true
 	b.add_child(cost)
 	var built := int(_building.call("placed_count", kind))
 	if built > 0 and large:
 		var tag := UITheme.make_label("已建 %d" % built, UITheme.FS_TINY, UITheme.GOLD_DIM)
 		tag.position = Vector2(tx, size.y - 22)
-		tag.size = Vector2(size.x - tx - 8, 16)
+		tag.size = Vector2(size.x - tx - 8, 18)
 		b.add_child(tag)
 	elif built > 0:
 		var tag2 := UITheme.make_label("%d" % built, UITheme.FS_TINY, UITheme.GOLD_DIM)
 		tag2.position = Vector2(size.x - 24, 9)
-		tag2.size = Vector2(18, 16)
+		tag2.size = Vector2(18, 18)
 		tag2.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		b.add_child(tag2)
 	b.pressed.connect(_select_building.bind(kind))
@@ -375,7 +375,7 @@ func _add_row(label: String, value: String, value_color: Color) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	var l := UITheme.make_label(label, UITheme.FS_SMALL, UITheme.MUTED)
-	l.custom_minimum_size = Vector2(88, 20)
+	l.custom_minimum_size = Vector2(88, 22)
 	row.add_child(l)
 	var v := UITheme.make_label(value, UITheme.FS_SMALL, value_color)
 	v.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

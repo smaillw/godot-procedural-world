@@ -67,6 +67,8 @@ func _build() -> void:
 
 	_continue_info = UITheme.make_label("", UITheme.FS_TINY, UITheme.DIM)
 	_continue_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# 存档行字号上移后给足 20 px：13 px 挤在 IMGUI 默认行高里会压掉下沿。
+	_continue_info.custom_minimum_size = Vector2(0, 20)
 	box.add_child(_continue_info)
 
 	var gap2 := Control.new()

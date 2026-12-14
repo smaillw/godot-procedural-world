@@ -31,34 +31,36 @@ const DAY_T := 0.30
 
 ## 任务表。need 是完成所需计数，event 是触发它的契约事件名（§5）。
 ## text/tip 直接进 HUD，写好读的中文比写代码重要。
+## key 是当前步的主键位（HUD 单独画成小片，不再混在提示句里被截断）；
+## 键位写法统一成「中文动作 + 方括号键名」，例如「造篝火 [B]」。
 const STEPS := [
 	{"id": "t1", "text": "收集 4 块木头", "tip": "地上的木堆点一下就能捡（造火 3 + 点火 1）",
-		"event": "wood_got", "need": 4},
-	{"id": "t2", "text": "点燃一堆篝火", "tip": "按 B 造篝火（3 木），再靠近按 E 点燃（1 木）",
-		"event": "campfire_lit", "need": 1},
-	{"id": "t3", "text": "吃 2 份食物", "tip": "按鼠标右键吃背包里的浆果",
-		"event": "ate_food", "need": 2},
-	{"id": "t4", "text": "用木头造一个石斧", "tip": "按 T 查看当前工具",
-		"event": "axe_crafted", "need": 1},
-	{"id": "t5", "text": "建造一处避雨棚", "tip": "按 B 进入建造模式，选 shelter",
-		"event": "shelter_built", "need": 1},
-	{"id": "t6", "text": "在有屋顶的地方度过一夜", "tip": "建好棚屋，入夜后待在屋檐下，直到天亮",
-		"event": "survived_night", "need": 1},
+		"key": "", "event": "wood_got", "need": 4},
+	{"id": "t2", "text": "点燃一堆篝火", "tip": "造篝火（3 木），靠近按 [E] 点燃（1 木）",
+		"key": "B", "event": "campfire_lit", "need": 1},
+	{"id": "t3", "text": "吃 2 份食物", "tip": "在背包里按 [右键] 吃浆果",
+		"key": "", "event": "ate_food", "need": 2},
+	{"id": "t4", "text": "用木头造一个石斧", "tip": "循环切换当前工具",
+		"key": "T", "event": "axe_crafted", "need": 1},
+	{"id": "t5", "text": "建造一处避雨棚", "tip": "进入建造模式，选棚屋",
+		"key": "B", "event": "shelter_built", "need": 1},
+	{"id": "t6", "text": "在有屋顶的地方度过一夜", "tip": "待在棚屋屋檐下，直到天亮",
+		"key": "", "event": "survived_night", "need": 1},
 	# 草原切片（2026-12-14）：只在出生群落 = plain 时插入的两步。
 	# 非 plain 局由 _sync_slice_steps() 直接跳过，玩家看不到这两条目标。
-	{"id": "t6a", "text": "在风语石环点一堆火", "tip": "石环在营地 62 m 外；走到环心按 B 造篝火、按 E 点燃（7.5 m 内有火）",
-		"event": "plains_ring_fire", "need": 1},
+	{"id": "t6a", "text": "在风语石环点一堆火", "tip": "石环在营地 62 m 外；到环心造篝火，靠近按 [E] 点燃（7.5 m 内有火）",
+		"key": "B", "event": "plains_ring_fire", "need": 1},
 	{"id": "t6b", "text": "在石环守到天亮", "tip": "入夜后待在石环 12 m 内，保持环内有火，天亮时人还在环里",
-		"event": "plains_ring_night", "need": 1},
+		"key": "", "event": "plains_ring_night", "need": 1},
 	# 冶炼线（2026-11-23）：新手链后半段。t6 之后玩家已有据点，
 	# 才有能力跑「铁矿区 → 煤矿区 → 回家烧」这条往返；把三段拆开，
 	# 每一步只让玩家记住一个动作（建炉 / 投料 / 打造）。
-	{"id": "t7", "text": "建造一座石炉", "tip": "按 B 选石炉（8 木 + 6 燧石）",
-		"event": "furnace_built", "need": 1},
-	{"id": "t8", "text": "冶炼 1 块铁锭", "tip": "先在工作台做石镐并按 5 拿在手上挖矿；靠近石炉按 E：2 铁矿 + 1 煤，等 8 秒",
-		"event": "iron_ingot_got", "need": 1},
+	{"id": "t7", "text": "建造一座石炉", "tip": "选石炉（8 木 + 6 燧石）",
+		"key": "B", "event": "furnace_built", "need": 1},
+	{"id": "t8", "text": "冶炼 1 块铁锭", "tip": "先在工作台做石镐，按 [5] 拿在手上挖矿；靠近石炉按 [E]：2 铁矿 + 1 煤，等 8 秒",
+		"key": "E", "event": "iron_ingot_got", "need": 1},
 	{"id": "t9", "text": "打造一把铁斧", "tip": "靠近工作台：2 铁锭 + 1 木 + 1 绳；铁锭够也可以先做铁镐",
-		"event": "iron_axe_crafted", "need": 1},
+		"key": "", "event": "iron_axe_crafted", "need": 1},
 ]
 
 ## 当前步索引（== STEPS.size() 表示全部完成）
@@ -152,6 +154,13 @@ func current_tip() -> String:
 	if _finished():
 		return ""
 	return String(STEPS[_step]["tip"])
+
+## 当前步的主键位（如 "B" / "T" / "E" / "5"；空串表示没有单键）。
+## HUD 把它画成提示行旁边的小片，动作句与键位不再挤在同一行里互相截断。
+func current_key() -> String:
+	if _finished():
+		return ""
+	return String(STEPS[_step].get("key", ""))
 
 ## 当前步 id（存档 / 调试用；不在契约里但不会和任何人冲突）
 func current_id() -> String:

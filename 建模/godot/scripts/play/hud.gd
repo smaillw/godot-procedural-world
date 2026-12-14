@@ -12,8 +12,8 @@
 ## ---- 视觉语言（pv9 精装）----
 ## 三种 StyleBoxFlat 角色贯穿全 HUD：面板底 / 内嵌槽 / 键帽，全部由工厂函数产出，
 ## 不允许就地 new StyleBoxFlat —— 少一个能改的地方，样式就会慢慢散成七八种。
-## 字号只有三档 11 / 14 / 16，禁止 12、13 这种「不高不低」的档位：
-## 档位一多，读者就看不出「哪个是标签、哪个是数值」。
+## 字号档 13 / 16 / 18 / 20 / 24：11/12 在 0.8 缩放下只剩 8.8/9.6 px，已整体上移；
+## 档位仍然要少，读者才分得清「标签 / 正文 / 强调」。
 extends CanvasLayer
 
 const PROMPT_MAX := 48
@@ -25,11 +25,12 @@ const SLOT_SIZE := 80
 const PANEL_W := 472
 
 # ================================================================ 字号与配色
-## 三档字号：小标签 / 数值正文 / 强调。全 HUD 只允许这三个值。
-const FS_LABEL := 11
-const FS_SMALL := 12
-const FS_BODY := 14
-const FS_EMPH := 16
+## 字号档：小标签 / 次正文 / 正文 / 强调 / 名称。全 HUD 只允许这几个值。
+## 11→13、12→14、14→16：0.8 缩放下 11 px 只有 8.8 px，是最低可读线的下方。
+const FS_LABEL := 13
+const FS_SMALL := 14
+const FS_BODY := 16
+const FS_EMPH := 18
 const FS_NAME := 20
 
 ## 文字色。C_LABEL 只用于不可交互的说明字；C_BODY 是读数；C_EMPH 是「主角」数值。
@@ -81,11 +82,11 @@ const DY_NOTICE := -206.0
 const DY_PROMPT := -252.0
 
 # ================================================================ 版式常量
-## 左上：当前目标一块 380×78 的装裱纸（任务 22px + 提示 11px）。
-## 380 是被提示行撑出来的：11px 的「地上的木堆点一下就能捡（造火 3 + 点火 1）」
-## 已经 316px 宽，340 的纸会把这句话的最后一个字裁掉。任务行本身只用到一半。
+## 左上：当前目标一块 380×92 的装裱纸（任务 24px + 提示 13px 两行 + 键位小片）。
+## 380 是被提示行撑出来的：13px 的提示两行能放下 t8 那种 40 余字的长句，
+## 78 高的旧卡只够单行 11px，t8 会被 `…` 截掉一半指令。
 const TL_TASK_W := 380.0
-const TL_TASK_H := 78.0
+const TL_TASK_H := 92.0
 const TL_LABEL_W := 40.0
 const TL_GAP := 10.0
 ## 右上：季节时刻 + 地点两行字，贴 128 地图的左边（右沿离屏右 156）。
@@ -537,19 +538,34 @@ class SlotInner extends Control:
 		draw_rect(Rect2(size.x - 1.0, 0.0, 1.0, size.y), Color(1.0, 0.93, 0.80, a * 0.55), true)
 
 
-## 制作面板尺寸（G 键）。宽度按最长一行「石斧   木头 3/1  燧石 2/1」留足余量。
+## 制作面板尺寸（G 键）。头部固定（标题 + 关闭提示 + 细线），下面是一段可滚内容。
+## 宽度按两行行式留：上行名称最长「黑曜石护腿」，下行材料最长三样。
 const CRAFT_W := 420.0
-const CRAFT_ROW := 26.0
+const CRAFT_HEAD := 50.0
+## 一行两段：名称 16px + 材料 13px。48 = 24 + 19 + 5 的上下留白。
+const CRAFT_ROW_H := 48.0
+## 分组标题（工具 / 护甲 / 容器耗材）单独一行，不参与选择。
+const CRAFT_GROUP_H := 24.0
+const CRAFT_NAME_FS := 16
+const CRAFT_COST_FS := 13
+## 面板高度上限 = 视口高 - 160：给顶部任务卡和底部九格留出位置，
+## 39 条配方全展开时不再把最后几条顶到屏幕外。
+const CRAFT_VIEW_MARGIN := 160.0
+const CRAFT_MIN_H := 240.0
+## 材料不足的单项暖红。只染缺的那一样，不把整行压成警告色——
+## 整行红表示「这条不能做」，单项红表示「还差这一样」。
+const C_CRAFT_LACK := Color(0.94, 0.56, 0.40, 0.95)
 
 ## 手册入口：底栏右侧一行可点的页面名。
 ## 原来开手册只有 I/J/P 三条键，屏幕上没有任何可点的东西 —— 鼠标一直是可见的
 ## （全工程没有 MOUSE_MODE_CAPTURED），却只能按键。这几个按钮把页面直接摆到鼠标上，
 ## 键位照旧，两条路都能走。文案用页面名而不是「手册」，因为点下去是翻到那一页。
 ## 制作页已从手册里撤掉（就地制作面板 G 顶替），这里不再有 K。
+## 背包页已并进角色页（PAGE_IDS 只有 catalog / character），原来的「背包 I」
+## 指向不存在的 "bag" 页，是点了没反应的死键：撤掉，键位归到合并后的角色页。
 const HB_ENTRIES := [
-	["背包", "bag", "I"],
 	["图鉴", "catalog", "J"],
-	["角色", "character", "P"],
+	["角色 · 背包", "character", "I"],
 ]
 var _hb_row: HBoxContainer = null
 
@@ -573,6 +589,7 @@ var _last_view := -1
 var _top_left: Control = null
 var _top_right: Control = null
 var _last_vw := -1.0
+var _last_vh := -1.0
 ## 背包格子面板（I 键开关）
 var _panel: Control = null
 var _panel_bg: Panel = null
@@ -594,13 +611,17 @@ var _temp_label: Label = null
 var _temp_value := 37.0
 var _survival: Node = null
 var _vignette_mat: ShaderMaterial = null
-## 任务目标（左上任务板）：22px 主体 + 12px 提示
+## 任务目标（左上任务板）：24px 主体 + 13px 两行提示 + 键位小片
 var _quest_line: Label = null
 var _quest_tip: Label = null
 var _quest_cap: Label = null
 var _quest: Node = null
 var _last_quest := ""
 var _last_quest_tip := ""
+## 键位小片：动作句归提示行，主键位单独画成右上一枚小片，不再挤在句子里被截断。
+var _quest_key_chip: Panel = null
+var _quest_key: Label = null
+var _last_quest_key := ""
 ## 工具腰带：id → {panel, icon, key}；_belt_sig 是「拥有集合 + 当前装备」的签名
 var _belt_panel: Control = null
 var _belt_slots := {}
@@ -636,7 +657,13 @@ var _stat_poll := 0.0
 ## 玩家采了木头和燧石，永远造不出石斧，MVP 的「造斧砍树」整条线断在这里。
 ## 面板里每一行 = 一个配方，材料够的亮、不够的暗，方向键/数字键选、回车造。
 var _craft_panel: Control = null
+var _craft_scroll: ScrollContainer = null
+var _craft_list: VBoxContainer = null
+## 每个可选项一条记录（行容器 + 两段文字 + 状态），和 _craft_ids 一一对应。
 var _craft_rows: Array = []
+## 面板显示顺序（分组后）＝键盘选择顺序。和 _craft_selected() 共用这一份，
+## 两边各自从 TOOL_DEFS 重新拼顺序的话，选中第 N 行造出来的可能是另一件。
+var _craft_ids: Array = []
 var _craft_open := false
 var _craft_sel := 0
 
@@ -784,7 +811,7 @@ func _build() -> void:
 	_place(_top_right, Control.PRESET_TOP_RIGHT, -156, 54, Vector2(TR_W, 52))
 
 	# 时刻（右对齐贴地图）：季节 + 昼夜 + 时刻合成一行，夜里换冷色
-	_clock = _mk_label("", 16, C_EMPH, true)
+	_clock = _mk_label("", FS_EMPH, C_EMPH, true)
 	_clock.name = "Clock"
 	_clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_clock.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -801,7 +828,7 @@ func _build() -> void:
 	_zone_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_zone_line.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_zone_line.position = Vector2(0, 30)
-	_zone_line.size = Vector2(TR_W, 18)
+	_zone_line.size = Vector2(TR_W, 20)
 	_zone_line.clip_text = true
 	_top_right.add_child(_zone_line)
 	# 裸字压草地：默认 2px / 0.55 的描边只剩一圈灰雾，两行统一提到 3px / 0.92
@@ -830,30 +857,48 @@ func _build() -> void:
 	# 小标题：不写「任务」写「当前目标」，和角色页的分栏标题同一档铜字
 	_quest_cap = _mk_label("当前目标", FS_LABEL, C_GOLD)
 	_quest_cap.name = "QuestCap"
-	_quest_cap.position = Vector2(12, 5)
-	_quest_cap.size = Vector2(TL_TASK_W - 24.0, 16)
+	_quest_cap.position = Vector2(12, 4)
+	_quest_cap.size = Vector2(TL_TASK_W - 24.0, 18)
 	_quest_cap.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_quest_cap.clip_text = true
 	_top_left.add_child(_quest_cap)
 
-	# 任务正文 22px：原在右上第三行是 16px（FS_EMPH），移到左上后放到 22 ——
+	# 键位小片：只放当前步的主键（[B] / [T] / [E]），和动作句分开。
+	# 动作句写「做什么」，小片写「按哪个键」——长句被压成两行时键位也不会跟着被截。
+	_quest_key_chip = Panel.new()
+	_quest_key_chip.name = "QuestKey"
+	_quest_key_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_quest_key_chip.add_theme_stylebox_override("panel", _sb_hb(false))
+	_quest_key_chip.visible = false
+	_top_left.add_child(_quest_key_chip)
+	_quest_key = _mk_label("", FS_LABEL, C_GOLD)
+	_quest_key.name = "QuestKeyText"
+	_quest_key.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_quest_key.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_quest_key.clip_text = true
+	_quest_key_chip.add_child(_quest_key)
+
+	# 任务正文 24px：原在右上第三行是 16px（FS_EMPH），移到左上后放大 ——
 	# 「下一步做什么」是这一屏唯一必须一直看见的东西，字号给到第一档。
-	_quest_line = _mk_label("", 22, C_EMPH, true)
+	_quest_line = _mk_label("", 24, C_EMPH, true)
 	_quest_line.name = "QuestLine"
 	_quest_line.position = Vector2(12, 22)
-	_quest_line.size = Vector2(TL_TASK_W - 24.0, 30)
+	_quest_line.size = Vector2(TL_TASK_W - 24.0, 32)
 	_quest_line.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_quest_line.clip_text = true
 	_quest_line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_top_left.add_child(_quest_line)
 
-	# 提示比正文矮两档：同一块纸上要能分出「要做什么」和「怎么做」
+	# 提示比正文矮两档：同一块纸上要能分出「要做什么」和「怎么做」。
+	# 允许两行：t8 这种 40 余字的步骤单行必然截断，13px + 两行刚好读完。
 	_quest_tip = _mk_label("", FS_LABEL, C_LABEL)
 	_quest_tip.name = "QuestTip"
-	_quest_tip.position = Vector2(12, 56)
-	_quest_tip.size = Vector2(TL_TASK_W - 24.0, 18)
-	_quest_tip.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_quest_tip.position = Vector2(12, 54)
+	_quest_tip.size = Vector2(TL_TASK_W - 24.0, 36)
+	_quest_tip.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	_quest_tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_quest_tip.max_lines_visible = 2
 	_quest_tip.clip_text = true
-	_quest_tip.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_top_left.add_child(_quest_tip)
 
 	# ---- 屏幕中下（准星提示上方）：生存警告（胶囊，警示描边）----
@@ -920,17 +965,16 @@ func _build_handbook_entry() -> void:
 		var page := String(e[0])
 		var key := String(e[2])
 		var kw := _text_w(key, FS_LABEL)
-		# 宽度按「页名 + 键位」自己算：4 个按钮高度统一 18、宽度跟着字走。
+		# 宽度按「页名 + 键位」自己算：两个按钮高度统一 22、宽度跟着字走。
 		var bw := 8.0 + _text_w(page, FS_LABEL) + 6.0 + kw + 8.0
 		var b := Button.new()
 		b.name = "HB_" + String(e[1])
 		# 页名与键位分两级：页名是正文色、键位压到说明色。
-		# 四个按钮 + 底下一排键位一共 8 个 11px 的字，全用一个亮度就分不出谁是键。
 		b.text = page
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.focus_mode = Control.FOCUS_NONE
 		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		b.custom_minimum_size = Vector2(bw, 18)
+		b.custom_minimum_size = Vector2(bw, 22)
 		b.add_theme_font_size_override("font_size", FS_LABEL)
 		b.add_theme_color_override("font_color", C_BODY)
 		b.add_theme_color_override("font_hover_color", C_EMPH)
@@ -945,9 +989,10 @@ func _build_handbook_entry() -> void:
 		# 键位字母贴在按钮右内沿：页名左对齐，键位右对齐，中间留白自然拉开。
 		var kl := _mk_label(key, FS_LABEL, C_LABEL)
 		kl.position = Vector2(bw - 8.0 - kw, 0.0)
-		kl.size = Vector2(kw, 18)
+		kl.size = Vector2(kw, 22)
 		kl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		kl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		kl.clip_text = true
 		kl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(kl)
 
@@ -981,12 +1026,12 @@ func _layout_handbook_entry() -> void:
 	if need <= 1.0:
 		need = 250.0
 	var side := (vw - BAR_W) * 0.5 - 18.0
-	# 两行同一个网格：入口行 18 高、键位行 18 高，行距 8，两行右沿都在 -18。
+	# 两行同一个网格：入口行 22 高、键位行 18 高，行距 8，两行右沿都在 -18。
 	# 底行（键位）压着底栏下沿（BAR_DY），入口行正好坐在它上方 8px。
-	var dy := BAR_DY - 18.0 - 8.0
+	var dy := BAR_DY - 22.0 - 8.0
 	if need > side:
 		dy = BAR_DY - BAR_H - 34.0 - 30.0
-	_place(_hb_row, Control.PRESET_BOTTOM_RIGHT, -18, dy, Vector2(need, 18))
+	_place(_hb_row, Control.PRESET_BOTTOM_RIGHT, -18, dy, Vector2(need, 22))
 
 ## 点入口 = 开手册那一页。背包面板（I 的旧弹窗）开着时先收掉，
 ## 免得两层物品栏叠在一起。
@@ -1003,6 +1048,10 @@ func _open_handbook(page: String) -> void:
 ## 制作面板（G 键）：列出 tools.gd 的全部配方，材料够的亮、不够的暗。
 ## 不加鼠标点选——项目里所有面板都是键盘操作，HUD 一直是 MOUSE_FILTER_IGNORE，
 ## 一旦这里收鼠标事件，第三人称的拖拽视角就会被面板吃掉。
+##
+## 头部（标题 / 键位提示 / 细线）固定，只有内容区滚动：配方从 20 条涨到 39 条后，
+## 按行数算高的面板在 900 视口里会到 1074 px，最后 7 条落在屏幕外却仍能被 ↑↓ 选中。
+## 现在面板高夹在「视口高 - 160」，内容区用 ScrollContainer，选中哪一行就把它滚进来。
 func _build_craft_panel() -> void:
 	_craft_panel = Control.new()
 	_craft_panel.name = "CraftPanel"
@@ -1030,6 +1079,7 @@ func _build_craft_panel() -> void:
 	title.name = "Title"
 	title.position = Vector2(20, 10)
 	title.size = Vector2(300, 28)
+	title.clip_text = true
 	_craft_panel.add_child(title)
 
 	var close := _mk_label("[G] 关闭   [↑↓] 选择   [回车] 制作", FS_BODY,
@@ -1037,12 +1087,31 @@ func _build_craft_panel() -> void:
 	close.name = "Close"
 	close.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	close.position = Vector2(CRAFT_W - 20.0 - 300.0, 16)
-	close.size = Vector2(300, 20)
+	close.size = Vector2(300, 22)
+	close.clip_text = true
 	_craft_panel.add_child(close)
 
-	_craft_panel.size = Vector2(CRAFT_W, 10)
-	_place(_craft_panel, Control.PRESET_CENTER, 0, 0, Vector2(CRAFT_W, 10))
-	(bg as Panel).size = Vector2(CRAFT_W, 10)
+	# 内容区：只滚这一块。mouse_filter 保持 IGNORE，滚轮/拖滚动条都不抢镜头拖拽，
+	# 滚动只由键盘选择驱动（ScrollContainer 仍提供滚动条作为「下面还有」的指示）。
+	_craft_scroll = ScrollContainer.new()
+	_craft_scroll.name = "Scroll"
+	_craft_scroll.position = Vector2(20, CRAFT_HEAD)
+	_craft_scroll.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_craft_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_craft_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_craft_panel.add_child(_craft_scroll)
+
+	_craft_list = VBoxContainer.new()
+	_craft_list.name = "List"
+	_craft_list.add_theme_constant_override("separation", 2)
+	_craft_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_craft_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_craft_scroll.add_child(_craft_list)
+
+	_craft_panel.size = Vector2(CRAFT_W, CRAFT_MIN_H)
+	_place(_craft_panel, Control.PRESET_CENTER, 0, 0, Vector2(CRAFT_W, CRAFT_MIN_H))
+	(bg as Panel).size = Vector2(CRAFT_W, CRAFT_MIN_H)
+	_craft_scroll.size = Vector2(CRAFT_W - 40.0, CRAFT_MIN_H - CRAFT_HEAD - 10.0)
 
 ## 木箱面板：左列是箱子里的东西（点一行取回），右列是背包（点一行存入）。
 ## 不弹物品输入框：鼠标点选已经足够，也避免在 HUD 里再造一套键盘焦点系统。
@@ -1075,7 +1144,7 @@ func _build_chest_panel() -> void:
 
 	_chest_hint = _mk_label("点左边的物品取回背包，点右边的物品存进木箱。", FS_LABEL, C_DIM)
 	_chest_hint.position = Vector2(20, 42)
-	_chest_hint.size = Vector2(CHEST_W - 40.0, 20)
+	_chest_hint.size = Vector2(CHEST_W - 40.0, 22)
 	_chest_panel.add_child(_chest_hint)
 
 	var rule := ColorRect.new()
@@ -1144,17 +1213,19 @@ func _refresh_chest() -> void:
 
 	var left := _order_kinds(chest_counts)
 	var right := _order_kinds(inv_counts)
-	var y := 88.0
+	var y := 92.0
 	var max_rows := 8
 	# 左列：箱子 → 背包
 	var left_title := _mk_label("木箱里的东西（点一下取回）", FS_LABEL, C_LABEL)
 	left_title.position = Vector2(20, 72)
-	left_title.size = Vector2(280, 18)
+	left_title.size = Vector2(280, 20)
+	left_title.clip_text = true
 	_chest_panel.add_child(left_title)
 	_chest_rows.append(left_title)
 	var right_title := _mk_label("背包（点一下存入）", FS_LABEL, C_LABEL)
 	right_title.position = Vector2(330, 72)
-	right_title.size = Vector2(260, 18)
+	right_title.size = Vector2(260, 20)
+	right_title.clip_text = true
 	_chest_panel.add_child(right_title)
 	_chest_rows.append(right_title)
 	for i in range(mini(left.size(), max_rows)):
@@ -1165,7 +1236,7 @@ func _refresh_chest() -> void:
 		_chest_panel.add_child(b)
 		_chest_rows.append(b)
 		y += 30.0
-	var right_y := 88.0
+	var right_y := 92.0
 	for i in range(mini(right.size(), max_rows)):
 		var k := String(right[i])
 		var b := _mk_chest_button("%s x%d   → 存入" % [_zh(k), int(inv_counts.get(k, 0))],
@@ -1175,15 +1246,16 @@ func _refresh_chest() -> void:
 		_chest_rows.append(b)
 		right_y += 30.0
 
-	var h := 108.0 + float(maxi(1, mini(maxi(left.size(), right.size()), max_rows))) * 30.0
+	var h := 112.0 + float(maxi(1, mini(maxi(left.size(), right.size()), max_rows))) * 30.0
 	_place(_chest_panel, Control.PRESET_CENTER, 0, 0, Vector2(CHEST_W, h))
 
 func _mk_chest_button(text: String, pos: Vector2, w: float) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.position = pos
-	b.size = Vector2(w, 26)
+	b.size = Vector2(w, 28)
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.clip_text = true
 	b.add_theme_font_size_override("font_size", FS_EMPH)
 	b.add_theme_color_override("font_color", C_BODY)
 	b.add_theme_stylebox_override("normal", _sb_track())
@@ -1205,19 +1277,22 @@ func _on_chest_put(kind: String) -> void:
 	_refresh_chest()
 
 
-## 刷新配方列表：每行「名称 —— 材料1 xN 材料2 xM」，材料够亮白、不够压灰。
-## 已经拥有的工具直接标「已有」并压灰，避免玩家反复点一个造不出来的东西。
+## 刷新配方列表：分组标题 + 每条配方一行两段（名称 16px / 材料 13px）。
+## 已经拥有的工具标「已有」并压灰，避免玩家反复选一个造不出来的东西。
+## 分组只改显示顺序：_craft_ids 与 _craft_rows 在同一遍循环里生成，
+## 键盘选中下标永远指向同一件 —— 两边各自从 TOOL_DEFS 拼顺序会按回车造错东西。
 func _refresh_craft() -> void:
-	if _craft_panel == null:
+	if _craft_panel == null or _craft_list == null:
 		return
 	if _tools == null or not is_instance_valid(_tools):
 		_tools = get_tree().get_first_node_in_group(&"tools")
-	# 清旧行（保留前 5 个子节点：底板/规则线/标题/关闭提示）
-	for row in _craft_rows:
-		if is_instance_valid(row):
-			row.queue_free()
+	for child in _craft_list.get_children():
+		_craft_list.remove_child(child)
+		child.queue_free()
 	_craft_rows.clear()
+	_craft_ids.clear()
 	if _tools == null:
+		_layout_craft_panel(0.0)
 		return
 
 	var defs: Dictionary = {}
@@ -1225,64 +1300,173 @@ func _refresh_craft() -> void:
 		var m: Dictionary = _tools.get_script().get_script_constant_map()
 		if m.has("TOOL_DEFS"):
 			defs = m["TOOL_DEFS"]
-	var idx := 0
+	# 三个分区：能拿在手上的工具、六位护甲、容器与耗材。
+	var groups := [
+		{"title": "工具与武器", "ids": []},
+		{"title": "护甲", "ids": []},
+		{"title": "容器与耗材", "ids": []},
+	]
 	for id in defs:
 		var def: Dictionary = defs[id]
-		var owned := false
-		if _tools.has_method("has_tool"):
-			owned = bool(_tools.call("has_tool", id))
-		var line := _mk_label("", FS_EMPH, C_BODY)
-		line.name = "Row%d" % idx
-		line.position = Vector2(20, 48 + idx * CRAFT_ROW)
-		line.size = Vector2(CRAFT_W - 40, 22)
-		_craft_panel.add_child(line)
+		var g := 0
+		if String(def.get("slot", "")) != "":
+			g = 1
+		elif not bool(def.get("equip", true)):
+			g = 2
+		(groups[g]["ids"] as Array).append(id)
 
-		var zh := String(def.get("name", id))
-		var cost: Dictionary = def.get("cost", {})
-		var parts: Array = []
-		var can := true
-		for k in cost:
-			var need := int(cost[k])
-			var have := 0
-			if _inv != null and _inv.has_method("count_of"):
-				have = int(_inv.call("count_of", k))
-			if have < need:
-				can = false
-			parts.append("%s %d/%d" % [_zh(k), have, need])
-		var body := "%s   %s" % [zh, "  ".join(parts)]
-		# 工作台门槛必须写进面板，但**不能顶掉材料表**：craft() 里 bench 判定排在
-		# 材料之前，站得远远的按回车会失败且一分材料不扣。只显示「需靠近工作台」
-		# 而不显示「木头 1/1」，玩家既不知道缺什么、也不知道走到工作台后还差什么。
-		var need_bench := bool(def.get("bench", false))
-		var bench_ok := true
-		if need_bench:
-			bench_ok = _bench_in_reach()
-			if not bench_ok:
-				can = false
-			body += "   （工作台）"
+	var rw := CRAFT_W - 60.0
+	var total_h := 0.0
+	for group in groups:
+		var ids: Array = group["ids"]
+		if ids.is_empty():
+			continue
+		total_h += _add_craft_group(String(group["title"]), rw)
+		for id in ids:
+			total_h += _add_craft_row(String(id), defs[id], rw)
+	_craft_sel = clampi(_craft_sel, 0, maxi(0, _craft_ids.size() - 1))
+	_craft_apply_sel()
+	_layout_craft_panel(total_h)
+	_scroll_craft_sel()
+
+## 分区标题：铜色小字，只负责断开「工具 / 护甲 / 耗材」三段，不参与选择。
+func _add_craft_group(title: String, rw: float) -> float:
+	var head := _mk_label(title, FS_LABEL, C_GOLD)
+	head.custom_minimum_size = Vector2(rw, CRAFT_GROUP_H)
+	head.size = Vector2(rw, CRAFT_GROUP_H)
+	head.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	head.clip_text = true
+	_craft_list.add_child(head)
+	return CRAFT_GROUP_H + 2.0
+
+## 一行两段：上行名称（16px），下行材料表（13px）。缺的那一样单独暖红，
+## 整行不再用一个颜色含混地表示「缺料 / 缺工作台 / 已有」三种状态。
+func _add_craft_row(id: String, def: Dictionary, rw: float) -> float:
+	var idx := _craft_rows.size()
+	var row := Control.new()
+	row.name = "Row%d" % idx
+	row.custom_minimum_size = Vector2(rw, CRAFT_ROW_H)
+	row.size = Vector2(rw, CRAFT_ROW_H)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_craft_list.add_child(row)
+
+	var nm := _mk_label("", CRAFT_NAME_FS, C_BODY)
+	nm.name = "Name"
+	nm.position = Vector2(10, 2)
+	nm.size = Vector2(rw - 20.0, 24)
+	nm.clip_text = true
+	nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	row.add_child(nm)
+
+	var cost_row := HBoxContainer.new()
+	cost_row.name = "Cost"
+	cost_row.position = Vector2(10, 26)
+	cost_row.size = Vector2(rw - 20.0, 19)
+	cost_row.add_theme_constant_override("separation", 12)
+	cost_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(cost_row)
+
+	var owned := false
+	if _tools.has_method("has_tool"):
+		owned = bool(_tools.call("has_tool", id))
+	var can := not owned
+	var cost: Dictionary = def.get("cost", {})
+	for k in cost:
+		var need := int(cost[k])
+		var have := 0
+		if _inv != null and _inv.has_method("count_of"):
+			have = int(_inv.call("count_of", k))
+		if have < need:
+			can = false
+		var part := _mk_label("%s %d/%d" % [_zh(String(k)), have, need],
+			CRAFT_COST_FS, C_LABEL)
+		part.clip_text = true
+		part.custom_minimum_size = Vector2(_text_w(part.text, CRAFT_COST_FS) + 4.0, 18)
 		if owned:
-			body = "%s   （已有）" % zh
-			line.add_theme_color_override("font_color", C_DIM)
-		elif need_bench and not bench_ok:
-			line.add_theme_color_override("font_color", Color(0.66, 0.70, 0.86, 0.76))
-		elif not can:
-			line.add_theme_color_override("font_color", Color(0.68, 0.62, 0.58, 0.72))
+			part.add_theme_color_override("font_color", C_DIM)
+		elif have < need:
+			part.add_theme_color_override("font_color", C_CRAFT_LACK)
+		cost_row.add_child(part)
+
+	# 工作台门槛必须写进面板，但**不能顶掉材料表**：craft() 里 bench 判定排在
+	# 材料之前，站得远远的按回车会失败且一分材料不扣。只显示「需靠近工作台」
+	# 而不显示「木头 1/1」，玩家既不知道缺什么、也不知道走到工作台后还差什么。
+	var need_bench := bool(def.get("bench", false))
+	var bench_ok := true
+	if need_bench:
+		bench_ok = _bench_in_reach()
+		if not bench_ok:
+			can = false
+		var tag := _mk_label("需靠近工作台" if not bench_ok else "工作台",
+			CRAFT_COST_FS, Color(0.66, 0.70, 0.86, 0.88) if not bench_ok else C_DIM)
+		tag.clip_text = true
+		tag.custom_minimum_size = Vector2(_text_w(tag.text, CRAFT_COST_FS) + 4.0, 18)
+		cost_row.add_child(tag)
+
+	_craft_rows.append({
+		"row": row,
+		"name": nm,
+		"id": id,
+		"title": String(def.get("name", id)),
+		"owned": owned,
+		"can": can,
+		"bench": need_bench,
+		"bench_ok": bench_ok,
+	})
+	_craft_ids.append(id)
+	return CRAFT_ROW_H + 2.0
+
+## 只重写选中态：↑↓ 不重建列表，滚动位置和节点身份都留着，行不会闪。
+func _craft_apply_sel() -> void:
+	for i in range(_craft_rows.size()):
+		var e: Dictionary = _craft_rows[i]
+		var nm: Label = e["name"]
+		var owned := bool(e["owned"])
+		var t := String(e["title"])
+		if owned:
+			t += "   （已有）"
 		# 选中行加箭头前缀：不加高亮的话，↑↓ 按下去看不出选中了哪个，
-		# 按回车造出来的是凭空出现的东西
-		if idx == _craft_sel:
-			body = "▶ " + body
-			if not owned:
-				line.add_theme_color_override("font_color",
-					Color(1.0, 0.94, 0.74, 0.98))
-		line.text = body
-		_craft_rows.append(line)
-		idx += 1
-	# 面板高度跟着行数走
-	var h := 48.0 + idx * CRAFT_ROW + 12.0
+		# 按回车造出来的是凭空出现的东西。
+		if i == _craft_sel:
+			t = "▶ " + t
+		nm.text = t
+		var col := C_BODY
+		if owned:
+			col = C_DIM
+		elif bool(e["bench"]) and not bool(e["bench_ok"]):
+			col = Color(0.66, 0.70, 0.86, 0.76)
+		elif not bool(e["can"]):
+			col = Color(0.78, 0.72, 0.68, 0.86)
+		if i == _craft_sel and not owned:
+			col = Color(1.0, 0.94, 0.74, 0.98)
+		nm.add_theme_color_override("font_color", col)
+
+## 面板高度：内容全展开，但夹在「视口高 - 160」以内；超出的部分交给内容区滚动。
+func _layout_craft_panel(content_h: float) -> void:
+	if _craft_panel == null:
+		return
+	var vh := _viewport_h()
+	if vh <= 1.0:
+		vh = 900.0
+	var max_h := maxf(vh - CRAFT_VIEW_MARGIN, CRAFT_MIN_H)
+	var h := clampf(CRAFT_HEAD + content_h + 10.0, CRAFT_MIN_H, max_h)
 	_place(_craft_panel, Control.PRESET_CENTER, 0, 0, Vector2(CRAFT_W, h))
 	var bg := _craft_panel.get_node_or_null("Bg") as Control
 	if bg != null:
 		bg.size = Vector2(CRAFT_W, h)
+	if _craft_scroll != null:
+		_craft_scroll.size = Vector2(CRAFT_W - 40.0, maxf(h - CRAFT_HEAD - 10.0, 60.0))
+
+## 键盘选中后把那一行滚进可视区。延后一帧：刚重建的行还没被 VBox 排好位置，
+## 当场量它的 rect 会拿到旧坐标。
+func _scroll_craft_sel() -> void:
+	if _craft_scroll == null:
+		return
+	if _craft_sel < 0 or _craft_sel >= _craft_rows.size():
+		return
+	var row = (_craft_rows[_craft_sel] as Dictionary).get("row")
+	if row != null and is_instance_valid(row):
+		_craft_scroll.call_deferred("ensure_control_visible", row)
 
 ## 站在工作台范围内吗？直接问 tools.gd，不在这里重复算距离——
 ## 两边各算一份的话，玩家可能在面板上看到「可以」，按回车却被拒。
@@ -1316,20 +1500,15 @@ func _sfx(id: String) -> void:
 	if a != null and a.has_method("play"):
 		a.play(id)
 
-## 制作当前选中项。选中项按「可装备工具」顺序排，与面板显示顺序一致。
+## 制作当前选中项。选中项用 _craft_ids（＝面板分组后的显示顺序），
+## 不再临时从 TOOL_DEFS 拼一份 —— 两份顺序一旦不同，第 N 行会造出别的东西。
 func _craft_selected() -> void:
 	if _tools == null or not is_instance_valid(_tools):
 		return
-	var ids: Array = []
-	if _tools.get_script() != null:
-		var m: Dictionary = _tools.get_script().get_script_constant_map()
-		if m.has("TOOL_DEFS"):
-			for k in (m["TOOL_DEFS"] as Dictionary):
-				ids.append(k)
-	if ids.is_empty():
+	if _craft_ids.is_empty():
 		return
-	_craft_sel = clampi(_craft_sel, 0, ids.size() - 1)
-	var id := String(ids[_craft_sel])
+	_craft_sel = clampi(_craft_sel, 0, _craft_ids.size() - 1)
+	var id := String(_craft_ids[_craft_sel])
 	# 失败要说一句话。tools.gd 内部已经把具体原因 push 到 notice（「需要靠近工作台」
 	# 「材料不足」），HUD 那条反馈行会显示出来；这里不再重复造一层状态。
 	var ok := bool(_tools.call("craft", id))
@@ -1469,18 +1648,18 @@ func _build_thermometer() -> void:
 	_root.add_child(box)
 	_place(box, Control.PRESET_TOP_RIGHT, -16, 154, Vector2(84, 252))
 
-	_temp_label = _mk_label("37.0℃", 16, C_EMPH, true)
+	_temp_label = _mk_label("37.0℃", FS_EMPH, C_EMPH, true)
 	_temp_label.name = "TempValue"
 	_temp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_temp_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_temp_label.position = Vector2(0, 0)
-	_temp_label.size = Vector2(84, 24)
+	_temp_label.size = Vector2(84, 26)
 	box.add_child(_temp_label)
 
 	var thermo := TempThermometer.new()
 	thermo.name = "Tube"
 	thermo.vertical = true
-	thermo.position = Vector2(4, 28)
+	thermo.position = Vector2(4, 30)
 	thermo.size = Vector2(76, 220)
 	thermo.label_size = 10
 	box.add_child(thermo)
@@ -1663,6 +1842,13 @@ func _viewport_w() -> float:
 	if vp == null:
 		return 0.0
 	return vp.get_visible_rect().size.x
+
+## 视口高度（像素）。制作面板要把高度夹在「视口高 - 160」，和宽度同一套兜底。
+func _viewport_h() -> float:
+	var vp := get_viewport()
+	if vp == null:
+		return 0.0
+	return vp.get_visible_rect().size.y
 
 ## 估算一行文字的像素宽。用「ASCII 半宽 / 中日韩全宽」的保守近似，
 ## 不用 Font.get_string_size：默认字体没有中日韩字形，量出来的是豆腐块宽度，
@@ -1876,12 +2062,12 @@ func _build_belt_into(host: Control, origin: Vector2) -> void:
 		while j + 1 < n and String(BELT_HOTKEY.get(String(order[j + 1]), "")) == key:
 			j += 1
 		var x0 := origin.x + i * (BELT_SLOT + BELT_GAP)
-		var kl := _mk_label(key, 14, C_KEY_OFF, true)
+		var kl := _mk_label(key, 16, C_KEY_OFF, true)
 		kl.name = "Key_" + key
 		# 键位进格内左上角：底栏没有板之后，挂在格子下面的一行小字没有依托，
 		# 直接落进草地。编号写在格子里，九格就是九个带编号的方块。
-		kl.position = Vector2(x0 + 5.0, 2.0)
-		kl.size = Vector2(BELT_SLOT - 10.0, 15.0)
+		kl.position = Vector2(x0 + 5.0, 1.0)
+		kl.size = Vector2(BELT_SLOT - 10.0, 19.0)
 		kl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		host.add_child(kl)
 		_belt_keys.append({"label": kl, "key": key})
@@ -1948,7 +2134,7 @@ func _on_build_mode(kind: String) -> void:
 
 ## 任务目标行：主体一行、提示一行。任务系统没接上时整块隐藏。
 ## 现在是左上那一整块纸（面板 + 铜框 + 小标题 + 两行）跟着显隐 ——
-## 只隐两行字的话，左上会剩一块 380×78 的空纸，比什么都不显示更碍眼。
+## 只隐两行字的话，左上会剩一块 380×92 的空纸，比什么都不显示更碍眼。
 func _tick_quest() -> void:
 	if _quest_line == null:
 		return
@@ -1964,6 +2150,9 @@ func _tick_quest() -> void:
 	var tip := ""
 	if _quest.has_method("current_tip"):
 		tip = String(_quest.call("current_tip"))
+	var key := ""
+	if _quest.has_method("current_key"):
+		key = String(_quest.call("current_key"))
 	if txt != _last_quest:
 		_last_quest = txt
 		_quest_line.text = txt
@@ -1974,20 +2163,44 @@ func _tick_quest() -> void:
 		_quest_tip.text = tip
 		_quest_tip.visible = not tip.is_empty()
 		_fit_task_w()
+	if key != _last_quest_key:
+		_last_quest_key = key
+		_apply_quest_key(key)
+		_fit_task_w()
 	# 一块空纸不如不挂（换任务/验收的间隙里 txt 会空一两帧）
 	if _top_left != null and _top_left.visible != (not txt.is_empty()):
 		_top_left.visible = not txt.is_empty()
 
+## 键位小片：右上角一枚 20 px 高的铜框片，只写 [B] / [T] / [E]。
+## 动作句留在提示行里，两者分开之后提示换行也不会把键位吃掉。
+func _apply_quest_key(key: String) -> void:
+	if _quest_key_chip == null or _quest_key == null:
+		return
+	var has := not key.is_empty()
+	_quest_key_chip.visible = has
+	_quest_key.text = "[%s]" % key if has else ""
+	if not has:
+		return
+	var w := _text_w(_quest_key.text, FS_LABEL) + 16.0
+	_quest_key_chip.size = Vector2(w, 20)
+	_quest_key.size = Vector2(w, 20)
+	var card_w := TL_TASK_W
+	if _top_left != null and _top_left.size.x > 1.0:
+		card_w = _top_left.size.x
+	_quest_key_chip.position = Vector2(card_w - 12.0 - w, 4.0)
+
 ## 任务板宽度按内容收：固定 380 时「收集 4 块木头」这类短任务右边会空出 130px，
 ## 左边距 12、右边距 130 的装裱看着就是没排过。夹在 340~460：
-## 340 是两条短行（任务 + 提示）的下限，460 是「收集 20 个燧石并带回营地」这类
-## 长句的上限，再长就让它省略号收尾，不把纸一直拉过半屏。
+## 340 是两条短行（任务 + 提示）的下限，460 是长句的上限，再长就交给两行换行。
+## 提示是 autowrap，get_minimum_size().x 只剩「最长单词」那么宽，必须自己按字数估。
 func _fit_task_w() -> void:
 	if _top_left == null or _quest_line == null or _quest_tip == null:
 		return
-	var tw := maxf(_quest_line.get_minimum_size().x, _quest_tip.get_minimum_size().x)
+	var tw := maxf(_quest_line.get_minimum_size().x,
+		minf(_text_w(_quest_tip.text, FS_LABEL), 460.0 - 26.0))
 	var w := clampf(tw + 26.0, 340.0, 460.0)
 	if absf(_top_left.size.x - w) < 1.0:
+		_fit_task_key(w)
 		return
 	_place(_top_left, Control.PRESET_TOP_LEFT, 22, 12, Vector2(w, TL_TASK_H))
 	for lbl in [_quest_cap, _quest_line, _quest_tip]:
@@ -1997,6 +2210,12 @@ func _fit_task_w() -> void:
 	var qf := _top_left.get_node_or_null("QuestFrame")
 	if qf != null:
 		(qf as Control).size = Vector2(w, TL_TASK_H)
+	_fit_task_key(w)
+
+func _fit_task_key(w: float) -> void:
+	if _quest_key_chip == null or not _quest_key_chip.visible:
+		return
+	_quest_key_chip.position.x = w - 12.0 - _quest_key_chip.size.x
 
 ## 背包面板：5 列 × 动态行数（容量 20 → 4 行，扩容到 30 → 6 行）。
 ## 不做图标（项目里没有道具贴图），用文字格最不容易缺资源。
@@ -2027,7 +2246,8 @@ func _build_panel() -> void:
 
 	_close_hint = _mk_label("[I] 关闭", FS_BODY, C_LABEL)
 	_close_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_close_hint.size = Vector2(92, 20)
+	_close_hint.size = Vector2(92, 22)
+	_close_hint.clip_text = true
 	_panel.add_child(_close_hint)
 
 	_panel_grid = GridContainer.new()
@@ -2060,12 +2280,14 @@ func _ensure_slots(n: int) -> void:
 		slot.add_child(cell)
 		var nm := _mk_label("", FS_BODY, C_BODY)
 		nm.position = Vector2(6, 6)
-		nm.size = Vector2(SLOT_SIZE - 12, 20)
+		nm.size = Vector2(SLOT_SIZE - 12, 22)
+		nm.clip_text = true
 		slot.add_child(nm)
 		var ct := _mk_label("", FS_EMPH, Color(1.0, 0.94, 0.74, 0.96), true)
 		ct.position = Vector2(6, SLOT_SIZE - 28)
-		ct.size = Vector2(SLOT_SIZE - 12, 22)
+		ct.size = Vector2(SLOT_SIZE - 12, 24)
 		ct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		ct.clip_text = true
 		slot.add_child(ct)
 		_panel_grid.add_child(slot)
 		_slots.append([cell, nm, ct])
@@ -2289,11 +2511,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif _craft_open and k.physical_keycode == KEY_UP:
 		_craft_sel = maxi(0, _craft_sel - 1)
-		_refresh_craft()
+		_craft_apply_sel()
+		_scroll_craft_sel()
 		get_viewport().set_input_as_handled()
 	elif _craft_open and k.physical_keycode == KEY_DOWN:
 		_craft_sel = mini(maxi(0, _craft_rows.size() - 1), _craft_sel + 1)
-		_refresh_craft()
+		_craft_apply_sel()
+		_scroll_craft_sel()
 		get_viewport().set_input_as_handled()
 	elif _craft_open and (k.physical_keycode == KEY_ENTER or k.physical_keycode == KEY_KP_ENTER):
 		_craft_selected()
@@ -2326,6 +2550,12 @@ func _process(delta: float) -> void:
 	if absf(vw - _last_vw) > 0.5:
 		_last_vw = vw
 		_layout_hint()
+	# 制作面板的高度上限跟着视口高走：窗口变矮时要重新夹一次，否则面板下沿会出屏。
+	var vh := _viewport_h()
+	if absf(vh - _last_vh) > 0.5:
+		_last_vh = vh
+		if _craft_open:
+			_refresh_craft()
 
 ## 夜间整层压暗。
 ## 实心底板最大的副作用是夜里发光：环境光已经压到 0.35，它还是白天那块亮度，

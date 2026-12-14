@@ -79,17 +79,18 @@ const OWNED := Color(0.780, 0.755, 0.700, 0.92)
 const UNMADE := Color(0.400, 0.380, 0.340, 0.85)
 
 # ---------------------------------------------------------------- 字号
-## 字级差拉到 3 倍以上（11 → 34），版面才有呼吸。原来 11/13/15 挤在一起，
-## 所有文字一样重要 = 所有文字都不重要。
-const FS_TINY := 11
-const FS_SMALL := 12
-const FS_BODY := 15
-const FS_EMPH := 19
-const FS_TITLE := 32
-const FS_H2 := 22
+## 字级差拉到 3 倍以上（13 → 36），版面才有呼吸。原来 11/12/15 挤在一起，
+## 所有文字一样重要 = 所有文字都不重要；11/12 在 0.8 缩放下又只剩 8.8/9.6 px。
+## 2026-12-15 整体上移：11→13、12→14、15→16、19→20、22→24、32→36。
+const FS_TINY := 13
+const FS_SMALL := 14
+const FS_BODY := 16
+const FS_EMPH := 20
+const FS_TITLE := 36
+const FS_H2 := 24
 const FS_DISPLAY := 34
 
-const FONT_SLOT := 11
+const FONT_SLOT := 13
 
 ## 字距：Godot 的 Label 没有 letter-spacing，小标签靠插细空格拉开。
 ## 只用于分类 / 页签这类 2~4 字的短标签，正文不用。

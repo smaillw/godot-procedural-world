@@ -146,9 +146,9 @@ func _build() -> void:
 func _column_head(panel: Control, title: String, meta: String,
 		meta_x: float, meta_w: float, rule_w: float) -> void:
 	UITheme.make_rule(panel, Vector2(16, 0), Vector2(24, 2), Color(0.784, 0.643, 0.294, 0.55))
-	UITheme.place_label(panel, title, Vector2(16, 8), Vector2(160, 30),
+	UITheme.place_label(panel, title, Vector2(16, 5), Vector2(170, 32),
 			UITheme.FS_H2, UITheme.TEXT)
-	UITheme.place_label(panel, meta, Vector2(meta_x, 16), Vector2(meta_w, 16),
+	UITheme.place_label(panel, meta, Vector2(meta_x, 16), Vector2(meta_w, 18),
 			UITheme.FS_SMALL, UITheme.MUTED, false, HORIZONTAL_ALIGNMENT_RIGHT)
 	UITheme.make_rule(panel, Vector2(16, 40), Vector2(rule_w, 1), UITheme.HAIRLINE)
 
@@ -186,14 +186,14 @@ func _build_left() -> void:
 	for i in ARMOR_ORDER.size():
 		var slot := String(ARMOR_ORDER[i])
 		_armor_labels[slot] = UITheme.place_label(left, String(SLOT_LABELS.get(slot, "")),
-				Vector2(16.0 + 44.0 * i, 492.0), Vector2(40, 14),
+				Vector2(16.0 + 44.0 * i, 490.0), Vector2(40, 18),
 				UITheme.FS_SMALL, UITheme.DIM, false, HORIZONTAL_ALIGNMENT_CENTER)
 
 	# 左栏只做「哪几位穿了什么」的汇总；具体护甲/减伤数值归中栏状态卡。
-	UITheme.place_label(left, "着装", Vector2(16, 514), Vector2(26, 16),
+	UITheme.place_label(left, "着装", Vector2(16, 512), Vector2(28, 17),
 			UITheme.FS_TINY, UITheme.MUTED)
-	_wear_line = UITheme.place_label(left, "0 / 6 位 · 未着装", Vector2(42, 508),
-			Vector2(234, 22), UITheme.FS_SMALL, UITheme.NOTE)
+	_wear_line = UITheme.place_label(left, "0 / 6 位 · 未着装", Vector2(44, 508),
+			Vector2(232, 20), UITheme.FS_SMALL, UITheme.NOTE)
 
 func _build_status() -> void:
 	var mid := UITheme.make_panel(self, Vector2(320, 94), Vector2(344, 540),
@@ -230,19 +230,19 @@ func _build_status() -> void:
 
 	# ---- 护甲与套装：两个 34 px 数字站稳，再谈套装 ----
 	UITheme.make_rule(status, Vector2(12, 352), Vector2(288, 1), Color(1, 1, 1, 0.07))
-	UITheme.place_label(status, UITheme.tracked("护甲"), Vector2(12, 366), Vector2(140, 16),
+	UITheme.place_label(status, UITheme.tracked("护甲"), Vector2(12, 362), Vector2(140, 18),
 			UITheme.FS_SMALL, UITheme.NOTE)
-	UITheme.place_label(status, "战斗减伤", Vector2(166, 366), Vector2(120, 16),
+	UITheme.place_label(status, "战斗减伤", Vector2(166, 362), Vector2(120, 18),
 			UITheme.FS_SMALL, UITheme.MUTED)
-	_armor_total = UITheme.place_label(status, "0.0", Vector2(12, 382), Vector2(150, 44),
+	_armor_total = UITheme.place_label(status, "0.0", Vector2(12, 380), Vector2(150, 44),
 			UITheme.FS_DISPLAY, UITheme.TEXT)
-	_armor_red = UITheme.place_label(status, "0%", Vector2(166, 382), Vector2(140, 44),
+	_armor_red = UITheme.place_label(status, "0%", Vector2(166, 380), Vector2(140, 44),
 			UITheme.FS_DISPLAY, UITheme.MUTED)
 	UITheme.make_rule(status, Vector2(12, 428), Vector2(288, 1), Color(1, 1, 1, 0.07))
 
-	UITheme.place_label(status, "着装", Vector2(12, 438), Vector2(26, 16),
+	UITheme.place_label(status, "着装", Vector2(12, 438), Vector2(28, 17),
 			UITheme.FS_TINY, UITheme.MUTED)
-	_armor_fit = UITheme.place_label(status, "0 / 6 位", Vector2(40, 432), Vector2(76, 22),
+	_armor_fit = UITheme.place_label(status, "0 / 6 位", Vector2(40, 432), Vector2(90, 24),
 			UITheme.FS_BODY, UITheme.TEXT)
 	_armor_pips = HBoxContainer.new()
 	_armor_pips.position = Vector2(116, 438)
@@ -250,13 +250,13 @@ func _build_status() -> void:
 	_armor_pips.add_theme_constant_override("separation", 4)
 	_armor_pips.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	status.add_child(_armor_pips)
-	_armor_set = UITheme.place_label(status, "未成套", Vector2(208, 432), Vector2(92, 22),
+	_armor_set = UITheme.place_label(status, "未成套", Vector2(208, 432), Vector2(92, 24),
 			UITheme.FS_BODY, UITheme.MUTED, false, HORIZONTAL_ALIGNMENT_RIGHT)
 
-	_armor_bonus = UITheme.place_label(status, "", Vector2(12, 456), Vector2(288, 18),
+	_armor_bonus = UITheme.place_label(status, "", Vector2(12, 456), Vector2(288, 19),
 			UITheme.FS_SMALL, UITheme.GOLD_DIM)
 	UITheme.place_label(status, "只挡战斗伤害 · 饥饿 / 口渴 / 低温直接穿透",
-			Vector2(12, 474), Vector2(288, 16), UITheme.FS_TINY, UITheme.NOTE)
+			Vector2(12, 472), Vector2(288, 17), UITheme.FS_TINY, UITheme.NOTE)
 
 ## 一行状态：左侧色条 + 32 px 图标 + 标题 + 28 px 读数 + 216 px 长条。
 func _status_row(card: Control, y: float, title: String, icon_file: String,
@@ -275,7 +275,7 @@ func _status_row(card: Control, y: float, title: String, icon_file: String,
 	row.add_child(strip)
 
 	_section_icon(row, Vector2(14, 26), 32, icon_file)
-	UITheme.place_label(row, title, Vector2(56, 14), Vector2(140, 16),
+	UITheme.place_label(row, title, Vector2(56, 13), Vector2(140, 19),
 			UITheme.FS_SMALL, UITheme.NOTE)
 	var value := UITheme.place_label(row, "0", Vector2(200, 6), Vector2(96, 36),
 			UITheme.FS_H2 + 6, color, false, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -319,7 +319,7 @@ func _build_bag() -> void:
 			Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0)
 	bagcol.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_column_head(bagcol, "背包", "随身携带", 100, 84, 516)
-	_bag_count = UITheme.place_label(bagcol, "", Vector2(286, 15), Vector2(246, 18),
+	_bag_count = UITheme.place_label(bagcol, "", Vector2(286, 15), Vector2(246, 19),
 			UITheme.FS_SMALL, UITheme.BODY, false, HORIZONTAL_ALIGNMENT_RIGHT)
 
 	# ---- 行囊位：永久升级，自动穿戴最高档，只读 ----
@@ -334,22 +334,22 @@ func _build_bag() -> void:
 	_pack_bar.color = Color(UITheme.GOLD.r, UITheme.GOLD.g, UITheme.GOLD.b, 0.20)
 	_pack_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pack.add_child(_pack_bar)
-	UITheme.place_label(pack, UITheme.tracked("行囊位"), Vector2(12, 7), Vector2(72, 14),
+	UITheme.place_label(pack, UITheme.tracked("行囊位"), Vector2(12, 6), Vector2(90, 17),
 			UITheme.FS_TINY, UITheme.NOTE)
-	_pack_tag = UITheme.place_label(pack, "", Vector2(300, 7), Vector2(64, 14),
+	_pack_tag = UITheme.place_label(pack, "", Vector2(290, 6), Vector2(74, 17),
 			UITheme.FS_TINY, UITheme.MUTED, false, HORIZONTAL_ALIGNMENT_RIGHT)
 	_pack_icon = Control.new()
 	_pack_icon.position = Vector2(12, 20)
 	_pack_icon.size = Vector2(40, 40)
 	_pack_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pack.add_child(_pack_icon)
-	_pack_name = UITheme.place_label(pack, "", Vector2(62, 12), Vector2(226, 24),
+	_pack_name = UITheme.place_label(pack, "", Vector2(62, 10), Vector2(226, 26),
 			UITheme.FS_EMPH, UITheme.TEXT)
-	_pack_sub = UITheme.place_label(pack, "", Vector2(62, 38), Vector2(300, 16),
+	_pack_sub = UITheme.place_label(pack, "", Vector2(62, 38), Vector2(300, 19),
 			UITheme.FS_SMALL, UITheme.NOTE)
-	_pack_total = UITheme.place_label(pack, "0", Vector2(372, 6), Vector2(116, 34),
+	_pack_total = UITheme.place_label(pack, "0", Vector2(372, 4), Vector2(116, 34),
 			UITheme.FS_H2 + 6, UITheme.TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT)
-	_pack_unit = UITheme.place_label(pack, "容量", Vector2(372, 40), Vector2(116, 14),
+	_pack_unit = UITheme.place_label(pack, "容量", Vector2(372, 40), Vector2(116, 17),
 			UITheme.FS_TINY, UITheme.MUTED, false, HORIZONTAL_ALIGNMENT_RIGHT)
 
 	# 容量尺：左段基础 20，右段行囊加成；总容量越长，右段越长。
@@ -411,18 +411,18 @@ func _build_bag() -> void:
 	_det_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_det_icon.visible = false
 	bagcol.add_child(_det_icon)
-	_det_name = UITheme.place_label(bagcol, "", Vector2(78, 464), Vector2(200, 24),
+	_det_name = UITheme.place_label(bagcol, "", Vector2(78, 460), Vector2(200, 26),
 			UITheme.FS_EMPH, UITheme.TEXT)
-	_det_action = UITheme.place_label(bagcol, "", Vector2(290, 468), Vector2(234, 18),
+	_det_action = UITheme.place_label(bagcol, "", Vector2(290, 466), Vector2(234, 19),
 			UITheme.FS_SMALL, UITheme.GOLD, false, HORIZONTAL_ALIGNMENT_RIGHT)
-	_det_cat = UITheme.place_label(bagcol, "", Vector2(78, 488), Vector2(234, 14),
+	_det_cat = UITheme.place_label(bagcol, "", Vector2(78, 486), Vector2(234, 17),
 			UITheme.FS_TINY, UITheme.MUTED)
-	_det_desc = UITheme.place_label(bagcol, "", Vector2(78, 506), Vector2(446, 28),
+	_det_desc = UITheme.place_label(bagcol, "", Vector2(78, 503), Vector2(446, 36),
 			UITheme.FS_SMALL, UITheme.NOTE)
 	_det_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_det_desc.clip_text = true
 	_bag_hint = UITheme.place_label(bagcol, "点一个格子查看详情 · 右键食用食物",
-			Vector2(24, 490), Vector2(500, 18), UITheme.FS_SMALL, UITheme.NOTE)
+			Vector2(24, 490), Vector2(500, 19), UITheme.FS_SMALL, UITheme.NOTE)
 
 func _build_footer() -> void:
 	var foot := ColorRect.new()
@@ -433,8 +433,8 @@ func _build_footer() -> void:
 	add_child(foot)
 	UITheme.make_rule(self, Vector2(24, 646), Vector2(1192, 1), Color(1, 1, 1, 0.06))
 
-	UITheme.place_label(self, UITheme.tracked("装备快捷栏"), Vector2(24, 651),
-			Vector2(120, 14), UITheme.FS_TINY, UITheme.NOTE)
+	UITheme.place_label(self, UITheme.tracked("装备快捷栏"), Vector2(24, 649),
+			Vector2(140, 17), UITheme.FS_TINY, UITheme.NOTE)
 	_quick_note = UITheme.place_label(self, "", Vector2(24, 668), Vector2(120, 36),
 			UITheme.FS_TINY, UITheme.FAINT)
 	_quick_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -457,16 +457,16 @@ func _build_footer() -> void:
 	_hand_icon.size = Vector2(48, 48)
 	_hand_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_hand_icon)
-	_hand_name = UITheme.place_label(self, "", Vector2(714, 648), Vector2(210, 26),
+	_hand_name = UITheme.place_label(self, "", Vector2(714, 644), Vector2(210, 28),
 			UITheme.FS_EMPH, UITheme.TEXT)
-	_hand_sub = UITheme.place_label(self, "", Vector2(714, 674), Vector2(210, 16),
+	_hand_sub = UITheme.place_label(self, "", Vector2(714, 674), Vector2(210, 19),
 			UITheme.FS_SMALL, UITheme.NOTE)
 	_hand_value = UITheme.place_label(self, "", Vector2(936, 644), Vector2(80, 38),
 			UITheme.FS_H2 + 6, UITheme.TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT)
-	_hand_unit = UITheme.place_label(self, "伤害", Vector2(936, 680), Vector2(80, 14),
+	_hand_unit = UITheme.place_label(self, "伤害", Vector2(936, 680), Vector2(80, 17),
 			UITheme.FS_TINY, UITheme.MUTED, false, HORIZONTAL_ALIGNMENT_RIGHT)
-	UITheme.place_label(self, "2 斧 · 3 矛\n4 火把 · 5 镐\nT 循环", Vector2(1032, 654),
-			Vector2(180, 42), UITheme.FS_TINY, UITheme.FAINT)
+	UITheme.place_label(self, "2 斧 · 3 矛\n4 火把 · 5 镐\nT 循环", Vector2(1032, 652),
+			Vector2(180, 52), UITheme.FS_TINY, UITheme.FAINT)
 
 ## 背包小格（52 px）：暖纸底 + 细边 + 图标柔光 + 数量角标 + 手上黄铜边。
 ## cell 可传 48 给底部快捷栏；locked 是「超出当前容量」的未解锁位。
@@ -507,8 +507,8 @@ func _bag_slot(id: String, selected: bool, state := "normal", count := 0,
 	b.add_child(ic)
 	if count > 1:
 		var cnt := UITheme.make_label(str(count), UITheme.FS_TINY, UITheme.GOLD, true)
-		cnt.position = Vector2(cell - 20, cell - 16)
-		cnt.size = Vector2(18, 14)
+		cnt.position = Vector2(cell - 22, cell - 19)
+		cnt.size = Vector2(20, 17)
 		cnt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		cnt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(cnt)
