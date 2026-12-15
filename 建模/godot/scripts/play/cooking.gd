@@ -31,7 +31,11 @@ const RECIPES := {
 		"inputs": ["raw_meat", "meat"],
 	},
 	"mushrooms": {
-		"output": "cooked_mushroom", "out": 1, "time": 6.0, "need": 2,
+		# 2026-12-15：out 1 → 2。原来的 need 2 / out 1 让「2 份生蘑菇（16 饱食、10 渴）
+		# 换 1 份烤蘑菇（14 饱食、1.5 渴）」变成净亏 2 点饱食 + 8.5 点口渴，
+		# 玩家只要算一次就不会再开锅，而 survival 的食物表却按「每份 8→14」写注释。
+		# 改成 2→2（1:1）后每份真的是 8→14（+75%），代价只剩 6 s + 火。
+		"output": "cooked_mushroom", "out": 2, "time": 6.0, "need": 2,
 		"inputs": ["mushrooms", "mushroom"],
 	},
 }

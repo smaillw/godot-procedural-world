@@ -35,8 +35,10 @@ const BIOME_TABLE := preload("res://scripts/play/biome_table.gd")
 ## 每秒流失量。口径**照抄生存战争（Survivalcraft）**，不再自己试玩拍数值：
 ##   · SC 一天昼夜 ≈ 20 分钟，食物条 6 格，「约 1 天不吃开始提示饿、约 2 天不吃才开始掉血」
 ##     （kaalus 2013-05《Hunger》七条 + sc-wiki Health_and_Damage_System）。
-##   · 本作一天 = DAY_LENGTH 720 s，所以按「天」折算：饥饿条满→空 = 2 个本作昼夜 = 1440 s。
-##   · SC 没有口渴条，只取同族的经验比例「渴比饿急一点」，定 1.5 个昼夜 = 1080 s。
+##   · 本作一天 = DAY_LENGTH 720 s，所以按「天」折算：饥饿条满→空 = 2 个本作昼夜 ≈ 1440 s。
+##   · SC 没有口渴条，只取同族的经验比例「渴比饿急一点」，定 1.5 个昼夜 ≈ 1080 s。
+##   · 实际取值有 0.5% 截断：100/0.069 = 1449 s（2.01 天）、100/0.093 = 1075 s（1.49 天）。
+##     这两个偏差只在纸面成立，不影响任何一档手感，所以常量不再微调，只把口径写准。
 ##
 ## 注意：这两条是**基准值**（对应"苍翠草原"）。真正生效的是再乘一次群落系数
 ## _biome_k（见 BIOME_DESIGN_V2 §4.4）：旱原 1.35 → 799 s 见底，湖畔 0.85 → 1265 s。
@@ -107,7 +109,11 @@ const REGEN_PERIOD := 900.0
 const REGEN_MIN_HUNGER := 60.0
 const REGEN_MIN_THIRST := 30.0
 ## ---- 口渴的动态因子（BIOME_DESIGN_V2 §4.5）----
-## 行动：满速移动（WALK_SPEED 5.2 m/s）时流失 ×(1+0.35)。站着不动 = ×1.0。
+## 行动：满速移动时流失 ×(1+0.35)，站着不动 = ×1.0。
+## 2026-12-15：归一化分母从 5.2（WALK_SPEED）改成 8.6（SPRINT_SPEED）——
+## 步行 5.2 是 2026-11-28 加冲刺之前的「满速」，之后再拿它做分母，冲刺（8.6）
+## 会和步行吃同一个 ×1.35，等于「跑得更快不多喝水」，行动因子被抹平成常数。
+## 改后：步行 ×1.21、冲刺 ×1.35，最高值仍是 1.35，与「满速 ×1.35」的原口径一致。
 const THIRST_ACT_GAIN := 0.35
 ## 正午曝晒：t∈[0.42,0.58] 内最多额外 ×0.15。
 const THIRST_SUN_GAIN := 0.15
@@ -151,6 +157,7 @@ const FOOD := {
 	"berries": 8.0, "berry": 8.0,
 	"mushrooms": 8.0, "mushroom": 8.0,
 	# 烤蘑菇 14：比生的多 75%，烹饪的第一次正收益
+	# （配方 2 生 → 2 熟，1:1；如果哪天把 out 改回 1，这条就成了净亏，见 cooking.gd）
 	"cooked_mushroom": 14.0,
 	"bread": 25.0,
 	# 熟肉 30（原 45）：一顿正餐，不是回血药
@@ -740,7 +747,7 @@ func _update_thirst_act(delta: float) -> void:
 		if _has_last_p3:
 			var dxz := Vector2(pos3.x, pos3.z).distance_to(Vector2(_last_p3.x, _last_p3.z))
 			var spd := dxz / maxf(delta, 0.001)
-			act += THIRST_ACT_GAIN * clampf(spd / 5.2, 0.0, 1.0)   # 5.2 = WALK_SPEED
+			act += THIRST_ACT_GAIN * clampf(spd / 8.6, 0.0, 1.0)   # 8.6 = SPRINT_SPEED（最高地面速度）
 		_last_p3 = pos3
 		_has_last_p3 = true
 	if _dn != null:
