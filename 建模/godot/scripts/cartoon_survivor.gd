@@ -1024,22 +1024,119 @@ func _build_legs() -> void:
 			_foot_r = ankle
 
 
-## 大脚：长椭圆脚掌 + 后跟 + 三只圆脚趾，正面看是宽扁的一块，侧面看有厚度。
+## 脚：脚跟到脚趾一整块放样。截面是「圆角方」超椭圆 —— 脚底平、脚背有坡度，
+## 中段收窄抬底做足弓，脚踝由脚背最后一段直接收上去，和 shin 之间不留台阶。
 func _build_foot(knee: Node3D, s: float, tag: String) -> void:
 	var base_y := -SHIN_LEN
-	_foot_parts.append(_blob(knee, Vector3(0.0, base_y - 0.030, 0.040), Vector3(0.066, 0.055, 0.118),
-			SKIN, "Foot" + tag))
-	_foot_parts.append(_blob(knee, Vector3(0.0, base_y - 0.038, -0.060), Vector3(0.052, 0.045, 0.052),
-			SKIN, "Heel" + tag))
-	# 扁平脚底：让整只脚落地，不是只有一个点着地。
-	_foot_parts.append(_blob(knee, Vector3(0.0, base_y - 0.073, 0.040), Vector3(0.062, 0.012, 0.112),
-			SKIN_DARK, "Sole" + tag))
+	# 地面线（膝节点局部）：小腿长 + 踝到地 84.6 mm，与旧脚底完全对齐（旧椭球最低点
+	# 在 -0.3494，不是几何下限 -0.350），站姿高度与落地深度都不变。
+	var gy := base_y - 0.0846
+	# 主脚掌：脚跟 → 足弓 → 脚踝 → 前掌 → 趾根。底高相对 gy，拱起处离地 16 mm。
+	_foot_parts.append(_foot_loft(knee, [
+		[-0.100, 0.030, gy + 0.020, gy + 0.056],
+		[-0.086, 0.044, gy + 0.008, gy + 0.072],
+		[-0.060, 0.048, gy + 0.008, gy + 0.082],
+		[-0.032, 0.042, gy + 0.014, gy + 0.092],
+		[-0.012, 0.034, gy + 0.016, gy + 0.098],
+		[0.012, 0.039, gy + 0.012, gy + 0.088],
+		[0.046, 0.054, gy + 0.008, gy + 0.066],
+		[0.080, 0.062, gy + 0.008, gy + 0.050],
+		[0.110, 0.063, gy + 0.008, gy + 0.043],
+		[0.132, 0.057, gy + 0.008, gy + 0.036],
+	], SKIN, "Foot" + tag, 12))
+	# 脚跟球：只补后跟的填充，整体藏在脚掌轮廓里，所以不进反壳（否则后跟上会多一圈黑线）。
+	var heel := _blob(knee, Vector3(0.0, gy + 0.028, -0.076),
+			Vector3(0.040, 0.028, 0.024), SKIN, "Heel" + tag)
+	heel.set_meta(&"no_outline", true)
+	_foot_parts.append(heel)
+	# 鞋底：中段抬 8 mm 露出足弓，前掌与后跟落地，侧视是一条连续的底边。
+	_foot_parts.append(_foot_loft(knee, [
+		[-0.094, 0.031, gy + 0.000, gy + 0.012],
+		[-0.082, 0.047, gy + 0.000, gy + 0.012],
+		[-0.050, 0.048, gy + 0.004, gy + 0.016],
+		[-0.020, 0.042, gy + 0.008, gy + 0.020],
+		[0.010, 0.046, gy + 0.005, gy + 0.017],
+		[0.050, 0.057, gy + 0.000, gy + 0.012],
+		[0.092, 0.066, gy + 0.000, gy + 0.012],
+		[0.128, 0.060, gy + 0.000, gy + 0.012],
+		[0.140, 0.048, gy + 0.000, gy + 0.012],
+	], SKIN_DARK, "Sole" + tag, 10))
+	# 三只脚趾：大趾在内侧、最长；趾间留 1–3 mm 缝，正面能数清三组。
+	var toe_rings := [
+		[[0.126, 0.021, gy + 0.004, gy + 0.042],
+		 [0.150, 0.022, gy + 0.004, gy + 0.040],
+		 [0.170, 0.017, gy + 0.006, gy + 0.032],
+		 [0.178, 0.007, gy + 0.010, gy + 0.023]],
+		[[0.124, 0.016, gy + 0.004, gy + 0.037],
+		 [0.146, 0.017, gy + 0.004, gy + 0.035],
+		 [0.164, 0.013, gy + 0.006, gy + 0.029],
+		 [0.172, 0.005, gy + 0.010, gy + 0.021]],
+		[[0.120, 0.014, gy + 0.004, gy + 0.033],
+		 [0.142, 0.015, gy + 0.004, gy + 0.031],
+		 [0.158, 0.011, gy + 0.006, gy + 0.025],
+		 [0.166, 0.005, gy + 0.010, gy + 0.018]],
+	]
 	for i in range(3):
-		# 大脚趾在内侧：脚趾从小趾到大趾依次变小。
-		var tx := (-0.036 + 0.036 * float(i)) * s
-		var tr := 0.024 - 0.003 * float(i)
-		_foot_parts.append(_blob(knee, Vector3(tx, base_y - 0.042, 0.140 + 0.010 * float(i)),
-				Vector3(tr, tr * 0.72, tr * 1.25), SKIN, "Toe%d%s" % [i, tag]))
+		var tx := (0.034 - 0.0325 * float(i)) * -s
+		var toe := _foot_loft(knee, toe_rings[i], SKIN, "Toe%d%s" % [i, tag], 8)
+		toe.position.x = tx
+		_foot_parts.append(toe)
+
+
+## 脚部横截面放样：截面在 XY 平面、沿 +Z（脚跟 → 脚趾）排布。
+## rings = [[z, 半宽, 底高, 顶高], ...]；底高/顶高是膝节点局部的绝对 y。
+## 超椭圆指数 0.62 把椭圆压成圆角方，底面因此是平的而不是一条球面切线。
+func _foot_loft(parent: Node3D, rings: Array, col: Color, nm: String,
+		sides := 12) -> MeshInstance3D:
+	var ns := _q(sides)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for r in rings:
+		var z := float(r[0])
+		var rx := float(r[1])
+		var yb := float(r[2])
+		var yt := float(r[3])
+		var yc := (yb + yt) * 0.5
+		var ry := (yt - yb) * 0.5
+		for j in range(ns):
+			var a := TAU * float(j) / float(ns)
+			var ca := cos(a)
+			var sa := sin(a)
+			st.add_vertex(Vector3(rx * signf(ca) * pow(absf(ca), 0.62),
+					yc + ry * signf(sa) * pow(absf(sa), 0.62), z))
+	var n := rings.size()
+	for ri in range(n - 1):
+		for j in range(ns):
+			var j2 := (j + 1) % ns
+			var b0 := ri * ns + j
+			var b1 := ri * ns + j2
+			var t0 := (ri + 1) * ns + j
+			var t1 := (ri + 1) * ns + j2
+			st.add_index(b0); st.add_index(t0); st.add_index(t1)
+			st.add_index(b0); st.add_index(t1); st.add_index(b1)
+	# 后跟/趾尖封口
+	var back_c := n * ns
+	var r0: Array = rings[0]
+	st.add_vertex(Vector3(0.0, (float(r0[2]) + float(r0[3])) * 0.5, float(r0[0])))
+	for j in range(ns):
+		st.add_index(back_c)
+		st.add_index(j)
+		st.add_index((j + 1) % ns)
+	var front_c := back_c + 1
+	var rf: Array = rings[n - 1]
+	st.add_vertex(Vector3(0.0, (float(rf[2]) + float(rf[3])) * 0.5, float(rf[0])))
+	var base := (n - 1) * ns
+	for j in range(ns):
+		st.add_index(front_c)
+		st.add_index(base + (j + 1) % ns)
+		st.add_index(base + j)
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.name = nm
+	mi.mesh = st.commit()
+	mi.material_override = _toon(col)
+	parent.add_child(mi)
+	return mi
 
 
 # =========================================================================
