@@ -65,7 +65,7 @@
 | `UI_MENU_PLAN.md` / `UI_P0~P2_IMPLEMENTATION.md` | UI 规划与实现 | 已实现 |
 | `UI_P3_IMPLEMENTATION.md` | UI/图标/工具建模/使用链路改造实录 + 验收数字 + before 基线口径 | 已实现 |
 | `UI_P3_VISUAL_SPEC.md` | 一页视觉规范：C_* 色板、五色只做标识、四态、字号间距、图标产线、手持口径 | 规格 |
-| `UI_P5_LEAN_SPEC_20261126.md` | 简洁版界面规范：HUD 4 项 / 就地 2 个 / 手册 3 页 / 状态 2 个；含已撤项清单 | 规格（现行） |
+| `UI_PAPER_SPEC_20261216.md` | 纸墨版界面规范：PAPER/INK token、状态四色、13 起字级、8 网格、2 px 线性图标；首页/菜单/角色 8 槽/图鉴/加载/死亡/HUD 全量口径 + 撤项 | 规格（现行） |
 | `AUDIO_P6_MIX_20261127.md` | 全链路音频补齐：合成器六处（含波形定种）/ 地形材质脚步 / jump·land·splash·swing·equip 接线 / 篝火与雨循环；42 条全有调用点 | 规格（现行） |
 | `UI_P4_BAG_SPEC_20261126.md` | 米色低多边形 + 五界面口径（已退回参照，不采用） | 作废 |
 | `STYLE_SPEC_DONTSTARVE.md` | 地表风格规格 v5（以实机为准、无描边）；插画 `G_草原` 已判定错误并作废 | 规格（现行） |

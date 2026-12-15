@@ -290,7 +290,10 @@ func _fit_stage() -> void:
 	var s := minf(vp.x / STAGE.x, vp.y / STAGE.y)
 	s = clampf(s, 0.62, 2.2)
 	_stage.scale = Vector2(s, s)
-	_stage.position = (vp - STAGE * s) * 0.5
+	# 纸面高度按视口算：非 16:9（如 1024×600）时把纸向下补满，避免屏幕底下漏一条黑边。
+	var sheet_h := maxf(STAGE.y, vp.y / s)
+	_sheet.size = Vector2(STAGE.x, sheet_h)
+	_stage.position = Vector2((vp.x - STAGE.x * s) * 0.5, 0)
 	_backdrop.size = vp
 
 func _is_text_focused() -> bool:

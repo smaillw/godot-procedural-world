@@ -266,12 +266,11 @@ func _refresh_bag_slot() -> void:
 		_bag_cell_icon.remove_child(c)
 		c.queue_free()
 	if id == "":
-		var ii := ItemIcon.new()
-		ii.setup("backpack", [])
-		ii.position = Vector2(8, 8)
-		ii.size = Vector2(ARMOR_SLOT - 16.0, ARMOR_SLOT - 16.0)
-		ii.modulate = Color(1, 1, 1, 0.42)
-		ii.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var ii := UIGlyph.new()
+		ii.size = Vector2(32, 32)
+		ii.position = Vector2((ARMOR_SLOT - 32.0) * 0.5, (ARMOR_SLOT - 32.0) * 0.5)
+		ii.modulate = Color(1, 1, 1, 0.55)
+		ii.setup(UIGlyph.KIND_BAG, UITheme.INK_FAINT)
 		_bag_cell_icon.add_child(ii)
 	else:
 		_bag_cell_icon.add_child(_armor_icon("backpack", id, ARMOR_SLOT, 8.0))
@@ -333,7 +332,7 @@ func _status_row(y: float, title: String, icon_file: String, color: Color) -> Di
 	_upper.add_child(row)
 
 	UITheme.make_rule(row, Vector2(0, 6), Vector2(2, 38), Color(color.r, color.g, color.b, 0.55))
-	_section_icon(row, Vector2(12, 10), 22, icon_file)
+	_section_icon(row, Vector2(10, 8), 26, icon_file)
 	UITheme.place_label(row, title, Vector2(42, 8), Vector2(58, 18), 13, UITheme.NOTE)
 	var value := UITheme.place_label(row, "0", Vector2(100, 0), Vector2(128, 40), 30, color,
 			false, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -1236,16 +1235,13 @@ func _armor_icon(tpl: String, id: String, cell := 72.0, pad := 8.0) -> Control:
 	return box
 
 ## 状态行图标：与底栏/状态栏同源（同一套剪影画的彩色抠图）。
-func _section_icon(parent: Control, pos: Vector2, sz: float, file: String) -> TextureRect:
-	var ic := TextureRect.new()
-	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+## 状态行图标：和 HUD 共用 UIGlyph 的 2 px 线性装置符号，不再混用立体小图。
+func _section_icon(parent: Control, pos: Vector2, sz: float, file: String) -> Control:
+	var ic := UIGlyph.new()
+	ic.kind = file
 	ic.size = Vector2(sz, sz)
 	ic.position = pos
-	var p3 := "res://assets/ui/stat3d/glyph_%s.png" % file
-	ic.texture = load(p3 if ResourceLoader.exists(p3)
-			else "res://assets/icons/stat_icon/%s.png" % file) as Texture2D
-	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ic.setup(file, UITheme.INK_SOFT)
 	parent.add_child(ic)
 	return ic
 

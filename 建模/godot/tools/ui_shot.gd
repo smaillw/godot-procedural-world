@@ -31,6 +31,7 @@ var _frame := 0
 var _shot_n := 0
 var _steps: Array = []
 var _deadline_ms := 0
+var _size := SIZE
 
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -40,6 +41,10 @@ func _initialize() -> void:
 			_nogen = true
 		elif a == "--seed":
 			_seed = true
+		elif a.begins_with("--size="):
+			var parts := a.trim_prefix("--size=").split("x")
+			if parts.size() == 2:
+				_size = Vector2i(int(parts[0]), int(parts[1]))
 	if _out == "":
 		_out = OS.get_user_data_dir().path_join("ui_shot")
 	DirAccess.make_dir_recursive_absolute(_out)
@@ -48,7 +53,7 @@ func _initialize() -> void:
 	root.content_scale_size = Vector2i(1600, 900)
 	root.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
 	root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
-	root.size = SIZE
+	root.size = _size
 	_deadline_ms = Time.get_ticks_msec() + 180000
 
 	var packed: PackedScene = load("res://scenes/world.tscn")
@@ -298,8 +303,8 @@ func _grab(name: String) -> void:
 		printerr("%s SHOT_NO_IMG %s" % [TAG, name])
 		return
 	# 画布是 1600×900 设计分辨率，窗口 1280×720：取到的图就是窗口尺寸。
-	if img.get_width() != SIZE.x or img.get_height() != SIZE.y:
-		img.resize(SIZE.x, SIZE.y, Image.INTERPOLATE_BILINEAR)
+	if img.get_width() != _size.x or img.get_height() != _size.y:
+		img.resize(_size.x, _size.y, Image.INTERPOLATE_BILINEAR)
 	var path := _out.path_join(name)
 	var err := img.save_png(path)
 	if err != OK:

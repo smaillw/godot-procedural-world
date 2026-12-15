@@ -479,14 +479,14 @@ func _draw_map(c: Control) -> void:
 	for d: Vector2 in [Vector2(0.0, -1.0), Vector2(1.0, 0.0), Vector2(0.0, 1.0), Vector2(-1.0, 0.0)]:
 		var pn: Vector2 = ctr + d * (rad - 2.4)
 		c.draw_circle(pn, 1.8, C_RIM_HI)
-		c.draw_circle(pn - d * 0.6, 1.0, Color(1.0, 0.95, 0.82, 0.85))
+		c.draw_circle(pn - d * 0.6, 1.0, Color(0.965, 0.941, 0.882, 0.95))
 	_draw_blips(c, ctr, rad)
 	# 缩放档位提示（只在放大时显示，1.0 时不需要占地方）
 	if _zoom_idx != 0:
 		var f := ThemeDB.fallback_font
 		if f != null:
 			c.draw_string(f, Vector2(ctr.x - 12.0, MAP_D - 5.0), "×%.1f" % float(ZOOM_LEVELS[_zoom_idx]),
-				HORIZONTAL_ALIGNMENT_CENTER, 24.0, 10, C_RING)
+				HORIZONTAL_ALIGNMENT_CENTER, 30.0, 13, C_RING)
 
 func _draw_terrain(c: Control, ctr: Vector2, rad: float) -> void:
 	var wy := _water_line()

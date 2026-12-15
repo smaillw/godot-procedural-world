@@ -16,7 +16,7 @@ const C_FRAME := Color(0.145, 0.118, 0.082, 0.55)
 var value := 37.0
 var vertical := true
 var show_labels := true
-var label_size := 12
+var label_size := 13
 var tick_values := [30, 32, 35, 37, 40, 42]
 
 var _font: Font

@@ -239,17 +239,11 @@ class StatReadout extends Control:
 	func _ready() -> void:
 		size = Vector2(W, H)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var tex: Texture2D = load("res://assets/ui/stat3d/glyph_%s.png" % icon_file)
-		if tex != null:
-			var icon := TextureRect.new()
-			# 先关掉「最小尺寸 = 贴图原尺寸」，再定 22×22；顺序反了会被贴图撑大。
-			icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			icon.texture = tex
-			icon.position = Vector2(0, 2)
-			icon.size = Vector2(28, 28)
-			icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			add_child(icon)
+		var icon := UIGlyph.new()
+		icon.size = Vector2(28, 28)
+		icon.position = Vector2(0, 3)
+		icon.setup(icon_file, tint)
+		add_child(icon)
 		var nm := UITheme.make_label(title, UITheme.FS_TINY, UITheme.INK_MUTED)
 		nm.position = Vector2(30, 1)
 		nm.size = Vector2(100, 20)
@@ -306,7 +300,7 @@ class SlotInner extends Control:
 
 
 ## 制作面板尺寸（G 键）。宽度按最长一行「石斧   木头 3/1  燧石 2/1」留足余量。
-const CRAFT_W := 420.0
+const CRAFT_W := 640.0
 const CRAFT_ROW := 26.0
 
 ## 手册入口：底栏右侧一行可点的页面名。
@@ -694,7 +688,8 @@ func _build_craft_panel() -> void:
 
 	var close := UIWidgets.key_hints([["G", "关闭"], ["↑↓", "选择"], ["回车", "制作"]], 12)
 	close.name = "Close"
-	close.position = Vector2(CRAFT_W - 20.0 - close.get_combined_minimum_size().x, 16)
+	# 头部键位固定占右侧 300：HBox 的最小宽度要等布局才准，直接算位置会溢出。
+	close.position = Vector2(CRAFT_W - 20.0 - 300.0, 16)
 	_craft_panel.add_child(close)
 
 	_craft_scroll = ScrollContainer.new()
@@ -967,7 +962,7 @@ func _refresh_craft() -> void:
 			body = "%s   （已有）" % zh
 			line.add_theme_color_override("font_color", C_DIM)
 		elif need_bench and not bench_ok:
-			line.add_theme_color_override("font_color", UITheme.THIRST)
+			line.add_theme_color_override("font_color", UITheme.INK_MUTED)
 		elif not can:
 			line.add_theme_color_override("font_color", UITheme.DISABLED_TEXT)
 		# 选中行加箭头前缀：不加高亮的话，↑↓ 按下去看不出选中了哪个，
@@ -1215,7 +1210,7 @@ func _build_thermometer() -> void:
 	thermo.vertical = true
 	thermo.position = Vector2(4, 28)
 	thermo.size = Vector2(76, 220)
-	thermo.label_size = 12
+	thermo.label_size = 13
 	box.add_child(thermo)
 	_temp_thermo = thermo
 
