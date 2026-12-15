@@ -176,6 +176,12 @@ const ARMOR_ATTACH := {
 	"legs": Vector3(0.0, 0.575, 0.0),
 }
 
+## 靴口分割线（模型空间 y，米）：GLB 腿甲在 y < BOOT_SPLIT_Y 的部分单独成件，
+## 好让靴子带一圈自己的描边壳（见 _boot_outline），不与绑腿共用同一份反壳。
+## 0.444 取自资产契约 §3：踝口压在绑腿下缘（−0.476）之上 32 mm。
+const BOOT_SPLIT_Y := -0.444
+const OUTLINE_PRESET := preload("res://scripts/outline_preset.gd")
+
 var _parts := {}
 var _slot_tier := {}
 var _armor_built := false
@@ -2099,7 +2105,10 @@ func _mount_spec(slot: String) -> Array:
 			var ky := kx.origin.y
 			return [
 				["LegL", -1, ky, INF], ["LegR", 1, ky, INF],
-				["KneeL", -1, -INF, ky], ["KneeR", 1, -INF, ky],
+				["KneeL", -1, BOOT_SPLIT_Y, ky], ["KneeR", 1, BOOT_SPLIT_Y, ky],
+				# 第 5 项 "boot"：靴段单独成件，自带一圈描边壳（不进全局反壳集合）。
+				["KneeL", -1, -INF, BOOT_SPLIT_Y, "boot"],
+				["KneeR", 1, -INF, BOOT_SPLIT_Y, "boot"],
 			]
 	return []
 
@@ -2133,11 +2142,20 @@ func _mount_armor_glb(slot: String, tier: String) -> bool:
 		var parent := _node_by_name(nm)
 		if parent == null:
 			continue
+		var tag := String(spec[4]) if spec.size() > 4 else ""
 		var mi := MeshInstance3D.new()
-		mi.name = "Armor_%s_%s_%s" % [slot, tier, nm]
+		if tag == "boot":
+			mi.name = "Armor_%s_%s_Boot%s" % [slot, tier, "L" if int(spec[1]) < 0 else "R"]
+		else:
+			mi.name = "Armor_%s_%s_%s" % [slot, tier, nm]
 		mi.mesh = _clip_mesh(mesh, int(spec[1]), float(spec[2]) - attach.y, float(spec[3]) - attach.y)
 		mi.material_override = mat
 		mi.set_meta(&"armor_glb", slot)
+		if slot == "legs":
+			# 腿甲（绑腿 + 靴）不参与全局反壳：薄壳小半径在斜接外推下会炸成
+			# 大片黑面盖住整只靴子（实测靴区纯黑 44%）。靴段另挂导数路径的
+			# 独立壳（_boot_outline），绑腿保持与其他甲片一致的「无描边」。
+			mi.set_meta(&"no_outline", true)
 		var anchor := Node3D.new()
 		anchor.name = "ArmorMount_%s_%s" % [slot, nm]
 		# 节点静止变换的逆 × 挂点平移：静止时甲片正好落在契约挂点上，之后跟着节点动。
@@ -2145,6 +2163,10 @@ func _mount_armor_glb(slot: String, tier: String) -> bool:
 		anchor.transform = rest.affine_inverse() * Transform3D(Basis.IDENTITY, attach)
 		parent.add_child(anchor)
 		anchor.add_child(mi)
+		if tag == "boot":
+			# 平顶壳：逐三角形复制顶点、沿面法线烘偏移（斜接路径在薄壁小件上会炸）
+			mi.set_meta(&"outline_flat", true)
+			_boot_outline(mi)
 		made.append(anchor)
 	inst.queue_free()
 	if made.is_empty():
@@ -2263,6 +2285,21 @@ func _armor_glb_material(tier: String) -> StandardMaterial3D:
 func _refresh_outline() -> void:
 	if _outline != null and _outline.has_method("rebuild"):
 		_outline.call("rebuild")
+
+
+## 靴子的独立描边壳（2026-12-15）：给靴段单挂一份 char_outline，网格带
+## outline_flat 标记 → 走「逐三角形平顶」路径（每面复制自己的 3 个顶点、
+## 沿面法线烘固定偏移），不用斜接外推。靴壁只有 9 mm、曲率密，斜接
+## 的最小二乘会解出超大偏移，壳反而糊成一整块盖住靴子（实测纯黑 44%）。
+func _boot_outline(boot: MeshInstance3D) -> void:
+	if boot.mesh == null:
+		return
+	var ol := OUTLINE.new()
+	ol.name = "BootOutline"
+	ol.set("enabled", _outline_on())
+	# 线宽比全身（3.4 px）细一档：靴子只有十几厘米，全身线宽在近景会糊住细节
+	ol.set("width_px", 1.8)
+	boot.add_child(ol)
 
 
 # =========================================================================
