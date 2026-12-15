@@ -16,11 +16,14 @@ class_name PlayerGear
 
 const CRAFT_DIR := "res://assets/craft"
 
-## 三档材质：草编（浅麻黄）/ 兽皮（中棕）/ 铁鳞（冷灰带一点金属）
+## 四档材质（2026-12-15 补 obsidian，配色与 cartoon_survivor.ARMOR_TIERS 一一对齐）：
+## 草编（浅麻黄）/ 兽皮（中棕）/ 铁鳞（冷灰带一点金属）/ 黑曜石（近黑 + 偏紫收边）。
+## 旧版只有三档且色值偏亮，黑曜石会被 TIERS.get(tier, TIERS["straw"]) 回落成草编色。
 const TIERS := {
-	"straw": {"main": Color(0.60, 0.52, 0.33), "dark": Color(0.39, 0.33, 0.19), "metal": 0.0},
-	"hide": {"main": Color(0.49, 0.32, 0.20), "dark": Color(0.28, 0.17, 0.10), "metal": 0.0},
-	"iron": {"main": Color(0.50, 0.53, 0.58), "dark": Color(0.27, 0.30, 0.34), "metal": 0.30},
+	"straw": {"main": Color(0.47, 0.40, 0.245), "dark": Color(0.29, 0.23, 0.135), "metal": 0.0},
+	"hide": {"main": Color(0.34, 0.215, 0.13), "dark": Color(0.18, 0.105, 0.065), "metal": 0.0},
+	"iron": {"main": Color(0.26, 0.29, 0.33), "dark": Color(0.15, 0.17, 0.20), "metal": 0.25},
+	"obsidian": {"main": Color(0.095, 0.09, 0.125), "dark": Color(0.19, 0.18, 0.25), "metal": 0.45},
 }
 
 ## 主手件在预览里的握持姿态。Godot 里 rotation.x 为正 = 顶端倒向 +Z（角色面朝方向），
@@ -66,7 +69,7 @@ static func build(model: Node3D, tools: Node, opts: Dictionary = {}) -> Node3D:
 		return root
 
 	if bool(opts.get("armor", true)):
-		for slot in ["head", "body", "legs"]:
+		for slot in ["head", "body", "legs", "feet"]:
 			var id := ""
 			if tools.has_method("armor_piece"):
 				id = String(tools.call("armor_piece", slot))
@@ -88,6 +91,8 @@ static func _armor(root: Node3D, slot: String, id: String) -> void:
 		tier = "hide"
 	elif id.begins_with("iron_"):
 		tier = "iron"
+	elif id.begins_with("obsidian_"):
+		tier = "obsidian"
 	var c: Dictionary = TIERS.get(tier, TIERS["straw"])
 	var main := c["main"] as Color
 	var dark := c["dark"] as Color
@@ -96,35 +101,37 @@ static func _armor(root: Node3D, slot: String, id: String) -> void:
 	var mdark := _mat(dark, metal)
 	match slot:
 		"head":
+			# 2026-12-15 按当前素体重算：头半宽 0.230（0.181×1.27）、发顶 1.52、
+			# 头枢轴 (0, 1.105, 0.030)、眼高 1.361。旧值（±0.075 宽、发顶 1.42）
+			# 是改比例之前的尺寸，帽子会缩在头里。所有头顶件按 0.50 宽起、1.52 上下封顶。
 			if tier == "hide":
-				# 兽皮兜帽 v5：发网比颅骨大一圈（标尺+遮蔽实测：发际前缘 0.115、
-				# 发顶 1.42、发宽超 ±0.075），头顶件必须整体加大一圈才包得住：
-				# 帽体 0.170 宽、前缘 0.125，下沿 1.362 压在眉上；
-				# 后折片/侧片/后片/后颈片随动，斜切全在头轮廓之外。
-				_box(root, Vector3(0.170, 0.066, 0.177), Vector3(0.0, 1.395, 0.0365), mat)
-				_box(root, Vector3(0.166, 0.024, 0.034), Vector3(0.0, 1.402, -0.050), mat, Vector3(-16.0, 0.0, 0.0))
+				# 兽皮兜帽：帽体包住整头发，后折片压在帽顶后沿，两侧护耳垂到下颌。
+				_box(root, Vector3(0.510, 0.170, 0.440), Vector3(0.0, 1.468, 0.030), mat)
+				_box(root, Vector3(0.470, 0.030, 0.070), Vector3(0.0, 1.548, -0.110), mat, Vector3(-16.0, 0.0, 0.0))
 				for sx in [-1.0, 1.0]:
-					# 左片用 +8°（顶朝左倒=底向内拢），右片镜像
-					_box(root, Vector3(0.020, 0.092, 0.150), Vector3(0.078 * sx, 1.316, 0.020), mat, Vector3(0.0, 0.0, -8.0 * sx))
-				_box(root, Vector3(0.146, 0.095, 0.022), Vector3(0.0, 1.314, -0.040), mat, Vector3(8.0, 0.0, 0.0))
-				_box(root, Vector3(0.124, 0.066, 0.020), Vector3(0.0, 1.240, -0.050), mdark, Vector3(14.0, 0.0, 0.0))
-			elif tier == "iron":
-				# 铁盔：铁板敲成的圆顶盔——盔体 + 顶脊 + 帽檐带 + 护颊 + 鼻梁条 + 后颈甲。
-				# 盔体/檐带/护颊同兜帽 v5 一起加大一圈包住发网（发际 0.115、发宽超 ±0.075），
-				# 前缘 0.125 盖过发缝；顶脊是铁盔的剪影记号，护颊包到下颌，后颈甲往后搭。
-				_box(root, Vector3(0.170, 0.070, 0.180), Vector3(0.0, 1.408, 0.035), mat)
-				_box(root, Vector3(0.032, 0.020, 0.182), Vector3(0.0, 1.449, 0.035), mat)
-				_box(root, Vector3(0.182, 0.024, 0.192), Vector3(0.0, 1.370, 0.033), mdark)
+					# 左片顶朝左倒 = 底向内拢；右片镜像
+					_box(root, Vector3(0.032, 0.170, 0.230), Vector3(0.252 * sx, 1.330, 0.020), mat, Vector3(0.0, 0.0, -8.0 * sx))
+				_box(root, Vector3(0.420, 0.170, 0.032), Vector3(0.0, 1.330, -0.172), mat, Vector3(8.0, 0.0, 0.0))
+				_box(root, Vector3(0.340, 0.080, 0.028), Vector3(0.0, 1.215, -0.165), mdark, Vector3(14.0, 0.0, 0.0))
+			elif tier == "iron" or tier == "obsidian":
+				# 铁盔 / 黑曜石盔同形：圆顶盔 + 顶脊 + 檐带 + 护颊 + 鼻梁条 + 后颈甲。
+				# 黑曜石只多两道玻璃亮边和一块正面棱面，形制不换（同一套锻打盔）。
+				_box(root, Vector3(0.500, 0.170, 0.440), Vector3(0.0, 1.468, 0.030), mat)
+				_box(root, Vector3(0.040, 0.040, 0.420), Vector3(0.0, 1.566, 0.030), mat)
+				_box(root, Vector3(0.530, 0.045, 0.470), Vector3(0.0, 1.380, 0.030), mdark)
 				for sx in [-1.0, 1.0]:
-					_box(root, Vector3(0.018, 0.070, 0.115), Vector3(0.085 * sx, 1.335, 0.0375), mat)
-				_box(root, Vector3(0.024, 0.055, 0.024), Vector3(0.0, 1.345, 0.108), mat)
-				_box(root, Vector3(0.140, 0.060, 0.020), Vector3(0.0, 1.340, -0.065), mdark, Vector3(14.0, 0.0, 0.0))
+					_box(root, Vector3(0.030, 0.140, 0.200), Vector3(0.255 * sx, 1.315, 0.025), mat)
+				_box(root, Vector3(0.045, 0.120, 0.035), Vector3(0.0, 1.330, 0.205), mat)
+				_box(root, Vector3(0.390, 0.130, 0.030), Vector3(0.0, 1.305, -0.175), mdark, Vector3(14.0, 0.0, 0.0))
+				if tier == "obsidian":
+					_box(root, Vector3(0.530, 0.012, 0.030), Vector3(0.0, 1.402, 0.250), mdark)
+					_box(root, Vector3(0.530, 0.012, 0.030), Vector3(0.0, 1.402, -0.212), mdark)
+					_box(root, Vector3(0.090, 0.090, 0.020), Vector3(0.0, 1.470, 0.248), mdark, Vector3(0.0, 0.0, 45.0))
 			else:
-				# 草帽沿用壳 + 檐：壳随头加大一圈（宽 0.176、前缘 0.13 包住发缝 0.115），
-				# 檐圈比壳再探出 1cm 读「帽檐」，前脸打开到眉上，露额头是草帽的正常戴法。
-				_box(root, Vector3(0.176, 0.100, 0.195), Vector3(0.0, 1.398, 0.0325), mat)
-				_box(root, Vector3(0.200, 0.026, 0.215), Vector3(0.0, 1.350, 0.0325), mdark)
-				_box(root, Vector3(0.132, 0.060, 0.030), Vector3(0.0, 1.312, -0.078), mdark)
+				# 草帽：壳 + 宽檐 + 后颈片；檐压在眉上（1.372），前脸打开露额头。
+				_box(root, Vector3(0.500, 0.170, 0.420), Vector3(0.0, 1.471, 0.030), mat)
+				_box(root, Vector3(0.600, 0.032, 0.520), Vector3(0.0, 1.372, 0.030), mdark)
+				_box(root, Vector3(0.300, 0.075, 0.030), Vector3(0.0, 1.360, -0.180), mdark)
 		"body":
 			# 前后两片 + 同宽下段 + 腰带 + 过肩带；侧面各留 ~4cm 臂洞。
 			# 去掉了上一版的侧封条和肩扣——侧视里读成一截一截的灰带。
@@ -157,6 +164,17 @@ static func _armor(root: Node3D, slot: String, id: String) -> void:
 				_box(root, Vector3(0.110, 0.034, 0.128), Vector3(0.085 * sx, 0.352, 0.0), mdark)
 				_box(root, Vector3(0.096, 0.185, 0.112), Vector3(0.085 * sx, 0.245, 0.0), mat)
 				_box(root, Vector3(0.104, 0.030, 0.120), Vector3(0.085 * sx, 0.148, 0.0), mdark)
+		"feet":
+			# 旧 GLB 模型的兜底鞋（新素体走 apply_loadout 的 feet GLB）。
+			# 世界坐标：脚底 y=0、脚背到 0.10、趾前 z≈0.17、左右 x ±0.095。
+			for sx in [-1.0, 1.0]:
+				_box(root, Vector3(0.120, 0.072, 0.190), Vector3(0.095 * sx, 0.046, 0.062), mat)
+				_box(root, Vector3(0.128, 0.028, 0.250), Vector3(0.095 * sx, 0.014, 0.040), mdark)
+				_box(root, Vector3(0.118, 0.030, 0.120), Vector3(0.095 * sx, 0.106, -0.004), mdark)
+				if tier == "straw":
+					_box(root, Vector3(0.108, 0.014, 0.026), Vector3(0.095 * sx, 0.072, 0.120), mat)
+				elif tier == "obsidian":
+					_box(root, Vector3(0.070, 0.012, 0.040), Vector3(0.095 * sx, 0.082, 0.160), mdark)
 
 # ---------------------------------------------------------------- 容器 / 武器
 ## 容器直接复用实机那四件 GLB（craft_backpack / craft_big_backpack / craft_waterskin / craft_clay_pot），

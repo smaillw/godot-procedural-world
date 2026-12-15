@@ -90,10 +90,19 @@ func rebuild() -> void:
 		var bs: Vector3 = (mi as MeshInstance3D).global_transform.basis.get_scale()
 		var savg: float = (absf(bs.x) + absf(bs.y) + absf(bs.z)) / 3.0
 		var offset_local: float = w_world / maxf(savg, 0.001)
+		# 静态薄壁件（护甲靴这类 9 mm 壳）也要走平顶路径：斜接外推在密集小曲率上
+		# 会解出超大偏移，壳直接糊住本体。带 outline_flat 标记即按平顶烘偏移。
+		var flat: bool = skinned or (mi as Node).has_meta(&"outline_flat")
 		var shell := MeshInstance3D.new()
 		shell.name = SHELL_NAME
-		shell.mesh = _build_shell(src, skinned, offset_local)
-		shell.material_override = _mat
+		shell.mesh = _build_shell(src, skinned, offset_local, flat)
+		if flat and not skinned:
+			# 平顶路径不能用共享材质的斜接分支，得走导数判定
+			var fm: ShaderMaterial = _mat.duplicate()
+			fm.set_shader_parameter("use_normal_back", 2.0)
+			shell.material_override = fm
+		else:
+			shell.material_override = _mat
 		shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		shell.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 		# 顶点被外推几 cm，AABB 不收进去会被视锥边缘误剔除
@@ -151,7 +160,7 @@ func _collect(n: Node, out: Array) -> void:
 
 ## 复制一层壳：静态路径顶点法线换成斜接方向（运行时外推）；
 ## 蒙皮平顶路径把外推量直接烘进顶点（offset_local，面法线方向），跟随骨骼旋转。
-func _build_shell(src: Mesh, skinned: bool, offset_local: float) -> ArrayMesh:
+func _build_shell(src: Mesh, skinned: bool, offset_local: float, flat := false) -> ArrayMesh:
 	var out := ArrayMesh.new()
 	for si in src.get_surface_count():
 		var arr: Array = src.surface_get_arrays(si)
@@ -172,9 +181,9 @@ func _build_shell(src: Mesh, skinned: bool, offset_local: float) -> ArrayMesh:
 		# 外推方向 = 面法线、长度恒 1（经典低模反壳），蒙皮权重逐顶点照抄，
 		# 壳挂同一副骨架随动画走。与焊接路径的符号约定一致：NORMAL = 原始面法线，
 		# CUSTOM0.gba = 整体朝向校正后的面法线。
-		if skinned:
-			var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
-			var weights: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+		if flat:
+			var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES] if skinned else PackedInt32Array()
+			var weights: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS] if skinned else PackedFloat32Array()
 			var mnp := Vector3(1e20, 1e20, 1e20)
 			var mxp := Vector3(-1e20, -1e20, -1e20)
 			for v in verts:
@@ -218,9 +227,10 @@ func _build_shell(src: Mesh, skinned: bool, offset_local: float) -> ArrayMesh:
 					o_v.append(verts[sv] + fns * offset_local)
 					o_n.append(fns)
 					o_c.append_array(PackedFloat32Array([1.0, fns.x, fns.y, fns.z]))
-					for b in 4:
-						o_b.append(bones[sv * 4 + b])
-						o_w.append(weights[sv * 4 + b])
+					if skinned:
+						for b in 4:
+							o_b.append(bones[sv * 4 + b])
+							o_w.append(weights[sv * 4 + b])
 					o_i.append(vi)
 					vi += 1
 				t1 += 3
@@ -229,11 +239,12 @@ func _build_shell(src: Mesh, skinned: bool, offset_local: float) -> ArrayMesh:
 			oarr0[Mesh.ARRAY_VERTEX] = o_v
 			oarr0[Mesh.ARRAY_NORMAL] = o_n
 			oarr0[Mesh.ARRAY_CUSTOM0] = o_c
-			oarr0[Mesh.ARRAY_BONES] = o_b
-			oarr0[Mesh.ARRAY_WEIGHTS] = o_w
 			var fmt0 := (Mesh.ARRAY_FORMAT_CUSTOM0
-					| (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
-					| Mesh.ARRAY_FORMAT_BONES | Mesh.ARRAY_FORMAT_WEIGHTS)
+					| (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT))
+			if skinned:
+				oarr0[Mesh.ARRAY_BONES] = o_b
+				oarr0[Mesh.ARRAY_WEIGHTS] = o_w
+				fmt0 = fmt0 | Mesh.ARRAY_FORMAT_BONES | Mesh.ARRAY_FORMAT_WEIGHTS
 			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, oarr0, [], {}, fmt0)
 			continue
 		# 面法线 = 绕序叉积。GLB 原始绕序下盒体叉积朝内、plate 朝外，

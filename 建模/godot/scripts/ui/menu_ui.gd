@@ -384,6 +384,13 @@ func _input(event: InputEvent) -> void:
 			open_page("character")
 		get_viewport().set_input_as_handled()
 		return
+	if _is_open and key == KEY_TAB and _tab == "character" and _pages.has("character"):
+		# Tab 与第 8 槽同义：开关底部背包抽屉（键位原本空闲，无冲突）。
+		var pg := _pages["character"] as Control
+		if pg.has_method("toggle_bag"):
+			pg.call("toggle_bag")
+		get_viewport().set_input_as_handled()
+		return
 	if _is_open and (key == KEY_G or key == KEY_B):
 		# 先收起菜单，再把这次按键交给原系统：G 开制作，B 进建造。
 		close_menu()

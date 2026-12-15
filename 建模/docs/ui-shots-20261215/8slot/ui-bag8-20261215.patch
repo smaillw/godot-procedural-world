@@ -1,0 +1,1502 @@
+diff --git "a/\345\273\272\346\250\241/godot/scripts/cartoon_survivor.gd" "b/\345\273\272\346\250\241/godot/scripts/cartoon_survivor.gd"
+index 19fb52d..ac8cd5a 100644
+--- "a/\345\273\272\346\250\241/godot/scripts/cartoon_survivor.gd"
++++ "b/\345\273\272\346\250\241/godot/scripts/cartoon_survivor.gd"
+@@ -159,12 +159,38 @@ const ARMOR_TIERS := {
+ 	"obsidian": {"main": Color(0.095, 0.09, 0.125), "dark": Color(0.19, 0.18, 0.25), "metal": 0.45},
+ }
+ 
++## ---- 护甲 GLB 挂载（2026-12-15）-------------------------------------------
++## 28 件独立资产：assets/craft/craft_armor_<slot>_<tier>.glb，
++## 契约见 craft-procedural/armor_contract_20261215.md。
++## GLB 的原点就是挂点、几何已按静止姿势烘好，所以挂载只按「节点静止变换的逆 × 挂点平移」
++## 摆一次；节点一动（转头/摆臂/屈膝）甲片自然跟着走。
++const ARMOR_DIR := "res://assets/craft"
++const ARMOR_SLOT_ORDER := ["head", "body", "shoulders", "arms", "belt", "legs", "feet"]
++## 挂点（模型空间，米），与资产契约 §2 一致。
++const ARMOR_ATTACH := {
++	"head": Vector3(0.0, 1.105, 0.030),
++	"body": Vector3(0.0, 0.575, 0.0),
++	"shoulders": Vector3(0.0, 0.999, 0.023),
++	"arms": Vector3(0.0, 0.749, 0.044),
++	"belt": Vector3(0.0, 0.575, 0.0),
++	"legs": Vector3(0.0, 0.575, 0.0),
++	"feet": Vector3(0.0, 0.575, 0.0),
++}
++const OUTLINE_PRESET := preload("res://scripts/outline_preset.gd")
++
+ var _parts := {}
+ var _slot_tier := {}
+ var _armor_built := false
++## slot → Array[Node3D]：当前挂上的 GLB 挂点节点。空 = 该位没挂 GLB（走程序化甲片）。
++var _armor_glb := {}
++## 节点名 → 静止姿势下该节点在模型空间的变换。挂点的逆变换靠它算。
++var _rest_xform := {}
+ var _head_armored := false
+ var _belt_armored := false
+ var _legs_armored := false
++var _feet_armored := false
++var _foot_l: Node3D
++var _foot_r: Node3D
+ var _hair_parts: Array = []
+ var _ear_parts: Array = []
+ var _tatters: Array = []
+@@ -212,6 +238,7 @@ func _ready() -> void:
+ 	_arm_base_r = _arm_r.rotation
+ 	_add_outline()
+ 	_idle_pose()
++	_capture_rest_xform()
+ 	# 手锚点在待机基准姿势下相对模型空间的旋转基：PlayerGear 用它把柄定在模型 +Z。
+ 	# 必须在 _idle_pose 之后取；之后手臂怎么动都不影响这份“基准”。
+ 	var mb := global_transform.basis.orthonormalized()
+@@ -981,30 +1008,162 @@ func _build_legs() -> void:
+ 			[-0.280, 0.001, 0.001, 0.001, 0.0],
+ 		], 14), SKIN, "ShinMesh" + tag, true, true)
+ 		_build_foot(knee, s, tag)
++		# 脚踝挂点：鞋（feet 槽）单独成对，按这个节点挂，弯膝/行走时跟脚一起动。
++		# 只做定位空节点，不改脚部网格的父子关系（描边/显隐仍看 _foot_parts）。
++		var ankle := Node3D.new()
++		ankle.name = "FootAnchor" + tag
++		ankle.position = Vector3(0.0, -SHIN_LEN, 0.0)
++		knee.add_child(ankle)
+ 		if s < 0.0:
+ 			_leg_l = leg
+ 			_knee_l = knee
++			_foot_l = ankle
+ 		else:
+ 			_leg_r = leg
+ 			_knee_r = knee
++			_foot_r = ankle
+ 
+ 
+-## 大脚：长椭圆脚掌 + 后跟 + 三只圆脚趾，正面看是宽扁的一块，侧面看有厚度。
++## 脚：脚跟到脚趾一整块放样。截面是「圆角方」超椭圆 —— 脚底平、脚背有坡度，
++## 中段收窄抬底做足弓，脚踝由脚背最后一段直接收上去，和 shin 之间不留台阶。
+ func _build_foot(knee: Node3D, s: float, tag: String) -> void:
+ 	var base_y := -SHIN_LEN
+-	_foot_parts.append(_blob(knee, Vector3(0.0, base_y - 0.030, 0.040), Vector3(0.066, 0.055, 0.118),
+-			SKIN, "Foot" + tag))
+-	_foot_parts.append(_blob(knee, Vector3(0.0, base_y - 0.038, -0.060), Vector3(0.052, 0.045, 0.052),
+-			SKIN, "Heel" + tag))
+-	# 扁平脚底：让整只脚落地，不是只有一个点着地。
+-	_foot_parts.append(_blob(knee, Vector3(0.0, base_y - 0.073, 0.040), Vector3(0.062, 0.012, 0.112),
+-			SKIN_DARK, "Sole" + tag))
++	# 地面线（膝节点局部）：小腿长 + 踝到地 84.6 mm，与旧脚底完全对齐（旧椭球最低点
++	# 在 -0.3494，不是几何下限 -0.350），站姿高度与落地深度都不变。
++	var gy := base_y - 0.0846
++	# 主脚掌：脚跟 → 足弓 → 脚踝 → 前掌 → 趾根。底高就是与地面接触的底面，
++	# 足弓段抬 10–12 mm；脚底由 _foot_loft 按「朝下法线」直接压成 SKIN_DARK。
++	_foot_parts.append(_foot_loft(knee, [
++		[-0.100, 0.030, gy + 0.020, gy + 0.056],
++		[-0.086, 0.044, gy + 0.000, gy + 0.072],
++		[-0.060, 0.048, gy + 0.000, gy + 0.082],
++		[-0.032, 0.042, gy + 0.010, gy + 0.092],
++		[-0.012, 0.034, gy + 0.012, gy + 0.098],
++		[0.012, 0.039, gy + 0.006, gy + 0.088],
++		[0.046, 0.054, gy + 0.000, gy + 0.066],
++		[0.080, 0.062, gy + 0.000, gy + 0.050],
++		[0.110, 0.063, gy + 0.000, gy + 0.043],
++		[0.132, 0.057, gy + 0.000, gy + 0.036],
++	], SKIN, "Foot" + tag, 12, SKIN_DARK))
++	# 脚跟：补后跟圆弧的短放样，底面同样压暗；整体藏在脚掌轮廓内侧，不进反壳。
++	var heel := _foot_loft(knee, [
++		[-0.101, 0.028, gy + 0.014, gy + 0.046],
++		[-0.090, 0.040, gy + 0.000, gy + 0.058],
++		[-0.070, 0.042, gy + 0.000, gy + 0.064],
++		[-0.054, 0.036, gy + 0.006, gy + 0.062],
++	], SKIN, "Heel" + tag, 10, SKIN_DARK)
++	heel.set_meta(&"no_outline", true)
++	_foot_parts.append(heel)
++	# 三只脚趾：大趾在内侧、最长；趾间留 1–3 mm 缝，正面能数清三组。
++	var toe_rings := [
++		[[0.126, 0.021, gy + 0.002, gy + 0.042],
++		 [0.150, 0.022, gy + 0.000, gy + 0.040],
++		 [0.170, 0.017, gy + 0.002, gy + 0.032],
++		 [0.178, 0.007, gy + 0.006, gy + 0.023]],
++		[[0.124, 0.016, gy + 0.002, gy + 0.037],
++		 [0.146, 0.017, gy + 0.000, gy + 0.035],
++		 [0.164, 0.013, gy + 0.002, gy + 0.029],
++		 [0.172, 0.005, gy + 0.006, gy + 0.021]],
++		[[0.120, 0.014, gy + 0.002, gy + 0.033],
++		 [0.142, 0.015, gy + 0.000, gy + 0.031],
++		 [0.158, 0.011, gy + 0.002, gy + 0.025],
++		 [0.166, 0.005, gy + 0.006, gy + 0.018]],
++	]
+ 	for i in range(3):
+-		# 大脚趾在内侧：脚趾从小趾到大趾依次变小。
+-		var tx := (-0.036 + 0.036 * float(i)) * s
+-		var tr := 0.024 - 0.003 * float(i)
+-		_foot_parts.append(_blob(knee, Vector3(tx, base_y - 0.042, 0.140 + 0.010 * float(i)),
+-				Vector3(tr, tr * 0.72, tr * 1.25), SKIN, "Toe%d%s" % [i, tag]))
++		var tx := (0.034 - 0.0325 * float(i)) * -s
++		var toe := _foot_loft(knee, toe_rings[i], SKIN, "Toe%d%s" % [i, tag], 8, SKIN_DARK)
++		toe.position.x = tx
++		_foot_parts.append(toe)
++
++
++## 脚部横截面放样：截面在 XY 平面、沿 +Z（脚跟 → 脚趾）排布。
++## rings = [[z, 半宽, 底高, 顶高], ...]；底高/顶高是膝节点局部的绝对 y。
++## 超椭圆指数 0.62 把椭圆压成圆角方，底面因此是平的而不是一条球面切线。
++## under 不透明时，朝下法线的三角形单独进第二个 surface、用 under 色 ——
++## 脚底直接压在脚掌本体上，不再生成独立的鞋底厚度层。
++func _foot_loft(parent: Node3D, rings: Array, col: Color, nm: String,
++		sides := 12, under := Color(0, 0, 0, 0)) -> MeshInstance3D:
++	var ns := _q(sides)
++	var n := rings.size()
++	var pos: Array = []
++	for r in rings:
++		var z := float(r[0])
++		var rx := float(r[1])
++		var yb := float(r[2])
++		var yt := float(r[3])
++		var yc := (yb + yt) * 0.5
++		var ry := (yt - yb) * 0.5
++		for j in range(ns):
++			var a := TAU * float(j) / float(ns)
++			var ca := cos(a)
++			var sa := sin(a)
++			pos.append(Vector3(rx * signf(ca) * pow(absf(ca), 0.62),
++					yc + ry * signf(sa) * pow(absf(sa), 0.62), z))
++	var r0: Array = rings[0]
++	var back_c := pos.size()
++	pos.append(Vector3(0.0, (float(r0[2]) + float(r0[3])) * 0.5, float(r0[0])))
++	var rf: Array = rings[n - 1]
++	var front_c := pos.size()
++	pos.append(Vector3(0.0, (float(rf[2]) + float(rf[3])) * 0.5, float(rf[0])))
++	# 三角形（索引）与逐顶点平滑法线：累计面法线后归一化，和原 generate_normals 一致。
++	var tris: Array = []
++	for ri in range(n - 1):
++		for j in range(ns):
++			var j2 := (j + 1) % ns
++			var b0 := ri * ns + j
++			var b1 := ri * ns + j2
++			var t0 := (ri + 1) * ns + j
++			var t1 := (ri + 1) * ns + j2
++			tris.append([b0, t0, t1])
++			tris.append([b0, t1, b1])
++	for j in range(ns):
++		tris.append([back_c, j, (j + 1) % ns])
++		var base := (n - 1) * ns
++		tris.append([front_c, base + (j + 1) % ns, base + j])
++	var acc: Array = []
++	acc.resize(pos.size())
++	acc.fill(Vector3.ZERO)
++	for t in tris:
++		var a: Vector3 = pos[t[0]]
++		var b: Vector3 = pos[t[1]]
++		var c: Vector3 = pos[t[2]]
++		# Godot 的绕序法线 = (c-a)×(b-a)，与 generate_normals 同向
++		var fn := (c - a).cross(b - a)
++		acc[t[0]] = acc[t[0]] + fn
++		acc[t[1]] = acc[t[1]] + fn
++		acc[t[2]] = acc[t[2]] + fn
++	var st_skin := SurfaceTool.new()
++	st_skin.begin(Mesh.PRIMITIVE_TRIANGLES)
++	var st_dark := SurfaceTool.new()
++	st_dark.begin(Mesh.PRIMITIVE_TRIANGLES)
++	var n_skin := 0
++	var n_dark := 0
++	for t in tris:
++		var a: Vector3 = pos[t[0]]
++		var b: Vector3 = pos[t[1]]
++		var c: Vector3 = pos[t[2]]
++		var fn := (c - a).cross(b - a)
++		var dark := under.a > 0.0 and fn.normalized().y < -0.42
++		var st := st_dark if dark else st_skin
++		for k in t:
++			st.set_normal((acc[k] as Vector3).normalized())
++			st.add_vertex(pos[k])
++		if dark:
++			n_dark += 3
++		else:
++			n_skin += 3
++	var mesh := ArrayMesh.new()
++	if n_skin > 0:
++		st_skin.commit(mesh)
++		mesh.surface_set_material(0, _toon(col))
++	if n_dark > 0:
++		st_dark.commit(mesh)
++		mesh.surface_set_material(mesh.get_surface_count() - 1, _toon(under))
++	var mi := MeshInstance3D.new()
++	mi.name = nm
++	mi.mesh = mesh
++	parent.add_child(mi)
++	return mi
+ 
+ 
+ # =========================================================================
+@@ -1566,10 +1725,11 @@ func _sync_cloth() -> void:
+ 					c.visible = not hide_hip and _outline_on()
+ 	for mi in _foot_parts:
+ 		if is_instance_valid(mi):
+-			mi.visible = not _legs_armored
++			# 只有穿鞋（feet）才藏素体脚；腿甲只管小腿，脚不再跟着腿甲消失
++			mi.visible = not _feet_armored
+ 			for c in mi.get_children():
+ 				if c is MeshInstance3D and c.name == "CharOutlineShell":
+-					c.visible = not _legs_armored and _outline_on()
++					c.visible = not _feet_armored and _outline_on()
+ 
+ 
+ func _box(parent: Node3D, size: Vector3, pos: Vector3, col: Color, nm: String,
+@@ -1977,6 +2137,8 @@ func _show_piece(m: MeshInstance3D, vis: bool, tier: String) -> void:
+ 
+ 
+ func clear_armor() -> void:
++	for slot in ARMOR_SLOT_ORDER:
++		_clear_armor_glb(slot)
+ 	for slot in _parts:
+ 		for mi in _parts[slot]:
+ 			if is_instance_valid(mi):
+@@ -1987,6 +2149,7 @@ func clear_armor() -> void:
+ 	_head_armored = false
+ 	_belt_armored = false
+ 	_legs_armored = false
++	_feet_armored = false
+ 	if _outline != null and _outline.has_method("rebuild"):
+ 		_outline.call("rebuild")
+ 	_sync_hair()
+@@ -1995,43 +2158,286 @@ func clear_armor() -> void:
+ 
+ func apply_loadout(loadout: Dictionary) -> void:
+ 	build_armor()
+-	for slot in _parts:
+-		var id := String(loadout.get(slot, ""))
+-		var vis := id != ""
+-		var tier := _tier_of(id)
+-		_slot_tier[slot] = tier
+-		for mi in _parts[slot]:
+-			var m := mi as MeshInstance3D
+-			_show_piece(m, vis, tier)
+-			if vis:
+-				_tint(m, tier)
++	for slot in ARMOR_SLOT_ORDER:
++		_apply_slot(slot, String(loadout.get(slot, "")))
+ 	_head_armored = String(loadout.get("head", "")) != ""
+ 	_belt_armored = String(loadout.get("belt", "")) != ""
+ 	_legs_armored = String(loadout.get("legs", "")) != ""
++	_feet_armored = String(loadout.get("feet", "")) != ""
+ 	_sync_hair()
+ 	_sync_cloth()
++	_refresh_outline()
+ 
+ 
+ func set_slot_armor(slot: String, id: String) -> void:
+ 	build_armor()
+-	var vis := id != ""
+-	var tier := _tier_of(id)
+-	_slot_tier[slot] = tier
+-	if _parts.has(slot):
+-		for mi in _parts[slot]:
+-			var m := mi as MeshInstance3D
+-			_show_piece(m, vis, tier)
+-			if vis:
+-				_tint(m, tier)
++	_apply_slot(slot, id)
+ 	if slot == "head":
+-		_head_armored = vis
++		_head_armored = id != ""
+ 		_sync_hair()
+ 	elif slot == "belt":
+-		_belt_armored = vis
++		_belt_armored = id != ""
+ 		_sync_cloth()
+ 	elif slot == "legs":
+-		_legs_armored = vis
++		_legs_armored = id != ""
++		_sync_cloth()
++	elif slot == "feet":
++		_feet_armored = id != ""
+ 		_sync_cloth()
++	_refresh_outline()
++
++
++## 单个部位换甲：有 GLB 就只显示 GLB、把该位程序化甲片整组藏掉；
++## GLB 缺失（未导入 / 资源被清）就原样回到程序化甲片，绝不出现「空位」。
++func _apply_slot(slot: String, id: String) -> void:
++	var tier := _tier_of(id)
++	_slot_tier[slot] = tier
++	var use_glb := id != "" and _mount_armor_glb(slot, tier)
++	if not use_glb:
++		_clear_armor_glb(slot)
++	if not _parts.has(slot):
++		return
++	for mi in _parts[slot]:
++		var m := mi as MeshInstance3D
++		if m == null or not is_instance_valid(m):
++			continue
++		if use_glb:
++			m.visible = false
++		else:
++			_show_piece(m, id != "", tier)
++			if id != "":
++				_tint(m, tier)
++
++
++## 记录静止姿势下各挂载节点的模型空间变换（在 _idle_pose 之后、动画之前抓）。
++func _capture_rest_xform() -> void:
++	if _head == null:
++		return
++	var inv := transform.affine_inverse()
++	for pair in [["Head", _head], ["Torso", _torso], ["Pelvis", _pelvis],
++			["ArmL", _arm_l], ["ArmR", _arm_r], ["ElbowL", _elbow_l], ["ElbowR", _elbow_r],
++			["LegL", _leg_l], ["LegR", _leg_r], ["KneeL", _knee_l], ["KneeR", _knee_r],
++			["FootL", _foot_l], ["FootR", _foot_r]]:
++		var n := pair[1] as Node3D
++		if n != null:
++			_rest_xform[String(pair[0])] = inv * n.global_transform
++
++
++## 每件 GLB 的挂载拆分：[[节点名, 侧(-1 左 / 1 右 / 0 整件), y 下界, y 上界], ...]
++## 肩/臂/腿/脚是一整张跨左右两侧的网格，必须按 x 分给左右节点，否则左右两份会叠在一起；
++## 腿还要按膝线切成「大腿段」和「小腿段」，否则膝盖一弯就穿模。
++## 鞋按 x 直接分给脚踝节点 FootL/FootR（腿甲本轮起不再带靴，不再需要靴口切段）。
++func _mount_spec(slot: String) -> Array:
++	match slot:
++		"head":
++			return [["Head", 0, -INF, INF]]
++		"body":
++			return [["Torso", 0, -INF, INF]]
++		"belt":
++			return [["Pelvis", 0, -INF, INF]]
++		"shoulders":
++			return [["ArmL", -1, -INF, INF], ["ArmR", 1, -INF, INF]]
++		"arms":
++			return [["ElbowL", -1, -INF, INF], ["ElbowR", 1, -INF, INF]]
++		"legs":
++			var kx: Transform3D = _rest_xform.get("KneeL", Transform3D.IDENTITY)
++			var ky := kx.origin.y
++			return [
++				["LegL", -1, ky, INF], ["LegR", 1, ky, INF],
++				["KneeL", -1, -INF, ky], ["KneeR", 1, -INF, ky],
++			]
++		"feet":
++			return [["FootL", -1, -INF, INF], ["FootR", 1, -INF, INF]]
++	return []
++
++
++## 装上某一档的 GLB。返回 false = 该档没有可用资源，调用方回退程序化甲片。
++func _mount_armor_glb(slot: String, tier: String) -> bool:
++	_clear_armor_glb(slot)
++	if _head == null:
++		return false
++	if _rest_xform.is_empty():
++		_capture_rest_xform()
++	var attach: Vector3 = ARMOR_ATTACH.get(slot, Vector3.ZERO)
++	var path := "%s/craft_armor_%s_%s.glb" % [ARMOR_DIR, slot, tier]
++	if not ResourceLoader.exists(path):
++		return false
++	var packed := load(path) as PackedScene
++	if packed == null:
++		return false
++	var inst := packed.instantiate()
++	var src := _first_mesh(inst)
++	if src == null or src.mesh == null:
++		inst.queue_free()
++		return false
++	var mesh := src.mesh
++	var mat := _armor_glb_material(tier)
++	var made: Array = []
++	for spec in _mount_spec(slot):
++		var nm := String(spec[0])
++		if not _rest_xform.has(nm):
++			continue
++		var parent := _node_by_name(nm)
++		if parent == null:
++			continue
++		var mi := MeshInstance3D.new()
++		mi.name = "Armor_%s_%s_%s" % [slot, tier, nm]
++		mi.mesh = _clip_mesh(mesh, int(spec[1]), float(spec[2]) - attach.y, float(spec[3]) - attach.y)
++		mi.material_override = mat
++		mi.set_meta(&"armor_glb", slot)
++		if slot == "legs" or slot == "feet":
++			# 腿甲/鞋不参与全局反壳：薄壳小半径在斜接外推下会炸成大片黑面盖住本体
++			# （实测靴区纯黑 44%）。鞋另挂导数路径的独立壳（_shoe_outline）；
++			# 绑腿保持与其他甲片一致的「无描边」。
++			mi.set_meta(&"no_outline", true)
++		var anchor := Node3D.new()
++		anchor.name = "ArmorMount_%s_%s" % [slot, nm]
++		# 节点静止变换的逆 × 挂点平移：静止时甲片正好落在契约挂点上，之后跟着节点动。
++		var rest: Transform3D = _rest_xform[nm]
++		anchor.transform = rest.affine_inverse() * Transform3D(Basis.IDENTITY, attach)
++		parent.add_child(anchor)
++		anchor.add_child(mi)
++		if slot == "feet":
++			# 平顶壳：逐三角形复制顶点、沿面法线烘偏移（斜接路径在薄壁小件上会炸）
++			mi.set_meta(&"outline_flat", true)
++			_shoe_outline(mi)
++		made.append(anchor)
++	inst.queue_free()
++	if made.is_empty():
++		return false
++	_armor_glb[slot] = made
++	return true
++
++
++func _clear_armor_glb(slot: String) -> void:
++	if not _armor_glb.has(slot):
++		return
++	for n in _armor_glb[slot]:
++		var nd := n as Node
++		if nd != null and is_instance_valid(nd):
++			var p := nd.get_parent()
++			if p != null:
++				p.remove_child(nd)
++			nd.queue_free()
++	_armor_glb.erase(slot)
++
++
++func _node_by_name(nm: String) -> Node3D:
++	match nm:
++		"Head":
++			return _head
++		"Torso":
++			return _torso
++		"Pelvis":
++			return _pelvis
++		"ArmL":
++			return _arm_l
++		"ArmR":
++			return _arm_r
++		"ElbowL":
++			return _elbow_l
++		"ElbowR":
++			return _elbow_r
++		"LegL":
++			return _leg_l
++		"LegR":
++			return _leg_r
++		"KneeL":
++			return _knee_l
++		"KneeR":
++			return _knee_r
++		"FootL":
++			return _foot_l
++		"FootR":
++			return _foot_r
++	return null
++
++
++func _first_mesh(n: Node) -> MeshInstance3D:
++	if n == null:
++		return null
++	if n is MeshInstance3D:
++		return n as MeshInstance3D
++	for c in n.get_children():
++		var m := _first_mesh(c)
++		if m != null:
++			return m
++	return null
++
++
++## 按侧（x 符号）与 y 区间裁一张网格：只过滤三角形索引，顶点/法线/顶点色原样保留。
++func _clip_mesh(src: Mesh, side: int, y0: float, y1: float) -> Mesh:
++	if src == null:
++		return null
++	if side == 0 and y0 <= -1.0e9 and y1 >= 1.0e9:
++		return src
++	var out := ArrayMesh.new()
++	for si in range(src.get_surface_count()):
++		var arr: Array = src.surface_get_arrays(si)
++		if typeof(arr[Mesh.ARRAY_VERTEX]) != TYPE_PACKED_VECTOR3_ARRAY:
++			return src
++		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
++		if typeof(arr[Mesh.ARRAY_INDEX]) != TYPE_PACKED_INT32_ARRAY:
++			return src
++		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
++		if verts.is_empty() or idx.is_empty():
++			return src
++		var keep := PackedInt32Array()
++		for t in range(0, idx.size() - 2, 3):
++			var a := verts[idx[t]]
++			var b := verts[idx[t + 1]]
++			var c := verts[idx[t + 2]]
++			var cx := (a.x + b.x + c.x) / 3.0
++			var cy := (a.y + b.y + c.y) / 3.0
++			if side < 0 and cx >= 0.0:
++				continue
++			if side > 0 and cx <= 0.0:
++				continue
++			if cy < y0 or cy > y1:
++				continue
++			keep.append(idx[t])
++			keep.append(idx[t + 1])
++			keep.append(idx[t + 2])
++		if keep.is_empty():
++			continue
++		arr[Mesh.ARRAY_INDEX] = keep
++		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
++	if out.get_surface_count() == 0:
++		return src
++	return out
++
++
++## GLB 甲片材质：逐面顶点色（四档配色都烘在 COLOR_0 里），双面渲染与工具 GLB 同口径。
++func _armor_glb_material(tier: String) -> StandardMaterial3D:
++	var m := StandardMaterial3D.new()
++	m.vertex_color_use_as_albedo = true
++	m.vertex_color_is_srgb = false
++	m.roughness = 0.9
++	var c: Dictionary = ARMOR_TIERS.get(tier, ARMOR_TIERS["iron"])
++	m.metallic = float(c.get("metal", 0.0))
++	m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
++	m.cull_mode = BaseMaterial3D.CULL_DISABLED
++	return m
++
++
++func _refresh_outline() -> void:
++	if _outline != null and _outline.has_method("rebuild"):
++		_outline.call("rebuild")
++
++
++## 鞋的独立描边壳（2026-12-15，原 _boot_outline）：给鞋件单挂一份 char_outline，
++## 网格带 outline_flat 标记 → 走「逐三角形平顶」路径（每面复制自己的 3 个顶点、
++## 沿面法线烘固定偏移），不用斜接外推。鞋壁只有 9 mm、曲率密，斜接
++## 的最小二乘会解出超大偏移，壳反而糊成一整块盖住鞋面（实测纯黑 44%）。
++func _shoe_outline(shoe: MeshInstance3D) -> void:
++	if shoe.mesh == null:
++		return
++	var ol := OUTLINE.new()
++	ol.name = "ShoeOutline"
++	ol.set("enabled", _outline_on())
++	# 线宽比全身（3.4 px）细一档：鞋只有十几厘米，全身线宽在近景会糊住细节
++	ol.set("width_px", 1.8)
++	shoe.add_child(ol)
+ 
+ 
+ # =========================================================================
+diff --git "a/\345\273\272\346\250\241/godot/scripts/char_outline.gd" "b/\345\273\272\346\250\241/godot/scripts/char_outline.gd"
+index 75d41d8..826fb69 100644
+--- "a/\345\273\272\346\250\241/godot/scripts/char_outline.gd"
++++ "b/\345\273\272\346\250\241/godot/scripts/char_outline.gd"
+@@ -90,10 +90,19 @@ func rebuild() -> void:
+ 		var bs: Vector3 = (mi as MeshInstance3D).global_transform.basis.get_scale()
+ 		var savg: float = (absf(bs.x) + absf(bs.y) + absf(bs.z)) / 3.0
+ 		var offset_local: float = w_world / maxf(savg, 0.001)
++		# 静态薄壁件（护甲靴这类 9 mm 壳）也要走平顶路径：斜接外推在密集小曲率上
++		# 会解出超大偏移，壳直接糊住本体。带 outline_flat 标记即按平顶烘偏移。
++		var flat: bool = skinned or (mi as Node).has_meta(&"outline_flat")
+ 		var shell := MeshInstance3D.new()
+ 		shell.name = SHELL_NAME
+-		shell.mesh = _build_shell(src, skinned, offset_local)
+-		shell.material_override = _mat
++		shell.mesh = _build_shell(src, skinned, offset_local, flat)
++		if flat and not skinned:
++			# 平顶路径不能用共享材质的斜接分支，得走导数判定
++			var fm: ShaderMaterial = _mat.duplicate()
++			fm.set_shader_parameter("use_normal_back", 2.0)
++			shell.material_override = fm
++		else:
++			shell.material_override = _mat
+ 		shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+ 		shell.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+ 		# 顶点被外推几 cm，AABB 不收进去会被视锥边缘误剔除
+@@ -151,7 +160,7 @@ func _collect(n: Node, out: Array) -> void:
+ 
+ ## 复制一层壳：静态路径顶点法线换成斜接方向（运行时外推）；
+ ## 蒙皮平顶路径把外推量直接烘进顶点（offset_local，面法线方向），跟随骨骼旋转。
+-func _build_shell(src: Mesh, skinned: bool, offset_local: float) -> ArrayMesh:
++func _build_shell(src: Mesh, skinned: bool, offset_local: float, flat := false) -> ArrayMesh:
+ 	var out := ArrayMesh.new()
+ 	for si in src.get_surface_count():
+ 		var arr: Array = src.surface_get_arrays(si)
+@@ -172,9 +181,9 @@ func _build_shell(src: Mesh, skinned: bool, offset_local: float) -> ArrayMesh:
+ 		# 外推方向 = 面法线、长度恒 1（经典低模反壳），蒙皮权重逐顶点照抄，
+ 		# 壳挂同一副骨架随动画走。与焊接路径的符号约定一致：NORMAL = 原始面法线，
+ 		# CUSTOM0.gba = 整体朝向校正后的面法线。
+-		if skinned:
+-			var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+-			var weights: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
++		if flat:
++			var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES] if skinned else PackedInt32Array()
++			var weights: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS] if skinned else PackedFloat32Array()
+ 			var mnp := Vector3(1e20, 1e20, 1e20)
+ 			var mxp := Vector3(-1e20, -1e20, -1e20)
+ 			for v in verts:
+@@ -218,9 +227,10 @@ func _build_shell(src: Mesh, skinned: bool, offset_local: float) -> ArrayMesh:
+ 					o_v.append(verts[sv] + fns * offset_local)
+ 					o_n.append(fns)
+ 					o_c.append_array(PackedFloat32Array([1.0, fns.x, fns.y, fns.z]))
+-					for b in 4:
+-						o_b.append(bones[sv * 4 + b])
+-						o_w.append(weights[sv * 4 + b])
++					if skinned:
++						for b in 4:
++							o_b.append(bones[sv * 4 + b])
++							o_w.append(weights[sv * 4 + b])
+ 					o_i.append(vi)
+ 					vi += 1
+ 				t1 += 3
+@@ -229,11 +239,12 @@ func _build_shell(src: Mesh, skinned: bool, offset_local: float) -> ArrayMesh:
+ 			oarr0[Mesh.ARRAY_VERTEX] = o_v
+ 			oarr0[Mesh.ARRAY_NORMAL] = o_n
+ 			oarr0[Mesh.ARRAY_CUSTOM0] = o_c
+-			oarr0[Mesh.ARRAY_BONES] = o_b
+-			oarr0[Mesh.ARRAY_WEIGHTS] = o_w
+ 			var fmt0 := (Mesh.ARRAY_FORMAT_CUSTOM0
+-					| (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+-					| Mesh.ARRAY_FORMAT_BONES | Mesh.ARRAY_FORMAT_WEIGHTS)
++					| (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT))
++			if skinned:
++				oarr0[Mesh.ARRAY_BONES] = o_b
++				oarr0[Mesh.ARRAY_WEIGHTS] = o_w
++				fmt0 = fmt0 | Mesh.ARRAY_FORMAT_BONES | Mesh.ARRAY_FORMAT_WEIGHTS
+ 			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, oarr0, [], {}, fmt0)
+ 			continue
+ 		# 面法线 = 绕序叉积。GLB 原始绕序下盒体叉积朝内、plate 朝外，
+diff --git "a/\345\273\272\346\250\241/godot/scripts/play/player_gear.gd" "b/\345\273\272\346\250\241/godot/scripts/play/player_gear.gd"
+index 2e2ff2c..92b219f 100644
+--- "a/\345\273\272\346\250\241/godot/scripts/play/player_gear.gd"
++++ "b/\345\273\272\346\250\241/godot/scripts/play/player_gear.gd"
+@@ -16,11 +16,14 @@ class_name PlayerGear
+ 
+ const CRAFT_DIR := "res://assets/craft"
+ 
+-## 三档材质：草编（浅麻黄）/ 兽皮（中棕）/ 铁鳞（冷灰带一点金属）
++## 四档材质（2026-12-15 补 obsidian，配色与 cartoon_survivor.ARMOR_TIERS 一一对齐）：
++## 草编（浅麻黄）/ 兽皮（中棕）/ 铁鳞（冷灰带一点金属）/ 黑曜石（近黑 + 偏紫收边）。
++## 旧版只有三档且色值偏亮，黑曜石会被 TIERS.get(tier, TIERS["straw"]) 回落成草编色。
+ const TIERS := {
+-	"straw": {"main": Color(0.60, 0.52, 0.33), "dark": Color(0.39, 0.33, 0.19), "metal": 0.0},
+-	"hide": {"main": Color(0.49, 0.32, 0.20), "dark": Color(0.28, 0.17, 0.10), "metal": 0.0},
+-	"iron": {"main": Color(0.50, 0.53, 0.58), "dark": Color(0.27, 0.30, 0.34), "metal": 0.30},
++	"straw": {"main": Color(0.47, 0.40, 0.245), "dark": Color(0.29, 0.23, 0.135), "metal": 0.0},
++	"hide": {"main": Color(0.34, 0.215, 0.13), "dark": Color(0.18, 0.105, 0.065), "metal": 0.0},
++	"iron": {"main": Color(0.26, 0.29, 0.33), "dark": Color(0.15, 0.17, 0.20), "metal": 0.25},
++	"obsidian": {"main": Color(0.095, 0.09, 0.125), "dark": Color(0.19, 0.18, 0.25), "metal": 0.45},
+ }
+ 
+ ## 主手件在预览里的握持姿态。Godot 里 rotation.x 为正 = 顶端倒向 +Z（角色面朝方向），
+@@ -66,7 +69,7 @@ static func build(model: Node3D, tools: Node, opts: Dictionary = {}) -> Node3D:
+ 		return root
+ 
+ 	if bool(opts.get("armor", true)):
+-		for slot in ["head", "body", "legs"]:
++		for slot in ["head", "body", "legs", "feet"]:
+ 			var id := ""
+ 			if tools.has_method("armor_piece"):
+ 				id = String(tools.call("armor_piece", slot))
+@@ -88,6 +91,8 @@ static func _armor(root: Node3D, slot: String, id: String) -> void:
+ 		tier = "hide"
+ 	elif id.begins_with("iron_"):
+ 		tier = "iron"
++	elif id.begins_with("obsidian_"):
++		tier = "obsidian"
+ 	var c: Dictionary = TIERS.get(tier, TIERS["straw"])
+ 	var main := c["main"] as Color
+ 	var dark := c["dark"] as Color
+@@ -96,35 +101,37 @@ static func _armor(root: Node3D, slot: String, id: String) -> void:
+ 	var mdark := _mat(dark, metal)
+ 	match slot:
+ 		"head":
++			# 2026-12-15 按当前素体重算：头半宽 0.230（0.181×1.27）、发顶 1.52、
++			# 头枢轴 (0, 1.105, 0.030)、眼高 1.361。旧值（±0.075 宽、发顶 1.42）
++			# 是改比例之前的尺寸，帽子会缩在头里。所有头顶件按 0.50 宽起、1.52 上下封顶。
+ 			if tier == "hide":
+-				# 兽皮兜帽 v5：发网比颅骨大一圈（标尺+遮蔽实测：发际前缘 0.115、
+-				# 发顶 1.42、发宽超 ±0.075），头顶件必须整体加大一圈才包得住：
+-				# 帽体 0.170 宽、前缘 0.125，下沿 1.362 压在眉上；
+-				# 后折片/侧片/后片/后颈片随动，斜切全在头轮廓之外。
+-				_box(root, Vector3(0.170, 0.066, 0.177), Vector3(0.0, 1.395, 0.0365), mat)
+-				_box(root, Vector3(0.166, 0.024, 0.034), Vector3(0.0, 1.402, -0.050), mat, Vector3(-16.0, 0.0, 0.0))
++				# 兽皮兜帽：帽体包住整头发，后折片压在帽顶后沿，两侧护耳垂到下颌。
++				_box(root, Vector3(0.510, 0.170, 0.440), Vector3(0.0, 1.468, 0.030), mat)
++				_box(root, Vector3(0.470, 0.030, 0.070), Vector3(0.0, 1.548, -0.110), mat, Vector3(-16.0, 0.0, 0.0))
+ 				for sx in [-1.0, 1.0]:
+-					# 左片用 +8°（顶朝左倒=底向内拢），右片镜像
+-					_box(root, Vector3(0.020, 0.092, 0.150), Vector3(0.078 * sx, 1.316, 0.020), mat, Vector3(0.0, 0.0, -8.0 * sx))
+-				_box(root, Vector3(0.146, 0.095, 0.022), Vector3(0.0, 1.314, -0.040), mat, Vector3(8.0, 0.0, 0.0))
+-				_box(root, Vector3(0.124, 0.066, 0.020), Vector3(0.0, 1.240, -0.050), mdark, Vector3(14.0, 0.0, 0.0))
+-			elif tier == "iron":
+-				# 铁盔：铁板敲成的圆顶盔——盔体 + 顶脊 + 帽檐带 + 护颊 + 鼻梁条 + 后颈甲。
+-				# 盔体/檐带/护颊同兜帽 v5 一起加大一圈包住发网（发际 0.115、发宽超 ±0.075），
+-				# 前缘 0.125 盖过发缝；顶脊是铁盔的剪影记号，护颊包到下颌，后颈甲往后搭。
+-				_box(root, Vector3(0.170, 0.070, 0.180), Vector3(0.0, 1.408, 0.035), mat)
+-				_box(root, Vector3(0.032, 0.020, 0.182), Vector3(0.0, 1.449, 0.035), mat)
+-				_box(root, Vector3(0.182, 0.024, 0.192), Vector3(0.0, 1.370, 0.033), mdark)
++					# 左片顶朝左倒 = 底向内拢；右片镜像
++					_box(root, Vector3(0.032, 0.170, 0.230), Vector3(0.252 * sx, 1.330, 0.020), mat, Vector3(0.0, 0.0, -8.0 * sx))
++				_box(root, Vector3(0.420, 0.170, 0.032), Vector3(0.0, 1.330, -0.172), mat, Vector3(8.0, 0.0, 0.0))
++				_box(root, Vector3(0.340, 0.080, 0.028), Vector3(0.0, 1.215, -0.165), mdark, Vector3(14.0, 0.0, 0.0))
++			elif tier == "iron" or tier == "obsidian":
++				# 铁盔 / 黑曜石盔同形：圆顶盔 + 顶脊 + 檐带 + 护颊 + 鼻梁条 + 后颈甲。
++				# 黑曜石只多两道玻璃亮边和一块正面棱面，形制不换（同一套锻打盔）。
++				_box(root, Vector3(0.500, 0.170, 0.440), Vector3(0.0, 1.468, 0.030), mat)
++				_box(root, Vector3(0.040, 0.040, 0.420), Vector3(0.0, 1.566, 0.030), mat)
++				_box(root, Vector3(0.530, 0.045, 0.470), Vector3(0.0, 1.380, 0.030), mdark)
+ 				for sx in [-1.0, 1.0]:
+-					_box(root, Vector3(0.018, 0.070, 0.115), Vector3(0.085 * sx, 1.335, 0.0375), mat)
+-				_box(root, Vector3(0.024, 0.055, 0.024), Vector3(0.0, 1.345, 0.108), mat)
+-				_box(root, Vector3(0.140, 0.060, 0.020), Vector3(0.0, 1.340, -0.065), mdark, Vector3(14.0, 0.0, 0.0))
++					_box(root, Vector3(0.030, 0.140, 0.200), Vector3(0.255 * sx, 1.315, 0.025), mat)
++				_box(root, Vector3(0.045, 0.120, 0.035), Vector3(0.0, 1.330, 0.205), mat)
++				_box(root, Vector3(0.390, 0.130, 0.030), Vector3(0.0, 1.305, -0.175), mdark, Vector3(14.0, 0.0, 0.0))
++				if tier == "obsidian":
++					_box(root, Vector3(0.530, 0.012, 0.030), Vector3(0.0, 1.402, 0.250), mdark)
++					_box(root, Vector3(0.530, 0.012, 0.030), Vector3(0.0, 1.402, -0.212), mdark)
++					_box(root, Vector3(0.090, 0.090, 0.020), Vector3(0.0, 1.470, 0.248), mdark, Vector3(0.0, 0.0, 45.0))
+ 			else:
+-				# 草帽沿用壳 + 檐：壳随头加大一圈（宽 0.176、前缘 0.13 包住发缝 0.115），
+-				# 檐圈比壳再探出 1cm 读「帽檐」，前脸打开到眉上，露额头是草帽的正常戴法。
+-				_box(root, Vector3(0.176, 0.100, 0.195), Vector3(0.0, 1.398, 0.0325), mat)
+-				_box(root, Vector3(0.200, 0.026, 0.215), Vector3(0.0, 1.350, 0.0325), mdark)
+-				_box(root, Vector3(0.132, 0.060, 0.030), Vector3(0.0, 1.312, -0.078), mdark)
++				# 草帽：壳 + 宽檐 + 后颈片；檐压在眉上（1.372），前脸打开露额头。
++				_box(root, Vector3(0.500, 0.170, 0.420), Vector3(0.0, 1.471, 0.030), mat)
++				_box(root, Vector3(0.600, 0.032, 0.520), Vector3(0.0, 1.372, 0.030), mdark)
++				_box(root, Vector3(0.300, 0.075, 0.030), Vector3(0.0, 1.360, -0.180), mdark)
+ 		"body":
+ 			# 前后两片 + 同宽下段 + 腰带 + 过肩带；侧面各留 ~4cm 臂洞。
+ 			# 去掉了上一版的侧封条和肩扣——侧视里读成一截一截的灰带。
+@@ -157,6 +164,17 @@ static func _armor(root: Node3D, slot: String, id: String) -> void:
+ 				_box(root, Vector3(0.110, 0.034, 0.128), Vector3(0.085 * sx, 0.352, 0.0), mdark)
+ 				_box(root, Vector3(0.096, 0.185, 0.112), Vector3(0.085 * sx, 0.245, 0.0), mat)
+ 				_box(root, Vector3(0.104, 0.030, 0.120), Vector3(0.085 * sx, 0.148, 0.0), mdark)
++		"feet":
++			# 旧 GLB 模型的兜底鞋（新素体走 apply_loadout 的 feet GLB）。
++			# 世界坐标：脚底 y=0、脚背到 0.10、趾前 z≈0.17、左右 x ±0.095。
++			for sx in [-1.0, 1.0]:
++				_box(root, Vector3(0.120, 0.072, 0.190), Vector3(0.095 * sx, 0.046, 0.062), mat)
++				_box(root, Vector3(0.128, 0.028, 0.250), Vector3(0.095 * sx, 0.014, 0.040), mdark)
++				_box(root, Vector3(0.118, 0.030, 0.120), Vector3(0.095 * sx, 0.106, -0.004), mdark)
++				if tier == "straw":
++					_box(root, Vector3(0.108, 0.014, 0.026), Vector3(0.095 * sx, 0.072, 0.120), mat)
++				elif tier == "obsidian":
++					_box(root, Vector3(0.070, 0.012, 0.040), Vector3(0.095 * sx, 0.082, 0.160), mdark)
+ 
+ # ---------------------------------------------------------------- 容器 / 武器
+ ## 容器直接复用实机那四件 GLB（craft_backpack / craft_big_backpack / craft_waterskin / craft_clay_pot），
+diff --git "a/\345\273\272\346\250\241/godot/scripts/play/tools.gd" "b/\345\273\272\346\250\241/godot/scripts/play/tools.gd"
+index 05909cc..2ab3109 100644
+--- "a/\345\273\272\346\250\241/godot/scripts/play/tools.gd"
++++ "b/\345\273\272\346\250\241/godot/scripts/play/tools.gd"
+@@ -81,8 +81,9 @@ const TOOL_DEFS := {
+ 	# 同一位上拥有多件时只取护甲值最高的那件（armor_piece()），不叠加。
+ 	# 2026-11-29 扩位：头 / 身 / 腿 之外补 肩(shoulders) / 臂(arms) / 腰(belt)，
+ 	# 对应新素体六段甲片（肩甲跟大臂转、臂甲挂肘、腰带扣胯），实机会真的长在身上。
+-	# 数值：草编全身 4.2 ≈ 26%，兽皮 8.4 ≈ 41%，铁鳞 16.6 ≈ 58%，黑曜石 21.1 ≈ 64%；
+-	# 六位同档另给套装加成（+0.5 / +1.0 / +1.5 / +2.0），鼓励凑整套而不是只堆胸甲。
++	# 数值（七位合计，含鞋）：草编 5.5 ≈ 33%，兽皮 11.0 ≈ 50%，铁鳞 17.4 ≈ 61%，
++	# 黑曜石 22.1 ≈ 67%（另加套装加成后 6.0 / 12.0 / 18.9 / 24.1）。
++	# 七位同档另给套装加成（+0.5 / +1.0 / +1.5 / +2.0），鼓励凑整套而不是只堆胸甲。
+ 	# 减伤只挡战斗伤害（见 survival.damage），饿/渴/冷照样穿透。
+ 	"straw_hood": {"name": "草编头巾", "cost": {"fiber": 3, "rope": 1}, "chop": 1.0, "equip": false, "bench": true, "slot": "head", "armor": 1.0},
+ 	"straw_vest": {"name": "草编护胸", "cost": {"fiber": 5, "rope": 2}, "chop": 1.0, "equip": false, "bench": true, "slot": "body", "armor": 2.0},
+@@ -102,14 +103,22 @@ const TOOL_DEFS := {
+ 	"iron_pads": {"name": "铁肩甲", "cost": {"iron_ingot": 2, "hide": 2, "rope": 1}, "chop": 1.0, "equip": false, "bench": true, "slot": "shoulders", "armor": 1.6, "requires": "hide_pads"},
+ 	"iron_bracers": {"name": "铁臂甲", "cost": {"iron_ingot": 2, "hide": 1, "rope": 1}, "chop": 1.0, "equip": false, "bench": true, "slot": "arms", "armor": 1.2, "requires": "hide_bracers"},
+ 	"iron_belt": {"name": "铁腰带", "cost": {"iron_ingot": 1, "hide": 1, "rope": 1}, "chop": 1.0, "equip": false, "bench": true, "slot": "belt", "armor": 0.8, "requires": "hide_belt"},
+-	# 黑曜石档：只给六位里最扛打的四个位（头/身/腿/肩），代价是黑曜石 + 铁锭，
+-	# 不铺满六位——不然「凑整套」只是材料翻倍，没有取舍。
++	# 黑曜石档铺满七位（含鞋），代价是黑曜石 + 铁锭；它不再是「缺位」的档，
++	# 而是整套的终点——玩家要凑齐 7/7 才能吃到 +2.0 套装加成。
+ 	"obsidian_helm": {"name": "黑曜石头盔", "cost": {"obsidian": 4, "iron_ingot": 2, "rope": 1}, "chop": 1.0, "equip": false, "bench": true, "slot": "head", "armor": 4.0, "requires": "iron_helm"},
+ 	"obsidian_vest": {"name": "黑曜石甲", "cost": {"obsidian": 6, "iron_ingot": 3, "rope": 2}, "chop": 1.0, "equip": false, "bench": true, "slot": "body", "armor": 8.5, "requires": "iron_vest"},
+ 	"obsidian_wraps": {"name": "黑曜石护腿", "cost": {"obsidian": 5, "iron_ingot": 2, "rope": 1}, "chop": 1.0, "equip": false, "bench": true, "slot": "legs", "armor": 4.0, "requires": "iron_wraps"},
+ 	"obsidian_pads": {"name": "黑曜石护肩", "cost": {"obsidian": 3, "iron_ingot": 2, "rope": 1}, "chop": 1.0, "equip": false, "bench": true, "slot": "shoulders", "armor": 2.0, "requires": "iron_pads"},
+ 	"obsidian_bracers": {"name": "黑曜石护臂", "cost": {"obsidian": 3, "iron_ingot": 1, "rope": 1}, "chop": 1.0, "equip": false, "bench": true, "slot": "arms", "armor": 1.6, "requires": "iron_bracers"},
+ 	"obsidian_belt": {"name": "黑曜石腰带", "cost": {"obsidian": 2, "iron_ingot": 1, "rope": 1}, "chop": 1.0, "equip": false, "bench": true, "slot": "belt", "armor": 1.0, "requires": "iron_belt"},
++	# ---- 脚（2026-12-15 从 legs 拆出的独立槽）----
++	# 腿甲只做绑腿/膝甲，鞋单独成对、运行时挂 FootL/FootR。
++	# 护甲值取同档现有部位的最低值（草 0.3 / 皮 0.6 / 铁 0.8 / 黑曜 1.0），
++	# 不重排旧 24 件；成本对齐同档最低位配方，沿用同档 requires 链。
++	"straw_shoes": {"name": "草鞋", "cost": {"fiber": 2, "rope": 1}, "chop": 1.0, "equip": false, "bench": true, "slot": "feet", "armor": 0.3},
++	"hide_shoes": {"name": "皮靴", "cost": {"hide": 2, "rope": 1}, "chop": 1.0, "equip": false, "bench": true, "slot": "feet", "armor": 0.6, "requires": "straw_shoes"},
++	"iron_shoes": {"name": "铁靴", "cost": {"iron_ingot": 1, "hide": 1, "rope": 1}, "chop": 1.0, "equip": false, "bench": true, "slot": "feet", "armor": 0.8, "requires": "hide_shoes"},
++	"obsidian_shoes": {"name": "黑曜石靴", "cost": {"obsidian": 2, "iron_ingot": 1, "rope": 1}, "chop": 1.0, "equip": false, "bench": true, "slot": "feet", "armor": 1.0, "requires": "iron_shoes"},
+ }
+ ## T 键循环顺序（2026-11-24 重排）：空手 → 斧 → 镐 → 矛 → 火把 → 空手。
+ ## 按**用途**分组，同族内按获取先后（石→铁→黑曜石），火把排最后：
+@@ -128,12 +137,14 @@ const BACKPACK_CAPACITY := 30
+ ## 大行囊的负重上限。数值不是线性翻倍：30→45 够装下一趟冶炼/建造，
+ ## 又不至于让背包变成无底洞；想再加只能走以后真正的容器系统。
+ const BIG_BACKPACK_CAPACITY := 45
+-## 护甲的六个位（定义在 TOOL_DEFS 里，用 slot 字段归类）。顺序 = 角色页图标顺序，
+-## 从上到下：头 / 身 / 肩 / 臂 / 腰 / 腿。
+-const ARMOR_SLOTS := ["head", "body", "shoulders", "arms", "belt", "legs"]
+-const ARMOR_SLOT_NAMES := {"head": "头", "body": "身", "shoulders": "肩", "arms": "臂", "belt": "腰", "legs": "腿"}
+-## 六位同档的套装加成：铁鳞 +1.5、黑曜石 +2.0。凑整套而不是只堆胸甲。
+-## 只要求「六位都在、且前缀同档」，允许混不同档的单件——那是玩家自己的取舍。
++## 护甲的七个位（定义在 TOOL_DEFS 里，用 slot 字段归类）。顺序 = 角色页图标顺序，
++## 从上到下：头 / 身 / 肩 / 臂 / 腰 / 腿 / 脚。
++## 脚（feet）是 2026-12-15 从 legs 拆出的独立槽：腿甲只做绑腿/膝甲，鞋单独一对。
++const ARMOR_SLOTS := ["head", "body", "shoulders", "arms", "belt", "legs", "feet"]
++const ARMOR_SLOT_NAMES := {"head": "头", "body": "身", "shoulders": "肩", "arms": "臂", "belt": "腰", "legs": "腿", "feet": "脚"}
++## 七位同档的套装加成：铁鳞 +1.5、黑曜石 +2.0。凑整套而不是只堆胸甲。
++## 只要求「七位都在、且前缀同档」，允许混不同档的单件——那是玩家自己的取舍。
++## 旧档兼容见 armor_set_tier()：六位同档且 feet 为空时按 legacy full set 保留加成。
+ const ARMOR_SET_BONUS := {"straw": 0.5, "hide": 1.0, "iron": 1.5, "obsidian": 2.0}
+ ## 减伤曲线：red = A / (A + ARMOR_K)。K=12 时 4 点≈25%、8 点≈40%、11 点≈48%，
+ ## 用除法而不是线性扣减：低档有感、顶配也不会变成无敌（再叠也到不了 60%）。
+@@ -512,7 +523,7 @@ func armor_piece(slot: String) -> String:
+ 			best = String(id)
+ 	return best
+ 
+-## 六位的护甲值合计 + 套装加成（1 件/位，同件不叠加）
++## 七位的护甲值合计 + 套装加成（1 件/位，同件不叠加）
+ func armor_total() -> float:
+ 	var t := 0.0
+ 	for slot in ARMOR_SLOTS:
+@@ -522,12 +533,18 @@ func armor_total() -> float:
+ 	t += _armor_set_bonus()
+ 	return t
+ 
+-## 六位是否同档：全都有甲且前缀一致时返回该档，否则 ""。角色页据此显示「套装」。
++## 七位是否同档：全都有甲且前缀一致时返回该档，否则 ""。角色页据此显示「套装」。
++## 旧档兼容（legacy full set）：头/身/肩/臂/腰/腿六位同档、feet 为空时也返回该档——
++## 2026-12-15 拆出鞋槽之前的老存档没有鞋 ID，不能让玩家读档后凭空掉一档套装加成。
++## 一旦装上鞋，就按严格 7/7 规则判定。
+ func armor_set_tier() -> String:
+ 	var tier := ""
+ 	for slot in ARMOR_SLOTS:
+ 		var id := armor_piece(slot)
+ 		if id == "":
++			# 只有 feet 允许缺：缺鞋 = 旧档整套（六位同档）仍算套装
++			if slot == "feet":
++				continue
+ 			return ""
+ 		var t := String(id).split("_")[0]
+ 		if tier == "":
+@@ -536,6 +553,12 @@ func armor_set_tier() -> String:
+ 			return ""
+ 	return tier
+ 
++## 当前套装是不是「旧档整套」（六位同档但没鞋）。UI 用它标注加成来源。
++func armor_set_legacy() -> bool:
++	if armor_piece("feet") != "":
++		return false
++	return armor_set_tier() != ""
++
+ func _armor_set_bonus() -> float:
+ 	var tier := armor_set_tier()
+ 	if tier == "":
+diff --git "a/\345\273\272\346\250\241/godot/scripts/ui/character_page.gd" "b/\345\273\272\346\250\241/godot/scripts/ui/character_page.gd"
+index 5cae567..d3287bf 100644
+--- "a/\345\273\272\346\250\241/godot/scripts/ui/character_page.gd"
++++ "b/\345\273\272\346\250\241/godot/scripts/ui/character_page.gd"
+@@ -9,14 +9,14 @@
+ ## 与旧版一致的部分：只读页面数据，不改数值与物品；护甲仍是「拥有即自动穿最高那件」
+ ## 且同部位只算一件；行囊仍是永久升级、只读；容量 20/30/45 之外是压暗的未解锁格。
+ ##
+-## 七个着装位里 feet 目前没有对应物品数据（tools.gd 的 ARMOR_SLOTS 只有六位），
+-## 这一格按「未开放」画成空格并给 tooltip，不伪造装备、不改数值。
++## 七位着装含 feet（tools.gd 的 ARMOR_SLOTS 已是七位，四档鞋真实可穿），
++## 页面只读 armor_piece(slot) 的结果，不伪造装备、不改数值。
+ extends Control
+ 
+ const SIMPLE := preload("res://scenes/cartoon_survivor.tscn")
+-## 空位剪影用的程序图标模板（feet 没有模板，画成空格）
++## 空位剪影用的程序图标模板（七位各有模板）
+ const ARMOR_TPL := {"head": "armor_head", "body": "armor_body", "shoulders": "armor_shoulders",
+-	"arms": "armor_arms", "belt": "armor_belt", "legs": "armor_legs"}
++	"arms": "armor_arms", "belt": "armor_belt", "legs": "armor_legs", "feet": "armor_feet"}
+ ## 七位顺序：按「头 → 肩 → 胸 → 臂 → 腰 → 腿 → 脚」自上而下读
+ const ARMOR_ORDER := ["head", "shoulders", "body", "arms", "belt", "legs", "feet"]
+ ## 每个槽贴着预览里的对应部位（预览 496×544 @ 372,16；槽位 72，中心对齐部位）
+@@ -73,6 +73,19 @@ const BAG_CATS := [
+ const DRAWER_H := 424.0
+ const DRAWER_HEAD := 44.0
+ 
++## 第 8 槽 = 背包槽：放在右列最上（与左列「头」同位高），避开左下角状态读数。
++const BAG_SLOT_POS := Vector2(888, 40)
++## 上半区（预览 + 七位护甲 + 背包槽 + 状态 + 右侧汇总）整体缩放。
++## 内容实际占 y 16～598、x 32～1200（宽 1168 / 高 582）；
++## 1280×720 下抽屉顶沿在设计坐标 y=296，可用高度只有 296 px：
++##   s=0.60 → 350 px（越界 54）、s=0.56 → 327（越界 31）、s=0.52 → 303（越界 7）都不行，
++##   s=0.50 → 291 px，实测既不遮人物也不裁预览，故取 0.50。
++const UPPER_OPEN_SCALE := 0.50
++## 缩放轴心取内容中心 (620,300)；打开时把轴心平移到可用区（0～296）中央 y=144，
++## 内容（y 16～598）落成 y 2～293，离抽屉顶沿留 3 px。
++const UPPER_PIVOT := Vector2(620, 300)
++const UPPER_OPEN_CENTER_Y := 144.0
++
+ ## 浮出的详情卡
+ const DETAIL_W := 360.0
+ const DETAIL_H := 160.0
+@@ -87,6 +100,14 @@ var _preview_model: Node3D = null
+ var _armor_cells := {}
+ var _armor_icons := {}
+ var _wear_line: Label
++## 上半区容器：预览 / 七位护甲 / 背包槽 / 状态 / 右侧汇总都挂在这里，
++## 打开抽屉时整块缩放上移，关闭时复原。
++var _upper: Control
++var _upper_tween: Tween
++## 第 8 槽：背包槽（显示当前行囊，点击开关抽屉）
++var _bag_cell: Button
++var _bag_cell_icon: Control
++var _bag_cell_label: Label
+ 
+ # ---- 状态 ----
+ var _hp_value: Label
+@@ -152,8 +173,18 @@ func _build() -> void:
+ 	size = Vector2(1240, 720)
+ 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+ 
++	# 上半区容器：背包抽屉打开时整块缩放上移，关闭时复原（见 _apply_upper）。
++	_upper = Control.new()
++	_upper.name = "Upper"
++	_upper.position = Vector2.ZERO
++	_upper.size = Vector2(1240, 720)
++	_upper.pivot_offset = UPPER_PIVOT
++	_upper.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	add_child(_upper)
++
+ 	_build_preview()
+ 	_build_armor()
++	_build_bag_slot()
+ 	_build_status()
+ 	_build_summary()
+ 	_build_peek()
+@@ -171,16 +202,16 @@ func _build_preview() -> void:
+ 	frame.stretch_mode = TextureRect.STRETCH_SCALE
+ 	frame.texture = _portrait_bg()
+ 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-	add_child(frame)
++	_upper.add_child(frame)
+ 	var plate := Panel.new()
+ 	plate.position = PREVIEW_POS
+ 	plate.size = PREVIEW_SIZE
+ 	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ 	plate.add_theme_stylebox_override("panel",
+ 			UITheme.flat(Color(0, 0, 0, 0), Color(1, 1, 1, 0.055), 0, 1))
+-	add_child(plate)
++	_upper.add_child(plate)
+ 	# 预览不画「角色」两个字：没有栏头，靠画面自己是角色页。
+-	_add_character_view(self, PREVIEW_POS, PREVIEW_SIZE)
++	_add_character_view(_upper, PREVIEW_POS, PREVIEW_SIZE)
+ 
+ func _build_armor() -> void:
+ 	for slot in ARMOR_ORDER:
+@@ -189,7 +220,7 @@ func _build_armor() -> void:
+ 		b.size = Vector2(ARMOR_SLOT, ARMOR_SLOT)
+ 		b.focus_mode = Control.FOCUS_NONE
+ 		b.mouse_filter = Control.MOUSE_FILTER_PASS
+-		add_child(b)
++		_upper.add_child(b)
+ 		_armor_cells[slot] = b
+ 		var holder := Control.new()
+ 		holder.name = "Icon"
+@@ -199,8 +230,56 @@ func _build_armor() -> void:
+ 		b.add_child(holder)
+ 		_armor_icons[slot] = holder
+ 
++## 第 8 槽：背包槽。显示 tools.equipped_backpack() 的真实结果（行囊 / 大行囊 / 未装备），
++## 点击开关底部抽屉；不提供「装/卸」逻辑，容量与物品仍归 tools。
++func _build_bag_slot() -> void:
++	_bag_cell = Button.new()
++	_bag_cell.name = "BagSlot"
++	_bag_cell.position = BAG_SLOT_POS
++	_bag_cell.size = Vector2(ARMOR_SLOT, ARMOR_SLOT)
++	_bag_cell.focus_mode = Control.FOCUS_NONE
++	_bag_cell.mouse_filter = Control.MOUSE_FILTER_PASS
++	_style_armor_slot(_bag_cell, false)
++	_bag_cell.pressed.connect(toggle_bag)
++	_upper.add_child(_bag_cell)
++	_bag_cell_icon = Control.new()
++	_bag_cell_icon.name = "Icon"
++	_bag_cell_icon.position = Vector2.ZERO
++	_bag_cell_icon.size = Vector2(ARMOR_SLOT, ARMOR_SLOT)
++	_bag_cell_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	_bag_cell.add_child(_bag_cell_icon)
++	_bag_cell_label = UITheme.place_label(_upper, "背包", Vector2(BAG_SLOT_POS.x - 4, BAG_SLOT_POS.y + 76),
++			Vector2(ARMOR_SLOT + 8, 18), 12, UITheme.NOTE, false, HORIZONTAL_ALIGNMENT_CENTER)
++
++## 当前行囊：大行囊优先 → 行囊 → 未装备；文字与图标都只读 tools 的真实状态。
++func _refresh_bag_slot() -> void:
++	if _bag_cell == null:
++		return
++	var id := ""
++	if _tools != null and _tools.has_method("equipped_backpack"):
++		id = String(_tools.call("equipped_backpack"))
++	var cap := _bag_capacity()
++	_style_armor_slot(_bag_cell, id != "")
++	for c in _bag_cell_icon.get_children():
++		_bag_cell_icon.remove_child(c)
++		c.queue_free()
++	if id == "":
++		var ii := ItemIcon.new()
++		ii.setup("backpack", [])
++		ii.position = Vector2(8, 8)
++		ii.size = Vector2(ARMOR_SLOT - 16.0, ARMOR_SLOT - 16.0)
++		ii.modulate = Color(0.72, 0.75, 0.80, 0.40)
++		ii.mouse_filter = Control.MOUSE_FILTER_IGNORE
++		_bag_cell_icon.add_child(ii)
++	else:
++		_bag_cell_icon.add_child(_armor_icon("backpack", id, ARMOR_SLOT, 8.0))
++	_bag_cell_label.text = "未装备" if id == "" else "%s · %d 格" % [ItemDB.item_name(id), cap]
++	_bag_cell_label.add_theme_color_override("font_color", UITheme.NOTE if id == "" else UITheme.GOLD_DIM)
++	_bag_cell.tooltip_text = ("背包位 · 未装备（容量 %d 格）\n点击打开背包" % cap) if id == "" \
++			else ("背包位 · %s（容量 %d 格）\n点击打开背包" % [ItemDB.item_name(id), cap])
++
+ ## 槽位样式：穿着的槽是黄铜细边 + 暖底；空位只留压暗的格位。
+-func _style_armor_slot(b: Button, filled: bool, open_slot: bool) -> void:
++func _style_armor_slot(b: Button, filled: bool) -> void:
+ 	var bg := Color(0.176, 0.156, 0.126, 0.92) if filled else Color(0.098, 0.088, 0.073, 0.72)
+ 	var edge := Color(0.784, 0.643, 0.294, 0.72) if filled else Color(1, 1, 1, 0.10)
+ 	var normal := UITheme.flat(bg, edge, 0, 1)
+@@ -214,8 +293,7 @@ func _style_armor_slot(b: Button, filled: bool, open_slot: bool) -> void:
+ 	b.add_theme_stylebox_override("normal", normal)
+ 	b.add_theme_stylebox_override("hover", hover)
+ 	b.add_theme_stylebox_override("pressed", hover)
+-	if not open_slot:
+-		b.modulate = Color(1, 1, 1, 1)
++	b.modulate = Color(1, 1, 1, 1)
+ 
+ # ---------------------------------------------------------------- 状态区
+ func _build_status() -> void:
+@@ -249,7 +327,7 @@ func _status_row(y: float, title: String, icon_file: String, color: Color) -> Di
+ 	row.position = Vector2(STAT_X, y)
+ 	row.size = Vector2(STAT_W, STAT_ROW)
+ 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-	add_child(row)
++	_upper.add_child(row)
+ 
+ 	UITheme.make_rule(row, Vector2(0, 6), Vector2(2, 38), Color(color.r, color.g, color.b, 0.55))
+ 	_section_icon(row, Vector2(12, 10), 22, icon_file)
+@@ -285,11 +363,11 @@ func _status_row(y: float, title: String, icon_file: String, color: Color) -> Di
+ # ---------------------------------------------------------------- 护甲 / 手持汇总（右上）
+ func _build_summary() -> void:
+ 	var x := 984.0
+-	UITheme.place_label(self, "护甲", Vector2(x, 40), Vector2(100, 18), 13, UITheme.NOTE)
+-	UITheme.place_label(self, "战斗减伤", Vector2(x + 116, 40), Vector2(100, 18), 13, UITheme.MUTED)
+-	_armor_total = UITheme.place_label(self, "0.0", Vector2(x, 56), Vector2(108, 44),
++	UITheme.place_label(_upper, "护甲", Vector2(x, 40), Vector2(100, 18), 13, UITheme.NOTE)
++	UITheme.place_label(_upper, "战斗减伤", Vector2(x + 116, 40), Vector2(100, 18), 13, UITheme.MUTED)
++	_armor_total = UITheme.place_label(_upper, "0.0", Vector2(x, 56), Vector2(108, 44),
+ 			UITheme.FS_DISPLAY, UITheme.MUTED)
+-	_armor_red = UITheme.place_label(self, "0%", Vector2(x + 116, 56), Vector2(100, 44),
++	_armor_red = UITheme.place_label(_upper, "0%", Vector2(x + 116, 56), Vector2(100, 44),
+ 			UITheme.FS_DISPLAY, UITheme.MUTED)
+ 
+ 	_armor_pips = HBoxContainer.new()
+@@ -297,31 +375,31 @@ func _build_summary() -> void:
+ 	_armor_pips.size = Vector2(120, 10)
+ 	_armor_pips.add_theme_constant_override("separation", 4)
+ 	_armor_pips.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-	add_child(_armor_pips)
++	_upper.add_child(_armor_pips)
+ 
+-	_wear_line = UITheme.place_label(self, "着装 0 位", Vector2(x, 126), Vector2(160, 22), 15,
++	_wear_line = UITheme.place_label(_upper, "着装 0 位", Vector2(x, 126), Vector2(160, 22), 15,
+ 			UITheme.MUTED)
+-	_armor_set = UITheme.place_label(self, "未成套", Vector2(x + 116, 126), Vector2(100, 22), 15,
++	_armor_set = UITheme.place_label(_upper, "未成套", Vector2(x + 116, 126), Vector2(100, 22), 15,
+ 			UITheme.MUTED, false, HORIZONTAL_ALIGNMENT_RIGHT)
+-	_armor_bonus = UITheme.place_label(self, "", Vector2(x, 150), Vector2(216, 18), 13,
++	_armor_bonus = UITheme.place_label(_upper, "", Vector2(x, 150), Vector2(216, 18), 13,
+ 			UITheme.GOLD_DIM)
+ 
+-	UITheme.make_rule(self, Vector2(x, 180), Vector2(216, 1), Color(1, 1, 1, 0.08))
++	UITheme.make_rule(_upper, Vector2(x, 180), Vector2(216, 1), Color(1, 1, 1, 0.08))
+ 	_hand_icon = Control.new()
+ 	_hand_icon.position = Vector2(x, 192)
+ 	_hand_icon.size = Vector2(36, 36)
+ 	_hand_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-	add_child(_hand_icon)
+-	_hand_name = UITheme.place_label(self, "", Vector2(x + 44, 190), Vector2(120, 22), 15,
++	_upper.add_child(_hand_icon)
++	_hand_name = UITheme.place_label(_upper, "", Vector2(x + 44, 190), Vector2(120, 22), 15,
+ 			UITheme.TEXT)
+-	_hand_value = UITheme.place_label(self, "", Vector2(x + 160, 186), Vector2(56, 28), 22,
++	_hand_value = UITheme.place_label(_upper, "", Vector2(x + 160, 186), Vector2(56, 28), 22,
+ 			UITheme.TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT)
+-	_hand_sub = UITheme.place_label(self, "", Vector2(x + 44, 212), Vector2(172, 18), 12,
++	_hand_sub = UITheme.place_label(_upper, "", Vector2(x + 44, 212), Vector2(172, 18), 12,
+ 			UITheme.NOTE)
+ 
+ func _build_footer_hint() -> void:
+ 	# 贴右下角：抽屉展开时被它盖住，收起时回到屏幕角落，不占常驻版面。
+-	UITheme.place_label(self, "I 收起 · J 图鉴 · Esc 关闭", Vector2(984, 676), Vector2(216, 20),
++	UITheme.place_label(self, "I 收起 · Tab 背包 · J 图鉴 · Esc 关闭", Vector2(924, 676), Vector2(276, 20),
+ 			12, UITheme.FAINT, false, HORIZONTAL_ALIGNMENT_RIGHT)
+ 
+ # ---------------------------------------------------------------- 抽屉
+@@ -476,6 +554,9 @@ func open_bag() -> void:
+ func close_bag() -> void:
+ 	set_bag_open(false)
+ 
++func toggle_bag() -> void:
++	set_bag_open(not _bag_open)
++
+ func set_bag_open(open: bool, instant: bool = false) -> void:
+ 	if _drawer == null:
+ 		return
+@@ -483,6 +564,7 @@ func set_bag_open(open: bool, instant: bool = false) -> void:
+ 	var target := (720.0 - DRAWER_H) if open else 720.0
+ 	if _drawer_tween != null and _drawer_tween.is_valid():
+ 		_drawer_tween.kill()
++	_apply_upper(open, instant)
+ 	if instant:
+ 		_drawer.position.y = target
+ 		_peek.visible = not open
+@@ -495,10 +577,29 @@ func set_bag_open(open: bool, instant: bool = false) -> void:
+ 	_drawer_tween.tween_property(_drawer, "position:y", target, 0.22)
+ 	if not open:
+ 		_drawer_tween.tween_callback(func() -> void: _peek.visible = true)
+-	if open:
+-		_peek.visible = false
+ 	_refresh_bag_detail()
+ 
++## 上半区缩放：打开时 scale→0.50、轴心上移到可用区（0～296）中央；关闭时复原。
++## Control 的缩放参与命中测试，八个槽与状态读数缩下去后仍可点击/悬停。
++## 实测（1280×720，画布 s=1.25）：内容 16～600 缩 0.50 = 292 px，落在 0～296 内不重叠。
++func _apply_upper(open: bool, instant: bool) -> void:
++	if _upper == null:
++		return
++	var s := UPPER_OPEN_SCALE if open else 1.0
++	# 带 pivot 的缩放映射：屏幕点 = position + pivot + (p - pivot) * s。
++	# 内容中心就是 pivot，所以打开时 position = (0, 目标中心y - pivot.y)。
++	var pos := Vector2(0.0, UPPER_OPEN_CENTER_Y - UPPER_PIVOT.y) if open else Vector2.ZERO
++	if _upper_tween != null and _upper_tween.is_valid():
++		_upper_tween.kill()
++	if instant:
++		_upper.scale = Vector2(s, s)
++		_upper.position = pos
++		return
++	_upper_tween = create_tween().set_parallel(true)
++	_upper_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
++	_upper_tween.tween_property(_upper, "scale", Vector2(s, s), 0.22)
++	_upper_tween.tween_property(_upper, "position", pos, 0.22)
++
+ func _refresh_peek() -> void:
+ 	if _peek == null:
+ 		return
+@@ -901,6 +1002,7 @@ func refresh() -> void:
+ 	_wire_tool_notice()
+ 	_refresh_equipment()
+ 	_refresh_bag_capacity()
++	_refresh_bag_slot()
+ 	_rebuild_bag_tabs()
+ 	_rebuild_bag()
+ 	_refresh_bag_detail()
+@@ -1008,7 +1110,7 @@ func _fit_icon_holder(holder: Control, sz: float) -> void:
+ 			(c as Control).custom_minimum_size = Vector2.ZERO
+ 			(c as Control).size = Vector2(sz, sz)
+ 
+-## 七个着装槽：有甲贴图、无甲留剪影；feet 暂未开放，画成空格。
++## 七个着装槽：有甲贴图、无甲留剪影（七位都有真实装备数据）。
+ func _refresh_armor() -> void:
+ 	if _armor_cells.is_empty():
+ 		return
+@@ -1023,18 +1125,15 @@ func _refresh_armor() -> void:
+ 		var id := ""
+ 		if _tools != null and _tools.has_method("armor_piece"):
+ 			id = String(_tools.call("armor_piece", slot))
+-		var open_slot: bool = String(slot) == "feet"
+ 		if id != "":
+ 			worn += 1
+ 			tiers[String(id).split("_")[0]] = true
+ 		var b: Button = _armor_cells.get(slot, null)
+ 		var holder: Control = _armor_icons.get(slot, null)
+ 		if b != null:
+-			_style_armor_slot(b, id != "", open_slot)
++			_style_armor_slot(b, id != "")
+ 			var slot_name := String(SLOT_LABELS.get(slot, slot))
+-			if open_slot:
+-				b.tooltip_text = "%s位 · 暂无装备数据" % slot_name
+-			elif id == "":
++			if id == "":
+ 				b.tooltip_text = "%s位 · 空置" % slot_name
+ 			else:
+ 				b.tooltip_text = "%s位 · %s" % [slot_name, ItemDB.item_name(id)]
+@@ -1043,10 +1142,6 @@ func _refresh_armor() -> void:
+ 		for c in holder.get_children():
+ 			holder.remove_child(c)
+ 			c.queue_free()
+-		if open_slot:
+-			# 没有 feet 装备：一格淡「+」，和背包未解锁格同一套语言
+-			_add_lock_mark(holder, ARMOR_SLOT)
+-			continue
+ 		var cell := _armor_icon(String(ARMOR_TPL.get(slot, "generic")), id, ARMOR_SLOT, 8.0)
+ 		holder.add_child(cell)
+ 
+@@ -1070,11 +1165,14 @@ func _refresh_armor() -> void:
+ 	var bonus := 0.0
+ 	if set_name != "" and _tools != null and _tools.has_method("armor_set_bonus"):
+ 		bonus = float(_tools.call("armor_set_bonus"))
++	var legacy := false
++	if set_name != "" and _tools != null and _tools.has_method("armor_set_legacy"):
++		legacy = bool(_tools.call("armor_set_legacy"))
+ 	if bonus > 0.0:
+-		_armor_bonus.text = "套装加成 +%.1f 护甲" % bonus
++		_armor_bonus.text = "套装加成 +%.1f 护甲%s" % [bonus, "（旧档整套）" if legacy else ""]
+ 		_armor_bonus.add_theme_color_override("font_color", UITheme.GOLD_DIM)
+ 	else:
+-		_armor_bonus.text = "六位同档 → 套装加成"
++		_armor_bonus.text = "七位同档 → 套装加成"
+ 		_armor_bonus.add_theme_color_override("font_color", UITheme.NOTE)
+ 
+ 	for c in _armor_pips.get_children():
+diff --git "a/\345\273\272\346\250\241/godot/scripts/ui/craft_db.gd" "b/\345\273\272\346\250\241/godot/scripts/ui/craft_db.gd"
+index 987df36..09a82e9 100644
+--- "a/\345\273\272\346\250\241/godot/scripts/ui/craft_db.gd"
++++ "b/\345\273\272\346\250\241/godot/scripts/ui/craft_db.gd"
+@@ -29,8 +29,8 @@ const TOOL_ORDER := [
+ 	"backpack", "big_backpack", "waterskin", "clay_pot", "rope", "heat_stone",
+ ]
+ 
+-## 护甲单列一栏：按部位从头顶到脚排（头 / 身 / 肩 / 臂 / 腰 / 腿），档位从草编到黑曜石。
+-## 列全 24 件（2026-11-29 扩位：三位 → 六位，三档 → 四档）。
++## 护甲单列一栏：按部位从头顶到脚排（头 / 身 / 肩 / 臂 / 腰 / 腿 / 脚），档位从草编到黑曜石。
++## 列全 28 件（2026-11-29 扩位：三位 → 六位，三档 → 四档；2026-12-15 拆出独立 feet 槽）。
+ const ARMOR_ORDER := [
+ 	"straw_hood", "hide_hood", "iron_helm", "obsidian_helm",
+ 	"straw_vest", "hide_vest", "iron_vest", "obsidian_vest",
+@@ -38,6 +38,7 @@ const ARMOR_ORDER := [
+ 	"straw_bracers", "hide_bracers", "iron_bracers", "obsidian_bracers",
+ 	"straw_belt", "hide_belt", "iron_belt", "obsidian_belt",
+ 	"straw_wraps", "hide_wraps", "iron_wraps", "obsidian_wraps",
++	"straw_shoes", "hide_shoes", "iron_shoes", "obsidian_shoes",
+ ]
+ 
+ const BUILD_ORDER := ["campfire", "shelter", "chest", "fence", "workbench", "furnace"]
+diff --git "a/\345\273\272\346\250\241/godot/scripts/ui/item_db.gd" "b/\345\273\272\346\250\241/godot/scripts/ui/item_db.gd"
+index 75bae05..c305ba9 100644
+--- "a/\345\273\272\346\250\241/godot/scripts/ui/item_db.gd"
++++ "b/\345\273\272\346\250\241/godot/scripts/ui/item_db.gd"
+@@ -26,6 +26,7 @@ const ORDER := [
+ 	"straw_bracers", "hide_bracers", "iron_bracers", "obsidian_bracers",
+ 	"straw_belt", "hide_belt", "iron_belt", "obsidian_belt",
+ 	"straw_wraps", "hide_wraps", "iron_wraps", "obsidian_wraps",
++	"straw_shoes", "hide_shoes", "iron_shoes", "obsidian_shoes",
+ 	"wood", "flint", "fiber", "rope", "clay", "hide", "snow",
+ 	"frost_resin", "heat_stone", "obsidian",
+ 	"iron_ore", "coal", "iron_ingot",
+@@ -57,6 +58,7 @@ const SHORT := {
+ 	"straw_pads": "草肩", "hide_pads": "皮肩", "iron_pads": "铁肩", "obsidian_pads": "黑肩",
+ 	"straw_bracers": "草臂", "hide_bracers": "皮臂", "iron_bracers": "铁臂", "obsidian_bracers": "黑臂",
+ 	"straw_belt": "草腰", "hide_belt": "皮腰", "iron_belt": "铁腰", "obsidian_belt": "黑腰",
++	"straw_shoes": "草鞋", "hide_shoes": "皮靴", "iron_shoes": "铁靴", "obsidian_shoes": "黑靴",
+ 	"obsidian_helm": "黑盔", "obsidian_vest": "黑甲", "obsidian_wraps": "黑腿",
+ }
+ 
+@@ -420,7 +422,7 @@ const ITEMS := {
+ 		"palette": [Color(0.22, 0.21, 0.26), Color(0.10, 0.095, 0.13), Color(0.55, 0.42, 0.70)],
+ 		"desc": "黑曜石片一层压一层贴在铁甲上，刃口崩在上面会直接崩掉一截。",
+ 		"source": "工作台制作：黑曜 6 + 铁锭 3 + 绳 2；必须先做铁鳞甲。",
+-		"use": "被动穿着；护甲 +8.5（躯干），六位同档另有套装加成。",
++		"use": "被动穿着；护甲 +8.5（躯干），七位同档另有套装加成。",
+ 	},
+ 	"obsidian_wraps": {
+ 		"name": "黑曜石护腿", "cat": "armor", "owner": "tools", "icon": "armor_legs",
+@@ -450,6 +452,35 @@ const ITEMS := {
+ 		"source": "工作台制作：黑曜 2 + 铁锭 1 + 绳 1；必须先做铁腰带。",
+ 		"use": "被动穿着；护甲 +1.0（腰部）。",
+ 	},
++	# ---- 脚（2026-12-15 从腿甲拆出的独立槽，成对渲染、挂 FootL/FootR）----
++	"straw_shoes": {
++		"name": "草鞋", "cat": "armor", "owner": "tools", "icon": "armor_feet",
++		"palette": [Color(0.66, 0.58, 0.38), Color(0.42, 0.35, 0.22), Color(0.82, 0.75, 0.52)],
++		"desc": "整只脚用草绳裹住，鞋底压了一层编草；比光脚少挨碎石划口。",
++		"source": "工作台制作：纤维 2 + 绳 1。",
++		"use": "被动穿着；护甲 +0.3（脚部）。",
++	},
++	"hide_shoes": {
++		"name": "皮靴", "cat": "armor", "owner": "tools", "icon": "armor_feet",
++		"palette": [Color(0.53, 0.36, 0.23), Color(0.31, 0.20, 0.12), Color(0.70, 0.51, 0.34)],
++		"desc": "整只脚包进软皮，踝口用皮条收紧；踩过雪地不再冻裂脚跟。",
++		"source": "工作台制作：兽皮 2 + 绳 1；必须先做草鞋。",
++		"use": "被动穿着；护甲 +0.6（脚部）。",
++	},
++	"iron_shoes": {
++		"name": "铁靴", "cat": "armor", "owner": "tools", "icon": "armor_feet",
++		"palette": [Color(0.50, 0.54, 0.60), Color(0.26, 0.29, 0.34), Color(0.74, 0.78, 0.83)],
++		"desc": "铁片包住脚背与脚跟，鞋头压了一层护片；踢到石头先疼的是铁。",
++		"source": "工作台制作：铁锭 1 + 兽皮 1 + 绳 1；必须先做皮靴。",
++		"use": "被动穿着；护甲 +0.8（脚部）。",
++	},
++	"obsidian_shoes": {
++		"name": "黑曜石靴", "cat": "armor", "owner": "tools", "icon": "armor_feet",
++		"palette": [Color(0.22, 0.21, 0.26), Color(0.10, 0.095, 0.13), Color(0.55, 0.42, 0.70)],
++		"desc": "叠层黑曜石压成的靴，趾前与鞋跟各收一道玻璃包边；整套甲的最后一块。",
++		"source": "工作台制作：黑曜 2 + 铁锭 1 + 绳 1；必须先做铁靴。",
++		"use": "被动穿着；护甲 +1.0（脚部）。",
++	},
+ }
+ 
+ static func canonical(id: String) -> String:
+@@ -466,10 +497,35 @@ const ICON_DIR := "res://assets/icons/craft"
+ ## 取图顺序：先重制版，缺失再退回 Blender 原渲；两条线并存，随时可整批回滚。
+ const ICON_DIR3D := "res://assets/icons/craft3d"
+ 
++## 护甲图标（2026-12-15）：28 件护甲 GLB 的图标按资产口径命名（craft_armor_<slot>_<tier>），
++## 和物品 ID 不同名，这里显式映射一次。既有 53 张描边图标一律不动——护甲这 28 张是
++## 256×256 透明底无描边的新口径，按需在 icon_path() 里优先返回。
++const ARMOR_ICON := {
++	"straw_hood": "craft_armor_head_straw", "hide_hood": "craft_armor_head_hide",
++	"iron_helm": "craft_armor_head_iron", "obsidian_helm": "craft_armor_head_obsidian",
++	"straw_vest": "craft_armor_body_straw", "hide_vest": "craft_armor_body_hide",
++	"iron_vest": "craft_armor_body_iron", "obsidian_vest": "craft_armor_body_obsidian",
++	"straw_pads": "craft_armor_shoulders_straw", "hide_pads": "craft_armor_shoulders_hide",
++	"iron_pads": "craft_armor_shoulders_iron", "obsidian_pads": "craft_armor_shoulders_obsidian",
++	"straw_bracers": "craft_armor_arms_straw", "hide_bracers": "craft_armor_arms_hide",
++	"iron_bracers": "craft_armor_arms_iron", "obsidian_bracers": "craft_armor_arms_obsidian",
++	"straw_belt": "craft_armor_belt_straw", "hide_belt": "craft_armor_belt_hide",
++	"iron_belt": "craft_armor_belt_iron", "obsidian_belt": "craft_armor_belt_obsidian",
++	"straw_wraps": "craft_armor_legs_straw", "hide_wraps": "craft_armor_legs_hide",
++	"iron_wraps": "craft_armor_legs_iron", "obsidian_wraps": "craft_armor_legs_obsidian",
++	"straw_shoes": "craft_armor_feet_straw", "hide_shoes": "craft_armor_feet_hide",
++	"iron_shoes": "craft_armor_feet_iron", "obsidian_shoes": "craft_armor_feet_obsidian",
++}
++
+ static func icon_path(id: String) -> String:
+ 	var k := canonical(id)
+ 	if k == "":
+ 		return ""
++	var pa := String(ARMOR_ICON.get(k, ""))
++	if pa != "":
++		var fa := "%s/%s.png" % [ICON_DIR, pa]
++		if ResourceLoader.exists(fa):
++			return fa
+ 	var p3 := "%s/%s.png" % [ICON_DIR3D, k]
+ 	if ResourceLoader.exists(p3):
+ 		return p3
+diff --git "a/\345\273\272\346\250\241/godot/scripts/ui/item_icon.gd" "b/\345\273\272\346\250\241/godot/scripts/ui/item_icon.gd"
+index 0bedea5..5753e6c 100644
+--- "a/\345\273\272\346\250\241/godot/scripts/ui/item_icon.gd"
++++ "b/\345\273\272\346\250\241/godot/scripts/ui/item_icon.gd"
+@@ -87,6 +87,8 @@ func _draw() -> void:
+ 			_armor_arms(main, dark, hi)
+ 		"armor_belt":
+ 			_armor_belt(main, dark, hi)
++		"armor_feet":
++			_armor_feet(main, dark, hi)
+ 		"berry":
+ 			_berry(main, dark, hi)
+ 		"mushroom":
+@@ -599,6 +601,24 @@ func _armor_legs(main: Color, dark: Color, hi: Color) -> void:
+ 	draw_line(Vector2(14.6, 19), Vector2(15.2, 36), hi, 1.2)
+ 	draw_line(Vector2(28.8, 19), Vector2(29.4, 36), hi, 1.2)
+ 
++func _armor_feet(main: Color, dark: Color, hi: Color) -> void:
++	# 鞋（feet 槽空位剪影）：两只正面靴，脚踝口 + 鞋头外扩，
++	# 40 px 下与「腿甲两根直筒」能一眼分开。
++	for sx in [0.0, 1.0]:
++		var x0: float = 9.0 + sx * 17.0
++		var boot := PackedVector2Array([
++			Vector2(x0 + 1.5, 12), Vector2(x0 + 12.0, 12), Vector2(x0 + 12.0, 30),
++			Vector2(x0 + 14.0, 31), Vector2(x0 + 13.5, 37), Vector2(x0 + 1.0, 37),
++			Vector2(x0 + 1.0, 31), Vector2(x0 + 1.5, 30)
++		])
++		_shadow(boot, 0.24)
++		draw_colored_polygon(boot, main)
++		_ink(boot, dark.darkened(0.42), 1.5)
++		# 踝口压箍 + 鞋底压条
++		draw_line(Vector2(x0 + 2, 16), Vector2(x0 + 12, 16), dark, 2.2)
++		draw_line(Vector2(x0 + 1.2, 34), Vector2(x0 + 13.4, 34), dark, 2.2)
++		draw_line(Vector2(x0 + 4, 13), Vector2(x0 + 4.6, 32), hi, 1.2)
++
+ func _armor_shoulders(main: Color, dark: Color, hi: Color) -> void:
+ 	# 护肩：横向颈轭 + 两片下挂肩垫。之前两块对称三角读成领结，
+ 	# 现在用一条贯通的颈轭把左右连成“披在肩上的一层”。
+diff --git "a/\345\273\272\346\250\241/godot/scripts/ui/menu_ui.gd" "b/\345\273\272\346\250\241/godot/scripts/ui/menu_ui.gd"
+index e8360cc..b19bc06 100644
+--- "a/\345\273\272\346\250\241/godot/scripts/ui/menu_ui.gd"
++++ "b/\345\273\272\346\250\241/godot/scripts/ui/menu_ui.gd"
+@@ -384,6 +384,13 @@ func _input(event: InputEvent) -> void:
+ 			open_page("character")
+ 		get_viewport().set_input_as_handled()
+ 		return
++	if _is_open and key == KEY_TAB and _tab == "character" and _pages.has("character"):
++		# Tab 与第 8 槽同义：开关底部背包抽屉（键位原本空闲，无冲突）。
++		var pg := _pages["character"] as Control
++		if pg.has_method("toggle_bag"):
++			pg.call("toggle_bag")
++		get_viewport().set_input_as_handled()
++		return
+ 	if _is_open and (key == KEY_G or key == KEY_B):
+ 		# 先收起菜单，再把这次按键交给原系统：G 开制作，B 进建造。
+ 		close_menu()
+diff --git "a/\345\273\272\346\250\241/godot/tools/ui_shot.gd" "b/\345\273\272\346\250\241/godot/tools/ui_shot.gd"
+index 96de62c..efba6e9 100644
+--- "a/\345\273\272\346\250\241/godot/tools/ui_shot.gd"
++++ "b/\345\273\272\346\250\241/godot/tools/ui_shot.gd"
+@@ -73,11 +73,16 @@ func _initialize() -> void:
+ 		{"at": 12, "bag": true},
+ 		{"at": 17, "pick": "wood"},
+ 		{"at": 20, "shot": "02_bag.png"},
+-		{"at": 22, "key": KEY_J},
+-		{"at": 28, "shot": "03_catalog.png"},
+-		{"at": 30, "key": KEY_ESCAPE},
+-		{"at": 36, "shot": "04_closed.png"},
+-		{"at": 40, "quit": true},
++		{"at": 22, "click_bag": true},
++		{"at": 28, "shot": "03_bag_closed.png"},
++		{"at": 30, "key": KEY_TAB},
++		{"at": 35, "shot": "04_bag_tab.png"},
++		{"at": 37, "key": KEY_TAB},
++		{"at": 40, "key": KEY_J},
++		{"at": 46, "shot": "05_catalog.png"},
++		{"at": 48, "key": KEY_ESCAPE},
++		{"at": 54, "shot": "06_closed.png"},
++		{"at": 58, "quit": true},
+ 	]
+ 
+ func _process(_delta: float) -> bool:
+@@ -90,12 +95,12 @@ func _process(_delta: float) -> bool:
+ 		if s.has("key"):
+ 			_key(s["key"])
+ 		if s.has("bag"):
+-			# 走页面拉手自己的 pressed 信号：验证「点一下拉手 → 抽屉滑出」这条链路
++			# 走第 8 槽自己的 pressed 信号：验证「点背包槽 → 抽屉滑出 + 上半区缩小」。
+ 			var page = (_menu.get("_pages") as Dictionary).get("character", null)
+ 			if page != null:
+-				var peek = page.get("_peek")
+-				if peek != null and peek is Button:
+-					(peek as Button).emit_signal("pressed")
++				var cell = page.get("_bag_cell")
++				if cell != null and cell is Button:
++					(cell as Button).emit_signal("pressed")
+ 				elif page.has_method("open_bag"):
+ 					page.call("open_bag")
+ 		if s.has("pick"):
+@@ -103,6 +108,9 @@ func _process(_delta: float) -> bool:
+ 			var pg = (_menu.get("_pages") as Dictionary).get("character", null)
+ 			if pg != null and pg.has_method("_select_bag_item"):
+ 				pg.call("_select_bag_item", String(s["pick"]), 0)
++		if s.has("click_bag"):
++			# 真鼠标点背包槽：上半区缩到 0.50 后，验证命中测试仍落在第 8 槽上。
++			_click_bag_slot()
+ 		if s.has("shot"):
+ 			_grab(String(s["shot"]))
+ 		if s.has("quit"):
+@@ -120,6 +128,30 @@ func _hide_overlay() -> void:
+ 	if overlay is CanvasLayer:
+ 		(overlay as CanvasLayer).visible = false
+ 
++## 真鼠标点第 8 槽（缩放 0.50 之后）：画布坐标 → 窗口坐标要乘 content_scale 系数。
++## 窗口 1280×720、画布 1600×900 → 0.8；命中成功时抽屉应关闭，日志里能对上。
++func _click_bag_slot() -> void:
++	var page = (_menu.get("_pages") as Dictionary).get("character", null)
++	if page == null:
++		return
++	var cell = page.get("_bag_cell")
++	if not (cell is Control):
++		printerr("%s BAG_SLOT_MISSING" % TAG)
++		return
++	var canvas_p: Vector2 = (cell as Control).get_global_rect().get_center()
++	var win := root.size
++	var cs := Vector2(win) / Vector2(root.content_scale_size)
++	var p := canvas_p * cs.x
++	for pressed in [true, false]:
++		var ev := InputEventMouseButton.new()
++		ev.button_index = MOUSE_BUTTON_LEFT
++		ev.pressed = pressed
++		ev.position = p
++		ev.global_position = p
++		Input.parse_input_event(ev)
++	print("%s CLICK bag_slot canvas=%s win=%s open=%s" % [TAG, canvas_p, p,
++			str(page.call("is_bag_open"))])
++
+ ## 只给截图播种：往运行时背包/工具里发一点真实物品，让 9×5 网格与七个着装槽
+ ## 不是空的。跑完不存档，磁盘上的工程与存档都不受影响。
+ func _seed_items() -> void:
+@@ -142,7 +174,7 @@ func _seed_items() -> void:
+ 		tl = get_first_node_in_group(&"tools")
+ 	if tl != null and tl.has_method("add_tool"):
+ 		for id in ["straw_hood", "straw_vest", "straw_wraps", "straw_pads",
+-				"straw_bracers", "straw_belt", "backpack", "stone_axe"]:
++				"straw_bracers", "straw_belt", "straw_shoes", "backpack", "stone_axe"]:
+ 			tl.call("add_tool", id)
+ 		if tl.has_method("equip"):
+ 			tl.call("equip", "stone_axe")

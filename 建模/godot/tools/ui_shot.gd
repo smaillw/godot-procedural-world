@@ -73,11 +73,16 @@ func _initialize() -> void:
 		{"at": 12, "bag": true},
 		{"at": 17, "pick": "wood"},
 		{"at": 20, "shot": "02_bag.png"},
-		{"at": 22, "key": KEY_J},
-		{"at": 28, "shot": "03_catalog.png"},
-		{"at": 30, "key": KEY_ESCAPE},
-		{"at": 36, "shot": "04_closed.png"},
-		{"at": 40, "quit": true},
+		{"at": 22, "click_bag": true},
+		{"at": 28, "shot": "03_bag_closed.png"},
+		{"at": 30, "key": KEY_TAB},
+		{"at": 35, "shot": "04_bag_tab.png"},
+		{"at": 37, "key": KEY_TAB},
+		{"at": 40, "key": KEY_J},
+		{"at": 46, "shot": "05_catalog.png"},
+		{"at": 48, "key": KEY_ESCAPE},
+		{"at": 54, "shot": "06_closed.png"},
+		{"at": 58, "quit": true},
 	]
 
 func _process(_delta: float) -> bool:
@@ -90,12 +95,12 @@ func _process(_delta: float) -> bool:
 		if s.has("key"):
 			_key(s["key"])
 		if s.has("bag"):
-			# 走页面拉手自己的 pressed 信号：验证「点一下拉手 → 抽屉滑出」这条链路
+			# 走第 8 槽自己的 pressed 信号：验证「点背包槽 → 抽屉滑出 + 上半区缩小」。
 			var page = (_menu.get("_pages") as Dictionary).get("character", null)
 			if page != null:
-				var peek = page.get("_peek")
-				if peek != null and peek is Button:
-					(peek as Button).emit_signal("pressed")
+				var cell = page.get("_bag_cell")
+				if cell != null and cell is Button:
+					(cell as Button).emit_signal("pressed")
 				elif page.has_method("open_bag"):
 					page.call("open_bag")
 		if s.has("pick"):
@@ -103,6 +108,9 @@ func _process(_delta: float) -> bool:
 			var pg = (_menu.get("_pages") as Dictionary).get("character", null)
 			if pg != null and pg.has_method("_select_bag_item"):
 				pg.call("_select_bag_item", String(s["pick"]), 0)
+		if s.has("click_bag"):
+			# 真鼠标点背包槽：上半区缩到 0.50 后，验证命中测试仍落在第 8 槽上。
+			_click_bag_slot()
 		if s.has("shot"):
 			_grab(String(s["shot"]))
 		if s.has("quit"):
@@ -119,6 +127,30 @@ func _hide_overlay() -> void:
 	var overlay := root.get_node_or_null("LoadingOverlay")
 	if overlay is CanvasLayer:
 		(overlay as CanvasLayer).visible = false
+
+## 真鼠标点第 8 槽（缩放 0.50 之后）：画布坐标 → 窗口坐标要乘 content_scale 系数。
+## 窗口 1280×720、画布 1600×900 → 0.8；命中成功时抽屉应关闭，日志里能对上。
+func _click_bag_slot() -> void:
+	var page = (_menu.get("_pages") as Dictionary).get("character", null)
+	if page == null:
+		return
+	var cell = page.get("_bag_cell")
+	if not (cell is Control):
+		printerr("%s BAG_SLOT_MISSING" % TAG)
+		return
+	var canvas_p: Vector2 = (cell as Control).get_global_rect().get_center()
+	var win := root.size
+	var cs := Vector2(win) / Vector2(root.content_scale_size)
+	var p := canvas_p * cs.x
+	for pressed in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = pressed
+		ev.position = p
+		ev.global_position = p
+		Input.parse_input_event(ev)
+	print("%s CLICK bag_slot canvas=%s win=%s open=%s" % [TAG, canvas_p, p,
+			str(page.call("is_bag_open"))])
 
 ## 只给截图播种：往运行时背包/工具里发一点真实物品，让 9×5 网格与七个着装槽
 ## 不是空的。跑完不存档，磁盘上的工程与存档都不受影响。
@@ -142,7 +174,7 @@ func _seed_items() -> void:
 		tl = get_first_node_in_group(&"tools")
 	if tl != null and tl.has_method("add_tool"):
 		for id in ["straw_hood", "straw_vest", "straw_wraps", "straw_pads",
-				"straw_bracers", "straw_belt", "backpack", "stone_axe"]:
+				"straw_bracers", "straw_belt", "straw_shoes", "backpack", "stone_axe"]:
 			tl.call("add_tool", id)
 		if tl.has_method("equip"):
 			tl.call("equip", "stone_axe")

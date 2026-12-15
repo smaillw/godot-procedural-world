@@ -9,14 +9,14 @@
 ## 与旧版一致的部分：只读页面数据，不改数值与物品；护甲仍是「拥有即自动穿最高那件」
 ## 且同部位只算一件；行囊仍是永久升级、只读；容量 20/30/45 之外是压暗的未解锁格。
 ##
-## 七个着装位里 feet 目前没有对应物品数据（tools.gd 的 ARMOR_SLOTS 只有六位），
-## 这一格按「未开放」画成空格并给 tooltip，不伪造装备、不改数值。
+## 七位着装含 feet（tools.gd 的 ARMOR_SLOTS 已是七位，四档鞋真实可穿），
+## 页面只读 armor_piece(slot) 的结果，不伪造装备、不改数值。
 extends Control
 
 const SIMPLE := preload("res://scenes/cartoon_survivor.tscn")
-## 空位剪影用的程序图标模板（feet 没有模板，画成空格）
+## 空位剪影用的程序图标模板（七位各有模板）
 const ARMOR_TPL := {"head": "armor_head", "body": "armor_body", "shoulders": "armor_shoulders",
-	"arms": "armor_arms", "belt": "armor_belt", "legs": "armor_legs"}
+	"arms": "armor_arms", "belt": "armor_belt", "legs": "armor_legs", "feet": "armor_feet"}
 ## 七位顺序：按「头 → 肩 → 胸 → 臂 → 腰 → 腿 → 脚」自上而下读
 const ARMOR_ORDER := ["head", "shoulders", "body", "arms", "belt", "legs", "feet"]
 ## 每个槽贴着预览里的对应部位（预览 496×544 @ 372,16；槽位 72，中心对齐部位）
@@ -73,6 +73,19 @@ const BAG_CATS := [
 const DRAWER_H := 424.0
 const DRAWER_HEAD := 44.0
 
+## 第 8 槽 = 背包槽：放在右列最上（与左列「头」同位高），避开左下角状态读数。
+const BAG_SLOT_POS := Vector2(888, 40)
+## 上半区（预览 + 七位护甲 + 背包槽 + 状态 + 右侧汇总）整体缩放。
+## 内容实际占 y 16～598、x 32～1200（宽 1168 / 高 582）；
+## 1280×720 下抽屉顶沿在设计坐标 y=296，可用高度只有 296 px：
+##   s=0.60 → 350 px（越界 54）、s=0.56 → 327（越界 31）、s=0.52 → 303（越界 7）都不行，
+##   s=0.50 → 291 px，实测既不遮人物也不裁预览，故取 0.50。
+const UPPER_OPEN_SCALE := 0.50
+## 缩放轴心取内容中心 (620,300)；打开时把轴心平移到可用区（0～296）中央 y=144，
+## 内容（y 16～598）落成 y 2～293，离抽屉顶沿留 3 px。
+const UPPER_PIVOT := Vector2(620, 300)
+const UPPER_OPEN_CENTER_Y := 144.0
+
 ## 浮出的详情卡
 const DETAIL_W := 360.0
 const DETAIL_H := 160.0
@@ -87,6 +100,14 @@ var _preview_model: Node3D = null
 var _armor_cells := {}
 var _armor_icons := {}
 var _wear_line: Label
+## 上半区容器：预览 / 七位护甲 / 背包槽 / 状态 / 右侧汇总都挂在这里，
+## 打开抽屉时整块缩放上移，关闭时复原。
+var _upper: Control
+var _upper_tween: Tween
+## 第 8 槽：背包槽（显示当前行囊，点击开关抽屉）
+var _bag_cell: Button
+var _bag_cell_icon: Control
+var _bag_cell_label: Label
 
 # ---- 状态 ----
 var _hp_value: Label
@@ -152,8 +173,18 @@ func _build() -> void:
 	size = Vector2(1240, 720)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
+	# 上半区容器：背包抽屉打开时整块缩放上移，关闭时复原（见 _apply_upper）。
+	_upper = Control.new()
+	_upper.name = "Upper"
+	_upper.position = Vector2.ZERO
+	_upper.size = Vector2(1240, 720)
+	_upper.pivot_offset = UPPER_PIVOT
+	_upper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_upper)
+
 	_build_preview()
 	_build_armor()
+	_build_bag_slot()
 	_build_status()
 	_build_summary()
 	_build_peek()
@@ -171,16 +202,16 @@ func _build_preview() -> void:
 	frame.stretch_mode = TextureRect.STRETCH_SCALE
 	frame.texture = _portrait_bg()
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(frame)
+	_upper.add_child(frame)
 	var plate := Panel.new()
 	plate.position = PREVIEW_POS
 	plate.size = PREVIEW_SIZE
 	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	plate.add_theme_stylebox_override("panel",
 			UITheme.flat(Color(0, 0, 0, 0), Color(1, 1, 1, 0.055), 0, 1))
-	add_child(plate)
+	_upper.add_child(plate)
 	# 预览不画「角色」两个字：没有栏头，靠画面自己是角色页。
-	_add_character_view(self, PREVIEW_POS, PREVIEW_SIZE)
+	_add_character_view(_upper, PREVIEW_POS, PREVIEW_SIZE)
 
 func _build_armor() -> void:
 	for slot in ARMOR_ORDER:
@@ -189,7 +220,7 @@ func _build_armor() -> void:
 		b.size = Vector2(ARMOR_SLOT, ARMOR_SLOT)
 		b.focus_mode = Control.FOCUS_NONE
 		b.mouse_filter = Control.MOUSE_FILTER_PASS
-		add_child(b)
+		_upper.add_child(b)
 		_armor_cells[slot] = b
 		var holder := Control.new()
 		holder.name = "Icon"
@@ -199,8 +230,56 @@ func _build_armor() -> void:
 		b.add_child(holder)
 		_armor_icons[slot] = holder
 
+## 第 8 槽：背包槽。显示 tools.equipped_backpack() 的真实结果（行囊 / 大行囊 / 未装备），
+## 点击开关底部抽屉；不提供「装/卸」逻辑，容量与物品仍归 tools。
+func _build_bag_slot() -> void:
+	_bag_cell = Button.new()
+	_bag_cell.name = "BagSlot"
+	_bag_cell.position = BAG_SLOT_POS
+	_bag_cell.size = Vector2(ARMOR_SLOT, ARMOR_SLOT)
+	_bag_cell.focus_mode = Control.FOCUS_NONE
+	_bag_cell.mouse_filter = Control.MOUSE_FILTER_PASS
+	_style_armor_slot(_bag_cell, false)
+	_bag_cell.pressed.connect(toggle_bag)
+	_upper.add_child(_bag_cell)
+	_bag_cell_icon = Control.new()
+	_bag_cell_icon.name = "Icon"
+	_bag_cell_icon.position = Vector2.ZERO
+	_bag_cell_icon.size = Vector2(ARMOR_SLOT, ARMOR_SLOT)
+	_bag_cell_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bag_cell.add_child(_bag_cell_icon)
+	_bag_cell_label = UITheme.place_label(_upper, "背包", Vector2(BAG_SLOT_POS.x - 4, BAG_SLOT_POS.y + 76),
+			Vector2(ARMOR_SLOT + 8, 18), 12, UITheme.NOTE, false, HORIZONTAL_ALIGNMENT_CENTER)
+
+## 当前行囊：大行囊优先 → 行囊 → 未装备；文字与图标都只读 tools 的真实状态。
+func _refresh_bag_slot() -> void:
+	if _bag_cell == null:
+		return
+	var id := ""
+	if _tools != null and _tools.has_method("equipped_backpack"):
+		id = String(_tools.call("equipped_backpack"))
+	var cap := _bag_capacity()
+	_style_armor_slot(_bag_cell, id != "")
+	for c in _bag_cell_icon.get_children():
+		_bag_cell_icon.remove_child(c)
+		c.queue_free()
+	if id == "":
+		var ii := ItemIcon.new()
+		ii.setup("backpack", [])
+		ii.position = Vector2(8, 8)
+		ii.size = Vector2(ARMOR_SLOT - 16.0, ARMOR_SLOT - 16.0)
+		ii.modulate = Color(0.72, 0.75, 0.80, 0.40)
+		ii.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_bag_cell_icon.add_child(ii)
+	else:
+		_bag_cell_icon.add_child(_armor_icon("backpack", id, ARMOR_SLOT, 8.0))
+	_bag_cell_label.text = "未装备" if id == "" else "%s · %d 格" % [ItemDB.item_name(id), cap]
+	_bag_cell_label.add_theme_color_override("font_color", UITheme.NOTE if id == "" else UITheme.GOLD_DIM)
+	_bag_cell.tooltip_text = ("背包位 · 未装备（容量 %d 格）\n点击打开背包" % cap) if id == "" \
+			else ("背包位 · %s（容量 %d 格）\n点击打开背包" % [ItemDB.item_name(id), cap])
+
 ## 槽位样式：穿着的槽是黄铜细边 + 暖底；空位只留压暗的格位。
-func _style_armor_slot(b: Button, filled: bool, open_slot: bool) -> void:
+func _style_armor_slot(b: Button, filled: bool) -> void:
 	var bg := Color(0.176, 0.156, 0.126, 0.92) if filled else Color(0.098, 0.088, 0.073, 0.72)
 	var edge := Color(0.784, 0.643, 0.294, 0.72) if filled else Color(1, 1, 1, 0.10)
 	var normal := UITheme.flat(bg, edge, 0, 1)
@@ -214,8 +293,7 @@ func _style_armor_slot(b: Button, filled: bool, open_slot: bool) -> void:
 	b.add_theme_stylebox_override("normal", normal)
 	b.add_theme_stylebox_override("hover", hover)
 	b.add_theme_stylebox_override("pressed", hover)
-	if not open_slot:
-		b.modulate = Color(1, 1, 1, 1)
+	b.modulate = Color(1, 1, 1, 1)
 
 # ---------------------------------------------------------------- 状态区
 func _build_status() -> void:
@@ -249,7 +327,7 @@ func _status_row(y: float, title: String, icon_file: String, color: Color) -> Di
 	row.position = Vector2(STAT_X, y)
 	row.size = Vector2(STAT_W, STAT_ROW)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(row)
+	_upper.add_child(row)
 
 	UITheme.make_rule(row, Vector2(0, 6), Vector2(2, 38), Color(color.r, color.g, color.b, 0.55))
 	_section_icon(row, Vector2(12, 10), 22, icon_file)
@@ -285,11 +363,11 @@ func _status_row(y: float, title: String, icon_file: String, color: Color) -> Di
 # ---------------------------------------------------------------- 护甲 / 手持汇总（右上）
 func _build_summary() -> void:
 	var x := 984.0
-	UITheme.place_label(self, "护甲", Vector2(x, 40), Vector2(100, 18), 13, UITheme.NOTE)
-	UITheme.place_label(self, "战斗减伤", Vector2(x + 116, 40), Vector2(100, 18), 13, UITheme.MUTED)
-	_armor_total = UITheme.place_label(self, "0.0", Vector2(x, 56), Vector2(108, 44),
+	UITheme.place_label(_upper, "护甲", Vector2(x, 40), Vector2(100, 18), 13, UITheme.NOTE)
+	UITheme.place_label(_upper, "战斗减伤", Vector2(x + 116, 40), Vector2(100, 18), 13, UITheme.MUTED)
+	_armor_total = UITheme.place_label(_upper, "0.0", Vector2(x, 56), Vector2(108, 44),
 			UITheme.FS_DISPLAY, UITheme.MUTED)
-	_armor_red = UITheme.place_label(self, "0%", Vector2(x + 116, 56), Vector2(100, 44),
+	_armor_red = UITheme.place_label(_upper, "0%", Vector2(x + 116, 56), Vector2(100, 44),
 			UITheme.FS_DISPLAY, UITheme.MUTED)
 
 	_armor_pips = HBoxContainer.new()
@@ -297,31 +375,31 @@ func _build_summary() -> void:
 	_armor_pips.size = Vector2(120, 10)
 	_armor_pips.add_theme_constant_override("separation", 4)
 	_armor_pips.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_armor_pips)
+	_upper.add_child(_armor_pips)
 
-	_wear_line = UITheme.place_label(self, "着装 0 位", Vector2(x, 126), Vector2(160, 22), 15,
+	_wear_line = UITheme.place_label(_upper, "着装 0 位", Vector2(x, 126), Vector2(160, 22), 15,
 			UITheme.MUTED)
-	_armor_set = UITheme.place_label(self, "未成套", Vector2(x + 116, 126), Vector2(100, 22), 15,
+	_armor_set = UITheme.place_label(_upper, "未成套", Vector2(x + 116, 126), Vector2(100, 22), 15,
 			UITheme.MUTED, false, HORIZONTAL_ALIGNMENT_RIGHT)
-	_armor_bonus = UITheme.place_label(self, "", Vector2(x, 150), Vector2(216, 18), 13,
+	_armor_bonus = UITheme.place_label(_upper, "", Vector2(x, 150), Vector2(216, 18), 13,
 			UITheme.GOLD_DIM)
 
-	UITheme.make_rule(self, Vector2(x, 180), Vector2(216, 1), Color(1, 1, 1, 0.08))
+	UITheme.make_rule(_upper, Vector2(x, 180), Vector2(216, 1), Color(1, 1, 1, 0.08))
 	_hand_icon = Control.new()
 	_hand_icon.position = Vector2(x, 192)
 	_hand_icon.size = Vector2(36, 36)
 	_hand_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_hand_icon)
-	_hand_name = UITheme.place_label(self, "", Vector2(x + 44, 190), Vector2(120, 22), 15,
+	_upper.add_child(_hand_icon)
+	_hand_name = UITheme.place_label(_upper, "", Vector2(x + 44, 190), Vector2(120, 22), 15,
 			UITheme.TEXT)
-	_hand_value = UITheme.place_label(self, "", Vector2(x + 160, 186), Vector2(56, 28), 22,
+	_hand_value = UITheme.place_label(_upper, "", Vector2(x + 160, 186), Vector2(56, 28), 22,
 			UITheme.TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT)
-	_hand_sub = UITheme.place_label(self, "", Vector2(x + 44, 212), Vector2(172, 18), 12,
+	_hand_sub = UITheme.place_label(_upper, "", Vector2(x + 44, 212), Vector2(172, 18), 12,
 			UITheme.NOTE)
 
 func _build_footer_hint() -> void:
 	# 贴右下角：抽屉展开时被它盖住，收起时回到屏幕角落，不占常驻版面。
-	UITheme.place_label(self, "I 收起 · J 图鉴 · Esc 关闭", Vector2(984, 676), Vector2(216, 20),
+	UITheme.place_label(self, "I 收起 · Tab 背包 · J 图鉴 · Esc 关闭", Vector2(924, 676), Vector2(276, 20),
 			12, UITheme.FAINT, false, HORIZONTAL_ALIGNMENT_RIGHT)
 
 # ---------------------------------------------------------------- 抽屉
@@ -476,6 +554,9 @@ func open_bag() -> void:
 func close_bag() -> void:
 	set_bag_open(false)
 
+func toggle_bag() -> void:
+	set_bag_open(not _bag_open)
+
 func set_bag_open(open: bool, instant: bool = false) -> void:
 	if _drawer == null:
 		return
@@ -483,6 +564,7 @@ func set_bag_open(open: bool, instant: bool = false) -> void:
 	var target := (720.0 - DRAWER_H) if open else 720.0
 	if _drawer_tween != null and _drawer_tween.is_valid():
 		_drawer_tween.kill()
+	_apply_upper(open, instant)
 	if instant:
 		_drawer.position.y = target
 		_peek.visible = not open
@@ -495,9 +577,28 @@ func set_bag_open(open: bool, instant: bool = false) -> void:
 	_drawer_tween.tween_property(_drawer, "position:y", target, 0.22)
 	if not open:
 		_drawer_tween.tween_callback(func() -> void: _peek.visible = true)
-	if open:
-		_peek.visible = false
 	_refresh_bag_detail()
+
+## 上半区缩放：打开时 scale→0.50、轴心上移到可用区（0～296）中央；关闭时复原。
+## Control 的缩放参与命中测试，八个槽与状态读数缩下去后仍可点击/悬停。
+## 实测（1280×720，画布 s=1.25）：内容 16～600 缩 0.50 = 292 px，落在 0～296 内不重叠。
+func _apply_upper(open: bool, instant: bool) -> void:
+	if _upper == null:
+		return
+	var s := UPPER_OPEN_SCALE if open else 1.0
+	# 带 pivot 的缩放映射：屏幕点 = position + pivot + (p - pivot) * s。
+	# 内容中心就是 pivot，所以打开时 position = (0, 目标中心y - pivot.y)。
+	var pos := Vector2(0.0, UPPER_OPEN_CENTER_Y - UPPER_PIVOT.y) if open else Vector2.ZERO
+	if _upper_tween != null and _upper_tween.is_valid():
+		_upper_tween.kill()
+	if instant:
+		_upper.scale = Vector2(s, s)
+		_upper.position = pos
+		return
+	_upper_tween = create_tween().set_parallel(true)
+	_upper_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_upper_tween.tween_property(_upper, "scale", Vector2(s, s), 0.22)
+	_upper_tween.tween_property(_upper, "position", pos, 0.22)
 
 func _refresh_peek() -> void:
 	if _peek == null:
@@ -901,6 +1002,7 @@ func refresh() -> void:
 	_wire_tool_notice()
 	_refresh_equipment()
 	_refresh_bag_capacity()
+	_refresh_bag_slot()
 	_rebuild_bag_tabs()
 	_rebuild_bag()
 	_refresh_bag_detail()
@@ -1008,7 +1110,7 @@ func _fit_icon_holder(holder: Control, sz: float) -> void:
 			(c as Control).custom_minimum_size = Vector2.ZERO
 			(c as Control).size = Vector2(sz, sz)
 
-## 七个着装槽：有甲贴图、无甲留剪影；feet 暂未开放，画成空格。
+## 七个着装槽：有甲贴图、无甲留剪影（七位都有真实装备数据）。
 func _refresh_armor() -> void:
 	if _armor_cells.is_empty():
 		return
@@ -1023,18 +1125,15 @@ func _refresh_armor() -> void:
 		var id := ""
 		if _tools != null and _tools.has_method("armor_piece"):
 			id = String(_tools.call("armor_piece", slot))
-		var open_slot: bool = String(slot) == "feet"
 		if id != "":
 			worn += 1
 			tiers[String(id).split("_")[0]] = true
 		var b: Button = _armor_cells.get(slot, null)
 		var holder: Control = _armor_icons.get(slot, null)
 		if b != null:
-			_style_armor_slot(b, id != "", open_slot)
+			_style_armor_slot(b, id != "")
 			var slot_name := String(SLOT_LABELS.get(slot, slot))
-			if open_slot:
-				b.tooltip_text = "%s位 · 暂无装备数据" % slot_name
-			elif id == "":
+			if id == "":
 				b.tooltip_text = "%s位 · 空置" % slot_name
 			else:
 				b.tooltip_text = "%s位 · %s" % [slot_name, ItemDB.item_name(id)]
@@ -1043,10 +1142,6 @@ func _refresh_armor() -> void:
 		for c in holder.get_children():
 			holder.remove_child(c)
 			c.queue_free()
-		if open_slot:
-			# 没有 feet 装备：一格淡「+」，和背包未解锁格同一套语言
-			_add_lock_mark(holder, ARMOR_SLOT)
-			continue
 		var cell := _armor_icon(String(ARMOR_TPL.get(slot, "generic")), id, ARMOR_SLOT, 8.0)
 		holder.add_child(cell)
 
@@ -1070,11 +1165,14 @@ func _refresh_armor() -> void:
 	var bonus := 0.0
 	if set_name != "" and _tools != null and _tools.has_method("armor_set_bonus"):
 		bonus = float(_tools.call("armor_set_bonus"))
+	var legacy := false
+	if set_name != "" and _tools != null and _tools.has_method("armor_set_legacy"):
+		legacy = bool(_tools.call("armor_set_legacy"))
 	if bonus > 0.0:
-		_armor_bonus.text = "套装加成 +%.1f 护甲" % bonus
+		_armor_bonus.text = "套装加成 +%.1f 护甲%s" % [bonus, "（旧档整套）" if legacy else ""]
 		_armor_bonus.add_theme_color_override("font_color", UITheme.GOLD_DIM)
 	else:
-		_armor_bonus.text = "六位同档 → 套装加成"
+		_armor_bonus.text = "七位同档 → 套装加成"
 		_armor_bonus.add_theme_color_override("font_color", UITheme.NOTE)
 
 	for c in _armor_pips.get_children():

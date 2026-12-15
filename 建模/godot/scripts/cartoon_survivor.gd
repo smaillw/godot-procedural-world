@@ -159,12 +159,38 @@ const ARMOR_TIERS := {
 	"obsidian": {"main": Color(0.095, 0.09, 0.125), "dark": Color(0.19, 0.18, 0.25), "metal": 0.45},
 }
 
+## ---- 护甲 GLB 挂载（2026-12-15）-------------------------------------------
+## 28 件独立资产：assets/craft/craft_armor_<slot>_<tier>.glb，
+## 契约见 craft-procedural/armor_contract_20261215.md。
+## GLB 的原点就是挂点、几何已按静止姿势烘好，所以挂载只按「节点静止变换的逆 × 挂点平移」
+## 摆一次；节点一动（转头/摆臂/屈膝）甲片自然跟着走。
+const ARMOR_DIR := "res://assets/craft"
+const ARMOR_SLOT_ORDER := ["head", "body", "shoulders", "arms", "belt", "legs", "feet"]
+## 挂点（模型空间，米），与资产契约 §2 一致。
+const ARMOR_ATTACH := {
+	"head": Vector3(0.0, 1.105, 0.030),
+	"body": Vector3(0.0, 0.575, 0.0),
+	"shoulders": Vector3(0.0, 0.999, 0.023),
+	"arms": Vector3(0.0, 0.749, 0.044),
+	"belt": Vector3(0.0, 0.575, 0.0),
+	"legs": Vector3(0.0, 0.575, 0.0),
+	"feet": Vector3(0.0, 0.575, 0.0),
+}
+const OUTLINE_PRESET := preload("res://scripts/outline_preset.gd")
+
 var _parts := {}
 var _slot_tier := {}
 var _armor_built := false
+## slot → Array[Node3D]：当前挂上的 GLB 挂点节点。空 = 该位没挂 GLB（走程序化甲片）。
+var _armor_glb := {}
+## 节点名 → 静止姿势下该节点在模型空间的变换。挂点的逆变换靠它算。
+var _rest_xform := {}
 var _head_armored := false
 var _belt_armored := false
 var _legs_armored := false
+var _feet_armored := false
+var _foot_l: Node3D
+var _foot_r: Node3D
 var _hair_parts: Array = []
 var _ear_parts: Array = []
 var _tatters: Array = []
@@ -212,6 +238,7 @@ func _ready() -> void:
 	_arm_base_r = _arm_r.rotation
 	_add_outline()
 	_idle_pose()
+	_capture_rest_xform()
 	# 手锚点在待机基准姿势下相对模型空间的旋转基：PlayerGear 用它把柄定在模型 +Z。
 	# 必须在 _idle_pose 之后取；之后手臂怎么动都不影响这份“基准”。
 	var mb := global_transform.basis.orthonormalized()
@@ -981,30 +1008,162 @@ func _build_legs() -> void:
 			[-0.280, 0.001, 0.001, 0.001, 0.0],
 		], 14), SKIN, "ShinMesh" + tag, true, true)
 		_build_foot(knee, s, tag)
+		# 脚踝挂点：鞋（feet 槽）单独成对，按这个节点挂，弯膝/行走时跟脚一起动。
+		# 只做定位空节点，不改脚部网格的父子关系（描边/显隐仍看 _foot_parts）。
+		var ankle := Node3D.new()
+		ankle.name = "FootAnchor" + tag
+		ankle.position = Vector3(0.0, -SHIN_LEN, 0.0)
+		knee.add_child(ankle)
 		if s < 0.0:
 			_leg_l = leg
 			_knee_l = knee
+			_foot_l = ankle
 		else:
 			_leg_r = leg
 			_knee_r = knee
+			_foot_r = ankle
 
 
-## 大脚：长椭圆脚掌 + 后跟 + 三只圆脚趾，正面看是宽扁的一块，侧面看有厚度。
+## 脚：脚跟到脚趾一整块放样。截面是「圆角方」超椭圆 —— 脚底平、脚背有坡度，
+## 中段收窄抬底做足弓，脚踝由脚背最后一段直接收上去，和 shin 之间不留台阶。
 func _build_foot(knee: Node3D, s: float, tag: String) -> void:
 	var base_y := -SHIN_LEN
-	_foot_parts.append(_blob(knee, Vector3(0.0, base_y - 0.030, 0.040), Vector3(0.066, 0.055, 0.118),
-			SKIN, "Foot" + tag))
-	_foot_parts.append(_blob(knee, Vector3(0.0, base_y - 0.038, -0.060), Vector3(0.052, 0.045, 0.052),
-			SKIN, "Heel" + tag))
-	# 扁平脚底：让整只脚落地，不是只有一个点着地。
-	_foot_parts.append(_blob(knee, Vector3(0.0, base_y - 0.073, 0.040), Vector3(0.062, 0.012, 0.112),
-			SKIN_DARK, "Sole" + tag))
+	# 地面线（膝节点局部）：小腿长 + 踝到地 84.6 mm，与旧脚底完全对齐（旧椭球最低点
+	# 在 -0.3494，不是几何下限 -0.350），站姿高度与落地深度都不变。
+	var gy := base_y - 0.0846
+	# 主脚掌：脚跟 → 足弓 → 脚踝 → 前掌 → 趾根。底高就是与地面接触的底面，
+	# 足弓段抬 10–12 mm；脚底由 _foot_loft 按「朝下法线」直接压成 SKIN_DARK。
+	_foot_parts.append(_foot_loft(knee, [
+		[-0.100, 0.030, gy + 0.020, gy + 0.056],
+		[-0.086, 0.044, gy + 0.000, gy + 0.072],
+		[-0.060, 0.048, gy + 0.000, gy + 0.082],
+		[-0.032, 0.042, gy + 0.010, gy + 0.092],
+		[-0.012, 0.034, gy + 0.012, gy + 0.098],
+		[0.012, 0.039, gy + 0.006, gy + 0.088],
+		[0.046, 0.054, gy + 0.000, gy + 0.066],
+		[0.080, 0.062, gy + 0.000, gy + 0.050],
+		[0.110, 0.063, gy + 0.000, gy + 0.043],
+		[0.132, 0.057, gy + 0.000, gy + 0.036],
+	], SKIN, "Foot" + tag, 12, SKIN_DARK))
+	# 脚跟：补后跟圆弧的短放样，底面同样压暗；整体藏在脚掌轮廓内侧，不进反壳。
+	var heel := _foot_loft(knee, [
+		[-0.101, 0.028, gy + 0.014, gy + 0.046],
+		[-0.090, 0.040, gy + 0.000, gy + 0.058],
+		[-0.070, 0.042, gy + 0.000, gy + 0.064],
+		[-0.054, 0.036, gy + 0.006, gy + 0.062],
+	], SKIN, "Heel" + tag, 10, SKIN_DARK)
+	heel.set_meta(&"no_outline", true)
+	_foot_parts.append(heel)
+	# 三只脚趾：大趾在内侧、最长；趾间留 1–3 mm 缝，正面能数清三组。
+	var toe_rings := [
+		[[0.126, 0.021, gy + 0.002, gy + 0.042],
+		 [0.150, 0.022, gy + 0.000, gy + 0.040],
+		 [0.170, 0.017, gy + 0.002, gy + 0.032],
+		 [0.178, 0.007, gy + 0.006, gy + 0.023]],
+		[[0.124, 0.016, gy + 0.002, gy + 0.037],
+		 [0.146, 0.017, gy + 0.000, gy + 0.035],
+		 [0.164, 0.013, gy + 0.002, gy + 0.029],
+		 [0.172, 0.005, gy + 0.006, gy + 0.021]],
+		[[0.120, 0.014, gy + 0.002, gy + 0.033],
+		 [0.142, 0.015, gy + 0.000, gy + 0.031],
+		 [0.158, 0.011, gy + 0.002, gy + 0.025],
+		 [0.166, 0.005, gy + 0.006, gy + 0.018]],
+	]
 	for i in range(3):
-		# 大脚趾在内侧：脚趾从小趾到大趾依次变小。
-		var tx := (-0.036 + 0.036 * float(i)) * s
-		var tr := 0.024 - 0.003 * float(i)
-		_foot_parts.append(_blob(knee, Vector3(tx, base_y - 0.042, 0.140 + 0.010 * float(i)),
-				Vector3(tr, tr * 0.72, tr * 1.25), SKIN, "Toe%d%s" % [i, tag]))
+		var tx := (0.034 - 0.0325 * float(i)) * -s
+		var toe := _foot_loft(knee, toe_rings[i], SKIN, "Toe%d%s" % [i, tag], 8, SKIN_DARK)
+		toe.position.x = tx
+		_foot_parts.append(toe)
+
+
+## 脚部横截面放样：截面在 XY 平面、沿 +Z（脚跟 → 脚趾）排布。
+## rings = [[z, 半宽, 底高, 顶高], ...]；底高/顶高是膝节点局部的绝对 y。
+## 超椭圆指数 0.62 把椭圆压成圆角方，底面因此是平的而不是一条球面切线。
+## under 不透明时，朝下法线的三角形单独进第二个 surface、用 under 色 ——
+## 脚底直接压在脚掌本体上，不再生成独立的鞋底厚度层。
+func _foot_loft(parent: Node3D, rings: Array, col: Color, nm: String,
+		sides := 12, under := Color(0, 0, 0, 0)) -> MeshInstance3D:
+	var ns := _q(sides)
+	var n := rings.size()
+	var pos: Array = []
+	for r in rings:
+		var z := float(r[0])
+		var rx := float(r[1])
+		var yb := float(r[2])
+		var yt := float(r[3])
+		var yc := (yb + yt) * 0.5
+		var ry := (yt - yb) * 0.5
+		for j in range(ns):
+			var a := TAU * float(j) / float(ns)
+			var ca := cos(a)
+			var sa := sin(a)
+			pos.append(Vector3(rx * signf(ca) * pow(absf(ca), 0.62),
+					yc + ry * signf(sa) * pow(absf(sa), 0.62), z))
+	var r0: Array = rings[0]
+	var back_c := pos.size()
+	pos.append(Vector3(0.0, (float(r0[2]) + float(r0[3])) * 0.5, float(r0[0])))
+	var rf: Array = rings[n - 1]
+	var front_c := pos.size()
+	pos.append(Vector3(0.0, (float(rf[2]) + float(rf[3])) * 0.5, float(rf[0])))
+	# 三角形（索引）与逐顶点平滑法线：累计面法线后归一化，和原 generate_normals 一致。
+	var tris: Array = []
+	for ri in range(n - 1):
+		for j in range(ns):
+			var j2 := (j + 1) % ns
+			var b0 := ri * ns + j
+			var b1 := ri * ns + j2
+			var t0 := (ri + 1) * ns + j
+			var t1 := (ri + 1) * ns + j2
+			tris.append([b0, t0, t1])
+			tris.append([b0, t1, b1])
+	for j in range(ns):
+		tris.append([back_c, j, (j + 1) % ns])
+		var base := (n - 1) * ns
+		tris.append([front_c, base + (j + 1) % ns, base + j])
+	var acc: Array = []
+	acc.resize(pos.size())
+	acc.fill(Vector3.ZERO)
+	for t in tris:
+		var a: Vector3 = pos[t[0]]
+		var b: Vector3 = pos[t[1]]
+		var c: Vector3 = pos[t[2]]
+		# Godot 的绕序法线 = (c-a)×(b-a)，与 generate_normals 同向
+		var fn := (c - a).cross(b - a)
+		acc[t[0]] = acc[t[0]] + fn
+		acc[t[1]] = acc[t[1]] + fn
+		acc[t[2]] = acc[t[2]] + fn
+	var st_skin := SurfaceTool.new()
+	st_skin.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_dark := SurfaceTool.new()
+	st_dark.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n_skin := 0
+	var n_dark := 0
+	for t in tris:
+		var a: Vector3 = pos[t[0]]
+		var b: Vector3 = pos[t[1]]
+		var c: Vector3 = pos[t[2]]
+		var fn := (c - a).cross(b - a)
+		var dark := under.a > 0.0 and fn.normalized().y < -0.42
+		var st := st_dark if dark else st_skin
+		for k in t:
+			st.set_normal((acc[k] as Vector3).normalized())
+			st.add_vertex(pos[k])
+		if dark:
+			n_dark += 3
+		else:
+			n_skin += 3
+	var mesh := ArrayMesh.new()
+	if n_skin > 0:
+		st_skin.commit(mesh)
+		mesh.surface_set_material(0, _toon(col))
+	if n_dark > 0:
+		st_dark.commit(mesh)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, _toon(under))
+	var mi := MeshInstance3D.new()
+	mi.name = nm
+	mi.mesh = mesh
+	parent.add_child(mi)
+	return mi
 
 
 # =========================================================================
@@ -1566,10 +1725,11 @@ func _sync_cloth() -> void:
 					c.visible = not hide_hip and _outline_on()
 	for mi in _foot_parts:
 		if is_instance_valid(mi):
-			mi.visible = not _legs_armored
+			# 只有穿鞋（feet）才藏素体脚；腿甲只管小腿，脚不再跟着腿甲消失
+			mi.visible = not _feet_armored
 			for c in mi.get_children():
 				if c is MeshInstance3D and c.name == "CharOutlineShell":
-					c.visible = not _legs_armored and _outline_on()
+					c.visible = not _feet_armored and _outline_on()
 
 
 func _box(parent: Node3D, size: Vector3, pos: Vector3, col: Color, nm: String,
@@ -1977,6 +2137,8 @@ func _show_piece(m: MeshInstance3D, vis: bool, tier: String) -> void:
 
 
 func clear_armor() -> void:
+	for slot in ARMOR_SLOT_ORDER:
+		_clear_armor_glb(slot)
 	for slot in _parts:
 		for mi in _parts[slot]:
 			if is_instance_valid(mi):
@@ -1987,6 +2149,7 @@ func clear_armor() -> void:
 	_head_armored = false
 	_belt_armored = false
 	_legs_armored = false
+	_feet_armored = false
 	if _outline != null and _outline.has_method("rebuild"):
 		_outline.call("rebuild")
 	_sync_hair()
@@ -1995,43 +2158,286 @@ func clear_armor() -> void:
 
 func apply_loadout(loadout: Dictionary) -> void:
 	build_armor()
-	for slot in _parts:
-		var id := String(loadout.get(slot, ""))
-		var vis := id != ""
-		var tier := _tier_of(id)
-		_slot_tier[slot] = tier
-		for mi in _parts[slot]:
-			var m := mi as MeshInstance3D
-			_show_piece(m, vis, tier)
-			if vis:
-				_tint(m, tier)
+	for slot in ARMOR_SLOT_ORDER:
+		_apply_slot(slot, String(loadout.get(slot, "")))
 	_head_armored = String(loadout.get("head", "")) != ""
 	_belt_armored = String(loadout.get("belt", "")) != ""
 	_legs_armored = String(loadout.get("legs", "")) != ""
+	_feet_armored = String(loadout.get("feet", "")) != ""
 	_sync_hair()
 	_sync_cloth()
+	_refresh_outline()
 
 
 func set_slot_armor(slot: String, id: String) -> void:
 	build_armor()
-	var vis := id != ""
-	var tier := _tier_of(id)
-	_slot_tier[slot] = tier
-	if _parts.has(slot):
-		for mi in _parts[slot]:
-			var m := mi as MeshInstance3D
-			_show_piece(m, vis, tier)
-			if vis:
-				_tint(m, tier)
+	_apply_slot(slot, id)
 	if slot == "head":
-		_head_armored = vis
+		_head_armored = id != ""
 		_sync_hair()
 	elif slot == "belt":
-		_belt_armored = vis
+		_belt_armored = id != ""
 		_sync_cloth()
 	elif slot == "legs":
-		_legs_armored = vis
+		_legs_armored = id != ""
 		_sync_cloth()
+	elif slot == "feet":
+		_feet_armored = id != ""
+		_sync_cloth()
+	_refresh_outline()
+
+
+## 单个部位换甲：有 GLB 就只显示 GLB、把该位程序化甲片整组藏掉；
+## GLB 缺失（未导入 / 资源被清）就原样回到程序化甲片，绝不出现「空位」。
+func _apply_slot(slot: String, id: String) -> void:
+	var tier := _tier_of(id)
+	_slot_tier[slot] = tier
+	var use_glb := id != "" and _mount_armor_glb(slot, tier)
+	if not use_glb:
+		_clear_armor_glb(slot)
+	if not _parts.has(slot):
+		return
+	for mi in _parts[slot]:
+		var m := mi as MeshInstance3D
+		if m == null or not is_instance_valid(m):
+			continue
+		if use_glb:
+			m.visible = false
+		else:
+			_show_piece(m, id != "", tier)
+			if id != "":
+				_tint(m, tier)
+
+
+## 记录静止姿势下各挂载节点的模型空间变换（在 _idle_pose 之后、动画之前抓）。
+func _capture_rest_xform() -> void:
+	if _head == null:
+		return
+	var inv := transform.affine_inverse()
+	for pair in [["Head", _head], ["Torso", _torso], ["Pelvis", _pelvis],
+			["ArmL", _arm_l], ["ArmR", _arm_r], ["ElbowL", _elbow_l], ["ElbowR", _elbow_r],
+			["LegL", _leg_l], ["LegR", _leg_r], ["KneeL", _knee_l], ["KneeR", _knee_r],
+			["FootL", _foot_l], ["FootR", _foot_r]]:
+		var n := pair[1] as Node3D
+		if n != null:
+			_rest_xform[String(pair[0])] = inv * n.global_transform
+
+
+## 每件 GLB 的挂载拆分：[[节点名, 侧(-1 左 / 1 右 / 0 整件), y 下界, y 上界], ...]
+## 肩/臂/腿/脚是一整张跨左右两侧的网格，必须按 x 分给左右节点，否则左右两份会叠在一起；
+## 腿还要按膝线切成「大腿段」和「小腿段」，否则膝盖一弯就穿模。
+## 鞋按 x 直接分给脚踝节点 FootL/FootR（腿甲本轮起不再带靴，不再需要靴口切段）。
+func _mount_spec(slot: String) -> Array:
+	match slot:
+		"head":
+			return [["Head", 0, -INF, INF]]
+		"body":
+			return [["Torso", 0, -INF, INF]]
+		"belt":
+			return [["Pelvis", 0, -INF, INF]]
+		"shoulders":
+			return [["ArmL", -1, -INF, INF], ["ArmR", 1, -INF, INF]]
+		"arms":
+			return [["ElbowL", -1, -INF, INF], ["ElbowR", 1, -INF, INF]]
+		"legs":
+			var kx: Transform3D = _rest_xform.get("KneeL", Transform3D.IDENTITY)
+			var ky := kx.origin.y
+			return [
+				["LegL", -1, ky, INF], ["LegR", 1, ky, INF],
+				["KneeL", -1, -INF, ky], ["KneeR", 1, -INF, ky],
+			]
+		"feet":
+			return [["FootL", -1, -INF, INF], ["FootR", 1, -INF, INF]]
+	return []
+
+
+## 装上某一档的 GLB。返回 false = 该档没有可用资源，调用方回退程序化甲片。
+func _mount_armor_glb(slot: String, tier: String) -> bool:
+	_clear_armor_glb(slot)
+	if _head == null:
+		return false
+	if _rest_xform.is_empty():
+		_capture_rest_xform()
+	var attach: Vector3 = ARMOR_ATTACH.get(slot, Vector3.ZERO)
+	var path := "%s/craft_armor_%s_%s.glb" % [ARMOR_DIR, slot, tier]
+	if not ResourceLoader.exists(path):
+		return false
+	var packed := load(path) as PackedScene
+	if packed == null:
+		return false
+	var inst := packed.instantiate()
+	var src := _first_mesh(inst)
+	if src == null or src.mesh == null:
+		inst.queue_free()
+		return false
+	var mesh := src.mesh
+	var mat := _armor_glb_material(tier)
+	var made: Array = []
+	for spec in _mount_spec(slot):
+		var nm := String(spec[0])
+		if not _rest_xform.has(nm):
+			continue
+		var parent := _node_by_name(nm)
+		if parent == null:
+			continue
+		var mi := MeshInstance3D.new()
+		mi.name = "Armor_%s_%s_%s" % [slot, tier, nm]
+		mi.mesh = _clip_mesh(mesh, int(spec[1]), float(spec[2]) - attach.y, float(spec[3]) - attach.y)
+		mi.material_override = mat
+		mi.set_meta(&"armor_glb", slot)
+		if slot == "legs" or slot == "feet":
+			# 腿甲/鞋不参与全局反壳：薄壳小半径在斜接外推下会炸成大片黑面盖住本体
+			# （实测靴区纯黑 44%）。鞋另挂导数路径的独立壳（_shoe_outline）；
+			# 绑腿保持与其他甲片一致的「无描边」。
+			mi.set_meta(&"no_outline", true)
+		var anchor := Node3D.new()
+		anchor.name = "ArmorMount_%s_%s" % [slot, nm]
+		# 节点静止变换的逆 × 挂点平移：静止时甲片正好落在契约挂点上，之后跟着节点动。
+		var rest: Transform3D = _rest_xform[nm]
+		anchor.transform = rest.affine_inverse() * Transform3D(Basis.IDENTITY, attach)
+		parent.add_child(anchor)
+		anchor.add_child(mi)
+		if slot == "feet":
+			# 平顶壳：逐三角形复制顶点、沿面法线烘偏移（斜接路径在薄壁小件上会炸）
+			mi.set_meta(&"outline_flat", true)
+			_shoe_outline(mi)
+		made.append(anchor)
+	inst.queue_free()
+	if made.is_empty():
+		return false
+	_armor_glb[slot] = made
+	return true
+
+
+func _clear_armor_glb(slot: String) -> void:
+	if not _armor_glb.has(slot):
+		return
+	for n in _armor_glb[slot]:
+		var nd := n as Node
+		if nd != null and is_instance_valid(nd):
+			var p := nd.get_parent()
+			if p != null:
+				p.remove_child(nd)
+			nd.queue_free()
+	_armor_glb.erase(slot)
+
+
+func _node_by_name(nm: String) -> Node3D:
+	match nm:
+		"Head":
+			return _head
+		"Torso":
+			return _torso
+		"Pelvis":
+			return _pelvis
+		"ArmL":
+			return _arm_l
+		"ArmR":
+			return _arm_r
+		"ElbowL":
+			return _elbow_l
+		"ElbowR":
+			return _elbow_r
+		"LegL":
+			return _leg_l
+		"LegR":
+			return _leg_r
+		"KneeL":
+			return _knee_l
+		"KneeR":
+			return _knee_r
+		"FootL":
+			return _foot_l
+		"FootR":
+			return _foot_r
+	return null
+
+
+func _first_mesh(n: Node) -> MeshInstance3D:
+	if n == null:
+		return null
+	if n is MeshInstance3D:
+		return n as MeshInstance3D
+	for c in n.get_children():
+		var m := _first_mesh(c)
+		if m != null:
+			return m
+	return null
+
+
+## 按侧（x 符号）与 y 区间裁一张网格：只过滤三角形索引，顶点/法线/顶点色原样保留。
+func _clip_mesh(src: Mesh, side: int, y0: float, y1: float) -> Mesh:
+	if src == null:
+		return null
+	if side == 0 and y0 <= -1.0e9 and y1 >= 1.0e9:
+		return src
+	var out := ArrayMesh.new()
+	for si in range(src.get_surface_count()):
+		var arr: Array = src.surface_get_arrays(si)
+		if typeof(arr[Mesh.ARRAY_VERTEX]) != TYPE_PACKED_VECTOR3_ARRAY:
+			return src
+		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		if typeof(arr[Mesh.ARRAY_INDEX]) != TYPE_PACKED_INT32_ARRAY:
+			return src
+		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		if verts.is_empty() or idx.is_empty():
+			return src
+		var keep := PackedInt32Array()
+		for t in range(0, idx.size() - 2, 3):
+			var a := verts[idx[t]]
+			var b := verts[idx[t + 1]]
+			var c := verts[idx[t + 2]]
+			var cx := (a.x + b.x + c.x) / 3.0
+			var cy := (a.y + b.y + c.y) / 3.0
+			if side < 0 and cx >= 0.0:
+				continue
+			if side > 0 and cx <= 0.0:
+				continue
+			if cy < y0 or cy > y1:
+				continue
+			keep.append(idx[t])
+			keep.append(idx[t + 1])
+			keep.append(idx[t + 2])
+		if keep.is_empty():
+			continue
+		arr[Mesh.ARRAY_INDEX] = keep
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	if out.get_surface_count() == 0:
+		return src
+	return out
+
+
+## GLB 甲片材质：逐面顶点色（四档配色都烘在 COLOR_0 里），双面渲染与工具 GLB 同口径。
+func _armor_glb_material(tier: String) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = false
+	m.roughness = 0.9
+	var c: Dictionary = ARMOR_TIERS.get(tier, ARMOR_TIERS["iron"])
+	m.metallic = float(c.get("metal", 0.0))
+	m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return m
+
+
+func _refresh_outline() -> void:
+	if _outline != null and _outline.has_method("rebuild"):
+		_outline.call("rebuild")
+
+
+## 鞋的独立描边壳（2026-12-15，原 _boot_outline）：给鞋件单挂一份 char_outline，
+## 网格带 outline_flat 标记 → 走「逐三角形平顶」路径（每面复制自己的 3 个顶点、
+## 沿面法线烘固定偏移），不用斜接外推。鞋壁只有 9 mm、曲率密，斜接
+## 的最小二乘会解出超大偏移，壳反而糊成一整块盖住鞋面（实测纯黑 44%）。
+func _shoe_outline(shoe: MeshInstance3D) -> void:
+	if shoe.mesh == null:
+		return
+	var ol := OUTLINE.new()
+	ol.name = "ShoeOutline"
+	ol.set("enabled", _outline_on())
+	# 线宽比全身（3.4 px）细一档：鞋只有十几厘米，全身线宽在近景会糊住细节
+	ol.set("width_px", 1.8)
+	shoe.add_child(ol)
 
 
 # =========================================================================

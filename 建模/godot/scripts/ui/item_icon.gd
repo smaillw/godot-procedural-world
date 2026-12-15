@@ -87,6 +87,8 @@ func _draw() -> void:
 			_armor_arms(main, dark, hi)
 		"armor_belt":
 			_armor_belt(main, dark, hi)
+		"armor_feet":
+			_armor_feet(main, dark, hi)
 		"berry":
 			_berry(main, dark, hi)
 		"mushroom":
@@ -598,6 +600,24 @@ func _armor_legs(main: Color, dark: Color, hi: Color) -> void:
 		draw_line(Vector2(27.2, y + 0.3), Vector2(35.2, y), dark, 1.5)
 	draw_line(Vector2(14.6, 19), Vector2(15.2, 36), hi, 1.2)
 	draw_line(Vector2(28.8, 19), Vector2(29.4, 36), hi, 1.2)
+
+func _armor_feet(main: Color, dark: Color, hi: Color) -> void:
+	# 鞋（feet 槽空位剪影）：两只正面靴，脚踝口 + 鞋头外扩，
+	# 40 px 下与「腿甲两根直筒」能一眼分开。
+	for sx in [0.0, 1.0]:
+		var x0: float = 9.0 + sx * 17.0
+		var boot := PackedVector2Array([
+			Vector2(x0 + 1.5, 12), Vector2(x0 + 12.0, 12), Vector2(x0 + 12.0, 30),
+			Vector2(x0 + 14.0, 31), Vector2(x0 + 13.5, 37), Vector2(x0 + 1.0, 37),
+			Vector2(x0 + 1.0, 31), Vector2(x0 + 1.5, 30)
+		])
+		_shadow(boot, 0.24)
+		draw_colored_polygon(boot, main)
+		_ink(boot, dark.darkened(0.42), 1.5)
+		# 踝口压箍 + 鞋底压条
+		draw_line(Vector2(x0 + 2, 16), Vector2(x0 + 12, 16), dark, 2.2)
+		draw_line(Vector2(x0 + 1.2, 34), Vector2(x0 + 13.4, 34), dark, 2.2)
+		draw_line(Vector2(x0 + 4, 13), Vector2(x0 + 4.6, 32), hi, 1.2)
 
 func _armor_shoulders(main: Color, dark: Color, hi: Color) -> void:
 	# 护肩：横向颈轭 + 两片下挂肩垫。之前两块对称三角读成领结，
