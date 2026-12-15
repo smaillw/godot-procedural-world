@@ -120,6 +120,30 @@ def _mul(c, k):
     return (min(1.0, c[0] * k), min(1.0, c[1] * k), min(1.0, c[2] * k))
 
 
+# ---- 顶点色显示提亮（2026-12-15）------------------------------------------
+# 导出的 COLOR_0 是「线性反照率 × 明度色阶」，色阶本身还带 0.56–1.16 的 AO 分档；
+# 引擎把它当线性反照率直接进光照，暗色阶被压两档（实测铁档主色 0.055 线性
+# 在实机屏上只有 18–30/255，黑曜石趋近纯黑）。这里按**亮度**做一次幂次提亮：
+#   L' = L^0.68，各通道等比放大（保持色相/饱和度比例），再乘回原来的明度色阶。
+# 只抬暗部，不压高光，色阶相对关系（顶 > 前 > 侧 > 背 > 底）不变；
+# 不是全局乘常数，也不改调色板本身（色板和 cartoon_survivor.ARMOR_TIERS 一致）。
+LIFT_GAMMA = 0.68
+## 逐档指数：调色板本身就是「越贵越暗」，同一条幂次会让黑曜石仍贴黑、
+## 又让草编过曝。按档位选指数，把各档主体明度抬到「引擎里读得出材质」的区间：
+## 草编 0.70（只轻抬）、兽皮 0.64、铁 0.55、黑曜石 0.52（抬得最多）。
+LIFT_GAMMA_BY_TIER = {"straw": 0.70, "hide": 0.64, "iron": 0.55, "obsidian": 0.52}
+
+
+def _lift(c):
+    """按线性亮度做 gamma 提亮，保持通道比例（色相不变）。"""
+    l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    if l <= 1e-6:
+        return c
+    k = l ** (LIFT_GAMMA - 1.0)
+    return (min(1.0, c[0] * k), min(1.0, c[1] * k), min(1.0, c[2] * k))
+
+
+
 def tone(n):
     """明度三档（+ 背光/侧面两档）：光从前上方来，和四边产线同一套语言。"""
     l = math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]) or 1.0
@@ -142,7 +166,8 @@ def q(b, pts, col, ref=None, k=None):
     if ref is not None and (n[0] * ref[0] + n[1] * ref[1] + n[2] * ref[2]) < 0.0:
         p0, p1, p2, p3 = p0, p3, p2, p1
         n = _nrm(p0, p1, p2)
-    b.quad(b.v(*p0), b.v(*p1), b.v(*p2), b.v(*p3), _mul(col, tone(n) if k is None else k))
+    b.quad(b.v(*p0), b.v(*p1), b.v(*p2), b.v(*p3),
+           _mul(_lift(col), tone(n) if k is None else k))
 
 
 def _ring_pts(rings, angs, shrink=0.0):
@@ -777,6 +802,8 @@ def model_bounds(ob):
 
 
 def run_one(slot, tier):
+    global LIFT_GAMMA
+    LIFT_GAMMA = LIFT_GAMMA_BY_TIER.get(tier, 0.68)
     P = PALETTE[tier]
     CM.reset_scene()
     b = Q.QB()
