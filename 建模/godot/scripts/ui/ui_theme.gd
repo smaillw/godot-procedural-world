@@ -408,3 +408,17 @@ static func empty_hint(parent: Node, rect: Rect2, title: String, tip: String) ->
 	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(s)
 	return box
+
+## 全局 Theme：只用来改 Godot 自带 tooltip 的纸墨样式。
+## 挂在菜单壳 / HUD / 首页的根节点上，子控件（含按钮 tooltip）自动继承。
+static func make_theme() -> Theme:
+	var t := Theme.new()
+	var sb := flat(PAPER_2, BRASS, RADIUS_SM)
+	sb.content_margin_left = 10.0
+	sb.content_margin_right = 10.0
+	sb.content_margin_top = 6.0
+	sb.content_margin_bottom = 6.0
+	t.set_stylebox("panel", "TooltipPanel", sb)
+	t.set_color("font_color", "TooltipLabel", INK_SOFT)
+	t.set_font_size("font_size", "TooltipLabel", FS_TINY)
+	return t

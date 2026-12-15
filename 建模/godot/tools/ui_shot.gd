@@ -26,6 +26,7 @@ var _world: Node = null
 var _menu: Node = null
 var _home: Control = null
 var _loading: CanvasLayer = null
+var _chest: Node3D = null
 var _frame := 0
 var _shot_n := 0
 var _steps: Array = []
@@ -82,12 +83,19 @@ func _initialize() -> void:
 		{"at": 31, "key": KEY_J},
 		{"at": 37, "shot": "04_catalog.png"},
 		{"at": 39, "key": KEY_ESCAPE},
-		{"at": 42, "loading": true},
-		{"at": 47, "shot": "05_loading.png"},
-		{"at": 49, "free_loading": true},
-		{"at": 51, "death": true},
-		{"at": 56, "shot": "06_death.png"},
-		{"at": 60, "quit": true},
+		{"at": 42, "shot": "05_hud.png"},
+		{"at": 44, "craft": true},
+		{"at": 49, "shot": "06_craft.png"},
+		{"at": 51, "craft_close": true},
+		{"at": 53, "chest": true},
+		{"at": 58, "shot": "07_chest.png"},
+		{"at": 60, "chest_close": true},
+		{"at": 62, "loading": true},
+		{"at": 67, "shot": "08_loading.png"},
+		{"at": 69, "free_loading": true},
+		{"at": 71, "death": true},
+		{"at": 76, "shot": "09_death.png"},
+		{"at": 80, "quit": true},
 	]
 
 func _process(_delta: float) -> bool:
@@ -111,12 +119,33 @@ func _process(_delta: float) -> bool:
 			var mm0 := _world.get_node_or_null("Minimap")
 			if mm0 is CanvasLayer:
 				(mm0 as CanvasLayer).visible = true
+		if s.has("chest"):
+			# 木箱面板：造一个真实 chest.gd 节点（12 格容量），塞两叠物品后开面板。
+			var sc2: GDScript = load("res://scripts/play/chest.gd")
+			_chest = sc2.new()
+			_world.add_child(_chest)
+			_chest.set("items", {"wood": 6, "stone": 4})
+			var hud3 := _world.get_node_or_null("HUD")
+			if hud3 != null:
+				hud3.call("toggle_chest", _chest)
+		if s.has("chest_close"):
+			var hud4 := _world.get_node_or_null("HUD")
+			if hud4 != null and hud4.get("_chest_open") == true:
+				hud4.call("_close_chest")
 		if s.has("loading"):
 			_build_loading()
 		if s.has("free_loading"):
 			if _loading != null:
 				_loading.queue_free()
 				_loading = null
+		if s.has("craft"):
+			var hud1 := _world.get_node_or_null("HUD")
+			if hud1 != null:
+				hud1.call("_toggle_craft")
+		if s.has("craft_close"):
+			var hud2 := _world.get_node_or_null("HUD")
+			if hud2 != null and hud2.get("_craft_open") == true:
+				hud2.call("_toggle_craft")
 		if s.has("death"):
 			var hud := _world.get_node_or_null("HUD")
 			if hud != null:

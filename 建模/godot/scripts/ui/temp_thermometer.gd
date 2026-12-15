@@ -7,16 +7,16 @@ const SCALE_MAX := 42.0
 const NORMAL_LO := 35.0
 const NORMAL_HI := 38.5
 
-const C_COLD := Color(0.42, 0.72, 0.95)
-const C_OK := Color(0.945, 0.610, 0.235)
-const C_HOT := Color(0.920, 0.260, 0.160)
-const C_TRACK := Color(0.095, 0.088, 0.080, 0.78)
-const C_FRAME := Color(0.855, 0.795, 0.655, 0.62)
+const C_COLD := Color(0.122, 0.361, 0.600)
+const C_OK := Color(0.749, 0.310, 0.098)
+const C_HOT := Color(0.678, 0.157, 0.137)
+const C_TRACK := Color(0.800, 0.753, 0.651, 1.0)
+const C_FRAME := Color(0.145, 0.118, 0.082, 0.55)
 
 var value := 37.0
 var vertical := true
 var show_labels := true
-var label_size := 9
+var label_size := 12
 var tick_values := [30, 32, 35, 37, 40, 42]
 
 var _font: Font

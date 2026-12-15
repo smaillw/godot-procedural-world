@@ -40,28 +40,28 @@ const MOVE_EPS := 3.0
 const REDRAW_STEP := 0.2
 
 ## 配色（与场景整体偏冷的自然色调一致）
-const C_BG := Color(0.125, 0.115, 0.100)
-const C_RING := Color(0.600, 0.580, 0.540)
+const C_BG := Color(0.878, 0.835, 0.741)
+const C_RING := Color(0.145, 0.118, 0.082, 0.42)
 ## 地图外圈：这不是一块贴在屏幕上的圆，是一只钉在营地里的铜边罗盘。
 ## 三层边 = 深沿（压进画面）→ 木/铜框（有厚度）→ 内亮线（框被光打到的那一侧）。
-const C_RIM := Color(0.300, 0.248, 0.190)
-const C_RIM_HI := Color(0.706, 0.584, 0.362)
+const C_RIM := Color(0.545, 0.396, 0.153)
+const C_RIM_HI := Color(0.706, 0.529, 0.220)
 ## 玩家指针：整张图唯一的黄铜，和状态栏/装备栏的框同一种金属
-const C_NEEDLE := Color(0.960, 0.818, 0.455)
-const C_WATER := Color(0.22, 0.30, 0.36)
+const C_NEEDLE := Color(0.545, 0.396, 0.153)
+const C_WATER := Color(0.478, 0.612, 0.694)
 ## 浅水：水位以下 0.45 m 内单独一档，岸线才有一条可读的亮边
-const C_SHALLOW := Color(0.30, 0.40, 0.46)
+const C_SHALLOW := Color(0.635, 0.741, 0.796)
 ## 陆地按这一屏自己的最低/最高高度连续取色：平原、缓坡、山脊各有各的色，
 ## 不会因为出生点在海拔十几米而整张图压成一个平色。
-const C_LAND_LO := Color(0.170, 0.195, 0.140)
-const C_LAND_HI := Color(0.360, 0.390, 0.250)
-const C_STEEP := Color(0.085, 0.100, 0.072)
+const C_LAND_LO := Color(0.780, 0.760, 0.620)
+const C_LAND_HI := Color(0.580, 0.580, 0.400)
+const C_STEEP := Color(0.400, 0.376, 0.290)
 
-const C_PLAYER := Color(0.965, 0.945, 0.885)
-const C_CAMP := Color(1.00, 0.55, 0.18)
-const C_DEER := Color(0.545, 0.520, 0.400)
-const C_BOAR := Color(0.52, 0.38, 0.24)
-const C_WOLF := Color(0.85, 0.24, 0.22)
+const C_PLAYER := Color(0.145, 0.118, 0.082)
+const C_CAMP := Color(0.749, 0.310, 0.098)
+const C_DEER := Color(0.435, 0.384, 0.294)
+const C_BOAR := Color(0.522, 0.400, 0.250)
+const C_WOLF := Color(0.678, 0.157, 0.137)
 
 ## 水面判定容差：地形高度贴着水面时算水（滩涂不该显示成草地色）
 const WATER_EPS := 0.05
@@ -117,11 +117,11 @@ const REGION_TEXT := {
 	"blossom": ["花见原", "樱落时鹿蹄轻踏的草原"],
 }
 
-const C_TITLE := Color(0.96, 0.91, 0.76)
-const C_SUB := Color(0.80, 0.74, 0.56)
+const C_TITLE := Color(0.145, 0.118, 0.082)
+const C_SUB := Color(0.435, 0.384, 0.294)
 ## 描边：横幅压在天空上，纯浅色字会被亮云吃掉。用深色描边代替底板，
 ## 既保证可读性，又不给画面加一块突兀的方块。
-const C_OUTLINE := Color(0.03, 0.04, 0.03)
+const C_OUTLINE := Color(0.965, 0.941, 0.882)
 
 ## 内嵌画布：只有挂了脚本的 Control 才有 _draw()，所以不能直接用 Control.new()
 class MapCanvas extends Control:
@@ -587,9 +587,9 @@ func _draw_blips(c: Control, ctr: Vector2, rad: float) -> void:
 		var col := Color(0.62, 0.66, 0.66)
 		match kind:
 			"shelter":
-				col = Color(0.34, 0.78, 0.82)   # 青
+				col = Color(0.122, 0.361, 0.600)   # 蓝
 			"chest":
-				col = Color(0.92, 0.80, 0.30)   # 黄
+				col = Color(0.663, 0.420, 0.059)   # 琥珀
 			"campfire":
 				col = C_CAMP
 			"fence":

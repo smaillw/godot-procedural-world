@@ -26,20 +26,20 @@ const PANEL_W := 472
 
 # ================================================================ 字号与配色
 ## 三档字号：小标签 / 数值正文 / 强调。全 HUD 只允许这三个值。
-const FS_LABEL := 11
-const FS_SMALL := 12
-const FS_BODY := 14
-const FS_EMPH := 16
-const FS_NAME := 20
+const FS_LABEL := 13
+const FS_SMALL := 14
+const FS_BODY := 16
+const FS_EMPH := 18
+const FS_NAME := 22
 
 ## 文字色。C_LABEL 只用于不可交互的说明字；C_BODY 是读数；C_EMPH 是「主角」数值。
-const C_LABEL := Color(0.800, 0.775, 0.712, 0.88)
-const C_BODY := Color(0.929, 0.906, 0.855, 0.96)
-const C_EMPH := Color(0.960, 0.935, 0.880, 0.99)
+const C_LABEL := Color(0.435, 0.384, 0.294, 0.95)
+const C_BODY := Color(0.290, 0.247, 0.184, 0.98)
+const C_EMPH := Color(0.145, 0.118, 0.082, 1.0)
 ## 空手 / 无内容时的压暗色，比 C_LABEL 还弱一档。
-const C_DIM := Color(0.620, 0.596, 0.540, 0.80)
-## 数值描边：压在亮草地和雪地上都要读得出来（只给数值，正文描边会糊）。
-const C_OUTLINE := Color(0, 0, 0, 0.55)
+const C_DIM := Color(0.522, 0.470, 0.376, 0.90)
+## 数值描边：纸色描边，压在亮草地和雪地上都读得出来（只给数值）。
+const C_OUTLINE := Color(0.965, 0.941, 0.882, 0.72)
 
 ## ---- 板语（全 HUD 唯一的一族底色）----
 ## 一块暖炭色板，只有两种状态：压在草地上的浮层（0.90 实度，透一点世界）和
@@ -47,29 +47,29 @@ const C_OUTLINE := Color(0, 0, 0, 0.55)
 ## 统一配色不是「挑两个相近的颜色」，是让它们从同一个数值派生，色相永远不会走偏。
 ## 板沿也只有一道：C_PLATE_EDGE。大板（底栏）2px、小板（浮层 / 入口键）1px，
 ## 粗细按板的大小分档，颜色不分档。
-const C_BAR_BG := Color(0.100, 0.095, 0.089)
-const C_BAR_EDGE := Color(0.330, 0.322, 0.308)
-const C_PANEL_BG := Color(0.100, 0.095, 0.089, 0.90)
-const C_PANEL_EDGE := Color(0.862, 0.760, 0.498, 0.26)
+const C_BAR_BG := Color(0.965, 0.941, 0.882)
+const C_BAR_EDGE := Color(0.145, 0.118, 0.082, 0.28)
+const C_PANEL_BG := Color(0.965, 0.941, 0.882, 0.94)
+const C_PANEL_EDGE := Color(0.545, 0.396, 0.153, 0.48)
 ## 唯一的一个暖金。键帽下划线 / 浮层标题线 / 悬停边 / 状态条书签线 / 胶囊左沿，
 ## 全部取自这一个值，只用 alpha 分档（0.26 线 / 0.45 键 / 0.55 标题 / 0.85 悬停）。
 ## 之前这里有两支金（0.784,0.643,0.294 和 0.86,0.78,0.52），同屏两种黄，越看越脏。
-const C_GOLD := Color(0.862, 0.760, 0.498)
+const C_GOLD := Color(0.545, 0.396, 0.153)
 ## 内嵌槽：比面板更暗，用来强调「这是凹进去的轨道」。
-const C_SLOT_BG := Color(0, 0, 0, 0.28)
-const C_SLOT_EDGE := Color(1, 1, 1, 0.06)
+const C_SLOT_BG := Color(0.145, 0.118, 0.082, 0.08)
+const C_SLOT_EDGE := Color(0.145, 0.118, 0.082, 0.14)
 ## 键帽：比面板亮一点，才像「凸出来的按键」。
-const C_KEY_BG := Color(0.110, 0.098, 0.080, 0.82)
-const C_KEY_EDGE := Color(1, 1, 1, 0.14)
-const C_KEY_TEXT := Color(0.929, 0.906, 0.855, 0.90)
+const C_KEY_BG := Color(0.965, 0.941, 0.882, 0.92)
+const C_KEY_EDGE := Color(0.145, 0.118, 0.082, 0.20)
+const C_KEY_TEXT := Color(0.290, 0.247, 0.184, 0.95)
 ## 分区线：比描边更淡，只用来「分组」，不抢视线。
-const C_RULE := Color(1, 1, 1, 0.08)
+const C_RULE := Color(0.145, 0.118, 0.082, 0.14)
 ## 警告胶囊描边：偏红的低饱和，看得出是警告但不刺眼。
-const C_WARN_EDGE := Color(0.86, 0.42, 0.32, 0.55)
+const C_WARN_EDGE := Color(0.678, 0.157, 0.137, 0.62)
 
 ## 状态条轨道 / 填充 / 顶部高光。高光是「有质感」最省成本的做法：
 ## 一根纯色条看起来像贴图，加 2px 上沿反光后像一根玻璃管。
-const C_TRACK_BG := Color(0, 0, 0, 0.34)
+const C_TRACK_BG := Color(0.145, 0.118, 0.082, 0.16)
 const C_TRACK_EDGE := Color(0, 0, 0, 0)
 const C_HL := Color(1, 1, 1, 0)
 ## 中央浮层纵向栈（dy = 距屏幕底，负值向上）。胶囊高 26（FS_BODY）/28（FS_EMPH）。
@@ -122,16 +122,16 @@ const NUM_Y := 62.0
 ## 底栏色板（全部不透明）。深炭木板上，格子是挖出来的孔（比板再深两档），
 ## 选中格换成被铜光照到的暖炭 + 2px 黄铜框——框是「扣」，不是「贴纸」。
 ## C_BAR_BG / C_BAR_EDGE 还归浮层用（右上板、入口键沿），底板自己的色在 BarPlate.BG。
-const C_CELL_BG := Color(0.050, 0.042, 0.034)
-const C_CELL_ON := Color(0.196, 0.164, 0.118)
-const C_CELL_RULE := Color(0.026, 0.022, 0.017)
-const C_CELL_FRAME := Color(0.862, 0.760, 0.498)
+const C_CELL_BG := Color(0.965, 0.941, 0.882, 0.96)
+const C_CELL_ON := Color(0.925, 0.867, 0.729, 1.0)
+const C_CELL_RULE := Color(0.145, 0.118, 0.082, 0.12)
+const C_CELL_FRAME := Color(0.545, 0.396, 0.153)
 ## 未拥有图标的调光档。深板上要压得更狠才读得出「没有」，但轮廓和描边要留：
 ## 0.58/0.56 是「空槽里还看得见形状」，再低就成空格子。
-const C_ICON_DIM := Color(0.58, 0.56, 0.53, 0.90)
+const C_ICON_DIM := Color(1, 1, 1, 0.38)
 ## 格子下的键位刻字：暗铜常色，当前那组提到亮铜。
-const C_KEY_OFF := Color(0.680, 0.600, 0.455, 0.92)
-const C_KEY_ON := Color(0.902, 0.790, 0.540, 0.98)
+const C_KEY_OFF := Color(0.522, 0.470, 0.376, 0.95)
+const C_KEY_ON := Color(0.545, 0.396, 0.153, 1.0)
 ## 负重段：小标题暗一档，数值用骨白。
 
 ## 工具 → 数字键。键位表全工程只留一份，在 ui_widgets（背包页腰带读的是同一张）。
@@ -149,9 +149,9 @@ const BELT_FALLBACK := ["stone_axe", "iron_axe", "stone_pickaxe", "iron_pickaxe"
 ## 换同一套暖炭之后，底栏和背包/图鉴/制作/角色四页是同一块材料。
 ## 深板上读「凹」和「有」全靠内沿（上暗下亮），不靠描边包边。
 class BarPlate extends Control:
-	const BG := Color(0.118, 0.104, 0.086)
-	const EDGE := Color(0.048, 0.040, 0.032)
-	const BRASS := Color(0.862, 0.760, 0.498)
+	const BG := Color(0.965, 0.941, 0.882, 0.94)
+	const EDGE := Color(0.145, 0.118, 0.082, 0.18)
+	const BRASS := Color(0.545, 0.396, 0.153)
 	var belt_x := 16.0
 	var slot := 52.0
 	var gap := 2.0
@@ -188,15 +188,15 @@ class BarPlate extends Control:
 ## 整周一道细铜、四角各压一段重铜。和底栏的方块、状态栏的剪影是同一套语言：
 ## 只出线，不出面。
 class QuestFrame extends Control:
-	const BRASS := Color(0.862, 0.760, 0.498)
+	const BRASS := Color(0.545, 0.396, 0.153)
 
 	func _draw() -> void:
 		var w := size.x
 		var h := size.y
-		var bl := Color(1.0, 0.95, 0.82, 0.30)
+		var bl := Color(0.145, 0.118, 0.082, 0.18)
 		# 顶沿一道极淡亮线 + 底沿一道深影：纸才有「上亮下暗」的厚度
-		draw_rect(Rect2(1.0, 0.0, w - 2.0, 1.0), Color(1.0, 0.96, 0.88, 0.055), true)
-		draw_rect(Rect2(1.0, h - 1.0, w - 2.0, 1.0), Color(0.0, 0.0, 0.0, 0.42), true)
+		draw_rect(Rect2(1.0, 0.0, w - 2.0, 1.0), Color(1.0, 1.0, 1.0, 0.35), true)
+		draw_rect(Rect2(1.0, h - 1.0, w - 2.0, 1.0), Color(0.145, 0.118, 0.082, 0.18), true)
 		# 整周 1px 细铜：告诉眼睛「这张纸有边」，但不抢字
 		var thin := Color(BRASS.r, BRASS.g, BRASS.b, 0.40)
 		draw_rect(Rect2(0.0, 0.0, w, 1.0), thin, true)
@@ -205,7 +205,7 @@ class QuestFrame extends Control:
 		# 左侧 3px 铜书签条 + 内侧 1px 暗影：一条压在纸边上的物件，不是一条装饰线
 		draw_rect(Rect2(0.0, 0.0, 3.0, h), Color(BRASS.r, BRASS.g, BRASS.b, 0.64), true)
 		draw_rect(Rect2(0.0, 0.0, 1.0, h), bl, true)
-		draw_rect(Rect2(3.0, 0.0, 1.0, h), Color(0.0, 0.0, 0.0, 0.38), true)
+		draw_rect(Rect2(3.0, 0.0, 1.0, h), Color(0.145, 0.118, 0.082, 0.18), true)
 		# 四角重铜：每角两条 10×2，横竖各一，方向按角位写死。
 		# 边细角重是装裱的读法——四角一样粗就成了一条整框，和「无底板的 HUD」打架。
 		var bc := Color(BRASS.r, BRASS.g, BRASS.b, 0.86)
@@ -218,309 +218,77 @@ class QuestFrame extends Control:
 		draw_rect(Rect2(w - 10.0, h - 2.0, 10.0, 2.0), bc, true)
 		draw_rect(Rect2(w - 2.0, h - 10.0, 2.0, 10.0), bc, true)
 
-## 十格状态条（我的世界式）：每格 10 滴，格内再按百分比横向填——
-## 3 滴 = 一格 30%，6.5 滴 = 65%，切线右边就不亮。
-## 血 = 心形，饥饿 = 鸡腿，口渴 = 水滴，体温 = 火苗：四种形状同一套画法。
-##
-## 形状不用像素方块：这游戏是低多边形，20 段折线的「低模形」和场景同一套语言，
-## 也比像素图在 0.8 缩放 + 1600×900 下少糊一档。心按左右两半画，两半各自是凸
-## 多边形（直接 draw_colored_polygon 不会被三角化失败吃掉），中间那条 x=0 的缝重合；
-## 其余形状拆成一两块凸多边形，各自描边——骨头压在肉上的那道线正好当关节。
-##
-## 底色（空心）永远画满：空的格子也要看得出形状，才知道自己丢了几格。
-class CellRow extends Control:
-	const CELLS := 10
-	const CELL := 28.0
-	const ICON_W := 24.0
-	const ICON_H := 21.0
-	const HEART_SCALE := 0.82
-	const STEPS := 20
-	const ROW_W := 280.0
-	const ROW_H := 30.0
-	const SHAPE_HEART := 0
-	const SHAPE_FOOD := 1
-	const SHAPE_WATER := 2
-	const SHAPE_FIRE := 3
-	# 颜色就是 sRGB 数值，直接交给 draw_* —— 实拍标定过：Color(0.78,0.15,0.14)
-	# 输出正好 (199,38,36)，再套 srgb_to_linear() 反而会掉到 (145,5,4)。
-	const C_FULL_S := Color(0.780, 0.150, 0.140)
-	const C_LOW_S := Color(0.900, 0.330, 0.150)
-	const C_EMPTY_S := Color(0.230, 0.062, 0.058)
-	const C_FOOD_S := Color(0.640, 0.265, 0.195)
-	const C_SEAR_S := Color(0.275, 0.105, 0.080)
-	const C_FAT_S := Color(0.945, 0.835, 0.705)
-	const C_FOOD_EMPTY_S := Color(0.140, 0.070, 0.058)
-	const C_FIRE_CORE_S := Color(1.0, 0.800, 0.420)
-	const C_WATER_S := Color(0.235, 0.560, 0.665)
-	const C_WATER_EMPTY_S := Color(0.050, 0.100, 0.125)
-	const C_FIRE_S := Color(0.885, 0.390, 0.120)
-	const C_FIRE_EMPTY_S := Color(0.190, 0.080, 0.045)
-	const C_RIM_S := Color(0.055, 0.020, 0.018)
-	const C_GLOSS_S := Color(1.0, 0.62, 0.55)
-	const C_FOOD_GLOSS_S := Color(1.0, 0.88, 0.66)
-	const C_WATER_GLOSS_S := Color(0.72, 0.94, 1.0)
-	const C_FIRE_GLOSS_S := Color(1.0, 0.82, 0.58)
-	var shape := SHAPE_HEART
+## 状态读数（数字优先）：一行 = 图标 + 名称 + 大号数字 + 6 px 进度条。
+## 旧的「十格心 / 十条面包」撤掉：100 血要数十颗心，一眼读不出还剩多少；
+## 改成「100」+ 一根条，数字给精确值、条给余量，两者不重复。
+class StatReadout extends Control:
+	const W := 268.0
+	const H := 38.0
+	const BAR_W := 238.0
+	const BAR_H := 6.0
+	var title := "生命"
+	var icon_file := "heart"
+	var tint := Color(0.678, 0.157, 0.137, 1.0)
 	var value := 100.0
 	var max_value := 100.0
 	var flash := 0.0
+	var _val: Label
+	var _fill: Panel
+	var _track: Panel
 
-	func _heart_pt(cx: float, cy: float, w: float, h: float, t: float) -> Vector2:
-		# 经典心形参数方程：x = sin³t，y = 13cos t − 5cos2t − 2cos3t − cos4t。
-		# y 的取值范围是 [−17, 5]，归一化到 [0, 1] 再贴进 24×21 的格子。
-		var hx := pow(sin(t), 3.0)
-		var hy := 13.0 * cos(t) - 5.0 * cos(2.0 * t) - 2.0 * cos(3.0 * t) - cos(4.0 * t)
-		var ny := (5.0 - hy) / 22.0
-		return Vector2(cx + hx * w * 0.5, cy - h * 0.5 + ny * h)
+	func _ready() -> void:
+		size = Vector2(W, H)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var tex: Texture2D = load("res://assets/ui/stat3d/glyph_%s.png" % icon_file)
+		if tex != null:
+			var icon := TextureRect.new()
+			# 先关掉「最小尺寸 = 贴图原尺寸」，再定 22×22；顺序反了会被贴图撑大。
+			icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			icon.texture = tex
+			icon.position = Vector2(0, 2)
+			icon.size = Vector2(28, 28)
+			icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			add_child(icon)
+		var nm := UITheme.make_label(title, UITheme.FS_TINY, UITheme.INK_MUTED)
+		nm.position = Vector2(30, 1)
+		nm.size = Vector2(100, 20)
+		add_child(nm)
+		_val = UITheme.make_label("%d" % roundi(value), 26, tint)
+		_val.position = Vector2(W - 104, -4)
+		_val.size = Vector2(104, 32)
+		_val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_val.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		add_child(_val)
+		_track = Panel.new()
+		_track.position = Vector2(30, 27)
+		_track.size = Vector2(BAR_W, BAR_H)
+		_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_track.add_theme_stylebox_override("panel", UITheme.track_style())
+		add_child(_track)
+		_fill = Panel.new()
+		_fill.position = Vector2.ZERO
+		_fill.size = Vector2(BAR_W * clampf(value / max_value, 0.0, 1.0), BAR_H)
+		_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_fill.add_theme_stylebox_override("panel",
+				UITheme.flat(tint, Color(tint.r, tint.g, tint.b, 0.55), 1, 0))
+		_track.add_child(_fill)
 
-	## 半颗心：t 在 (0, π) 是右半（x>0），(π, 2π) 是左半。两半各自凸，接缝在 x=0。
-	func _half(cx: float, cy: float, w: float, h: float, right: bool) -> PackedVector2Array:
-		var pts := PackedVector2Array()
-		for k in range(STEPS + 1):
-			var t := PI * float(k) / float(STEPS)
-			if not right:
-				t += PI
-			pts.append(_heart_pt(cx, cy, w, h, t))
-		return pts
+	func set_value(v: float, flash_on_drop: bool = false) -> void:
+		if flash_on_drop and v < value - 0.01:
+			flash = 0.18
+		value = clampf(v, 0.0, max_value)
+		if _val == null:
+			return
+		_val.text = "%d" % roundi(value)
+		_fill.size = Vector2(BAR_W * (value / max_value), BAR_H)
 
-	## 凸多边形按 x ≤ xmax 切一刀（Sutherland–Hodgman 的半平面特例）。
-	func _clip_x(pts: PackedVector2Array, xmax: float) -> PackedVector2Array:
-		var out := PackedVector2Array()
-		var n := pts.size()
-		for i in range(n):
-			var a := pts[i]
-			var b := pts[(i + 1) % n]
-			var ain := a.x <= xmax
-			var bin := b.x <= xmax
-			if ain:
-				out.append(a)
-			if ain != bin:
-				var t := (xmax - a.x) / (b.x - a.x)
-				out.append(a + (b - a) * t)
-		return out
-
-	## 折线按 x 裁：高光、面包割口都要跟着填充线走，否则空着的那半格上会留下亮痕。
-	func _clip_line(pts: PackedVector2Array, xmax: float) -> PackedVector2Array:
-		var out := PackedVector2Array()
-		for i in range(pts.size() - 1):
-			var a := pts[i]
-			var b := pts[i + 1]
-			var ain := a.x <= xmax
-			var bin := b.x <= xmax
-			if ain:
-				out.append(a)
-			if ain != bin:
-				var t := (xmax - a.x) / (b.x - a.x)
-				out.append(a + (b - a) * t)
-		if pts.size() > 0 and pts[pts.size() - 1].x <= xmax:
-			out.append(pts[pts.size() - 1])
-		return out
-
-	func _empty_color() -> Color:
-		match shape:
-			SHAPE_FOOD:
-				return C_FOOD_EMPTY_S
-			SHAPE_WATER:
-				return C_WATER_EMPTY_S
-			SHAPE_FIRE:
-				return C_FIRE_EMPTY_S
-		return C_EMPTY_S
-
-	func _fill_color() -> Color:
-		match shape:
-			SHAPE_FOOD:
-				return C_FOOD_S
-			SHAPE_WATER:
-				return C_WATER_S
-			SHAPE_FIRE:
-				return C_FIRE_S
-		return C_FULL_S
-
-	func _gloss_color() -> Color:
-		match shape:
-			SHAPE_FOOD:
-				return C_FOOD_GLOSS_S
-			SHAPE_WATER:
-				return C_WATER_GLOSS_S
-			SHAPE_FIRE:
-				return C_FIRE_GLOSS_S
-		return C_GLOSS_S
-
-	## 单位坐标（0..1 的方格）→ 像素。v 从上往下，0 是图标顶。
-	func _u(cx: float, cy: float, w: float, h: float, u: float, v: float) -> Vector2:
-		return Vector2(cx + (u - 0.5) * w, cy + (v - 0.5) * h)
-
-	## 饥饿：一块牛排。宽扁肉块 + 底边一道奶白油边 + 两道割纹；
-	## 没有细杆和骨节，24px 下不会退化成餐具。
-	func _food_parts(cx: float, cy: float, w: float, h: float) -> Array[PackedVector2Array]:
-		var slab := PackedVector2Array()
-		for p in [[0.12, 0.25], [0.30, 0.21], [0.50, 0.20], [0.70, 0.21], [0.86, 0.25],
-				[0.92, 0.35], [0.93, 0.49], [0.90, 0.63], [0.82, 0.73], [0.66, 0.78],
-				[0.48, 0.79], [0.30, 0.76], [0.16, 0.71], [0.09, 0.61], [0.08, 0.47],
-				[0.09, 0.33]]:
-			slab.append(_u(cx, cy, w, h, float(p[0]), float(p[1])))
-		return [slab]
-
-	func _water_part(cx: float, cy: float, w: float, h: float) -> PackedVector2Array:
-		var pts := PackedVector2Array()
-		for p in [[0.50, 0.03], [0.60, 0.16], [0.70, 0.30], [0.78, 0.44], [0.83, 0.58],
-				[0.84, 0.68], [0.80, 0.79], [0.72, 0.87], [0.61, 0.93], [0.50, 0.95],
-				[0.39, 0.93], [0.28, 0.87], [0.20, 0.79], [0.16, 0.68], [0.17, 0.58],
-				[0.22, 0.44], [0.30, 0.30], [0.40, 0.16]]:
-			pts.append(_u(cx, cy, w, h, float(p[0]), float(p[1])))
-		return pts
-
-	## 火苗：单舌外焰，内焰单独画（不描边）。24px 下靠这层亮芯才读成火。
-	func _fire_parts(cx: float, cy: float, w: float, h: float) -> Array[PackedVector2Array]:
-		var outer := PackedVector2Array()
-		for p in [[0.56, 0.02], [0.71, 0.14], [0.83, 0.28], [0.92, 0.44], [0.92, 0.58],
-				[0.83, 0.70], [0.68, 0.80], [0.50, 0.86], [0.29, 0.84], [0.14, 0.76],
-				[0.08, 0.64], [0.20, 0.58], [0.26, 0.46], [0.35, 0.28], [0.44, 0.12]]:
-			outer.append(_u(cx, cy, w, h, float(p[0]), float(p[1])))
-		return [outer]
-
-	func _fire_core(cx: float, cy: float, w: float, h: float) -> PackedVector2Array:
-		var pts := PackedVector2Array()
-		for p in [[0.50, 0.33], [0.60, 0.43], [0.64, 0.56], [0.60, 0.67], [0.50, 0.73],
-				[0.40, 0.67], [0.36, 0.56], [0.40, 0.43]]:
-			pts.append(_u(cx, cy, w, h, float(p[0]), float(p[1])))
-		return pts
-
-	func _gloss(cx: float, cy: float, w: float, h: float) -> PackedVector2Array:
-		var pts := PackedVector2Array()
-		var seg: Array = []
-		match shape:
-			SHAPE_FOOD:
-				seg = [[0.17, 0.38], [0.27, 0.30]]
-			SHAPE_WATER:
-				seg = [[0.38, 0.36], [0.45, 0.26]]
-			SHAPE_FIRE:
-				seg = [[0.36, 0.30], [0.43, 0.18]]
-		for p in seg:
-			pts.append(_u(cx, cy, w, h, float(p[0]), float(p[1])))
-		return pts
-
-	func _draw_heart(cx: float, cy: float, f: float, col: Color) -> void:
-		# 心形本身比其它三样显「满」，按比例缩一圈；格子间距不变，读起来才和火苗/水滴同重量。
-		var w := ICON_W * HEART_SCALE
-		var h := ICON_H * HEART_SCALE
-		var left := _half(cx, cy, w, h, false)
-		var right := _half(cx, cy, w, h, true)
-		var empty := _empty_color()
-		var rim := C_RIM_S
-		rim.a = 0.98
-		# 空底：两半拼成一颗完整的暗红心，轮廓靠描边收口。
-		draw_colored_polygon(left, empty)
-		draw_colored_polygon(right, empty)
-		if f > 0.002:
-			var cut := cx - w * 0.5 + w * clampf(f, 0.0, 1.0)
-			var lp := _clip_x(left, cut)
-			if lp.size() >= 3:
-				draw_colored_polygon(lp, col)
-			if cut >= cx:
-				var rp := _clip_x(right, cut)
-				if rp.size() >= 3:
-					draw_colored_polygon(rp, col)
-			# 左上内缘一道亮线：有心跳的塑料感才不像印在屏幕上的贴纸。
-			# 位置必须落在左瓣的「上内沿」（t≈1.55π–1.83π）：贴着轮廓画会被后描的
-			# 外框盖住，画在 t≈1.0π 一带又跑到下缘去了——上一版就是这么白画的。
-			if f > 0.70:
-				var g := PackedVector2Array()
-				for k in range(3):
-					g.append(_heart_pt(cx, cy, w * 0.70, h * 0.70, PI * (1.63 + 0.065 * float(k))))
-				var gl := C_GLOSS_S
-				gl.a = 0.52
-				draw_polyline(g, gl, 1.3)
-		# 轮廓：整颗心的外沿描一遍，两半共用的中线不描（否则心被劈成两半）。
-		var rim_pts := PackedVector2Array()
-		for k in range(STEPS * 2):
-			rim_pts.append(_heart_pt(cx, cy, w, h, TAU * float(k) / float(STEPS * 2)))
-		draw_polyline(rim_pts, rim, 1.2)
-
-	func _draw_parts(cx: float, cy: float, f: float, col: Color) -> void:
-		var w := ICON_W
-		var h := ICON_H
-		var parts: Array[PackedVector2Array] = []
-		var cols: Array[Color] = []
-		match shape:
-			SHAPE_FOOD:
-				parts = _food_parts(cx, cy, w, h)
-				cols = [C_FOOD_S]
-			SHAPE_WATER:
-				parts = [_water_part(cx, cy, w, h)]
-				cols = [col]
-			SHAPE_FIRE:
-				parts = _fire_parts(cx, cy, w, h)
-				cols = [col]
-		var empty := _empty_color()
-		var rim := C_RIM_S
-		rim.a = 0.98
-		# 先铺满所有空心块，再统一填色：骨头压在肉上时，填充不会反过来盖住骨头。
-		for p in parts:
-			draw_colored_polygon(p, empty)
-		if f > 0.002:
-			var cut := cx - w * 0.5 + w * clampf(f, 0.0, 1.0)
-			for i in parts.size():
-				var q := _clip_x(parts[i], cut)
-				if q.size() >= 3:
-					draw_colored_polygon(q, cols[mini(i, cols.size() - 1)])
-			if f > 0.70:
-				var g := _gloss(cx, cy, w, h)
-				var gcut := _clip_line(g, cut)
-				if gcut.size() >= 2:
-					var gl := _gloss_color()
-					gl.a = 0.48
-					draw_polyline(gcut, gl, 1.6)
-			if shape == SHAPE_FOOD:
-				# 底边油边 + 两道割纹：奶油色贴着下沿走，深色斜杠压在上半。
-				var fat := C_FAT_S
-				fat.a = 0.90
-				var band := _clip_line(PackedVector2Array([
-					_u(cx, cy, w, h, 0.18, 0.63),
-					_u(cx, cy, w, h, 0.32, 0.70),
-					_u(cx, cy, w, h, 0.48, 0.735),
-					_u(cx, cy, w, h, 0.62, 0.725),
-					_u(cx, cy, w, h, 0.74, 0.66),
-				]), cut)
-				if band.size() >= 2:
-					draw_polyline(band, fat, 1.7)
-				var sear := C_SEAR_S
-				for q in [[0.28, 0.34, 0.40, 0.44], [0.52, 0.30, 0.64, 0.40]]:
-					var seg := _clip_line(PackedVector2Array([
-						_u(cx, cy, w, h, float(q[0]), float(q[1])),
-						_u(cx, cy, w, h, float(q[2]), float(q[3])),
-					]), cut)
-					if seg.size() >= 2:
-						draw_polyline(seg, sear, 1.2)
-		for p in parts:
-			var closed := p.duplicate()
-			closed.append(p[0])
-			draw_polyline(closed, rim, 1.4)
-		# 内焰最后补：不描边、不铺空底，只按填充线裁一块亮芯。
-		if shape == SHAPE_FIRE and f > 0.002:
-			var cut2 := cx - w * 0.5 + w * clampf(f, 0.0, 1.0)
-			var core := _clip_x(_fire_core(cx, cy, w, h), cut2)
-			if core.size() >= 3:
-				draw_colored_polygon(core, C_FIRE_CORE_S)
-
+	## 受击白闪：只在条上盖一层会衰减的亮纸，不重画整行。
 	func _draw() -> void:
-		var total := clampf(value / maxf(max_value, 1.0), 0.0, 1.0)
-		var per := maxf(max_value, 1.0) / float(CELLS)
-		var col := _fill_color()
-		# 低血呼吸只给心：其余三项见底时格子已经全空，不需要再闪。
-		if shape == SHAPE_HEART and total <= 0.25:
-			var ph := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.0055)
-			col = C_LOW_S.lerp(C_FULL_S, 0.25 + 0.30 * ph)
 		if flash > 0.0:
-			col = col.lerp(Color(1.0, 0.86, 0.82), clampf(flash / 0.18, 0.0, 1.0) * 0.40)
-		var cy := size.y * 0.5
-		for i in range(CELLS):
-			var f := clampf((value - per * float(i)) / per, 0.0, 1.0)
-			var cx := CELL * (float(i) + 0.5)
-			if shape == SHAPE_HEART:
-				_draw_heart(cx, cy, f, col)
-			else:
-				_draw_parts(cx, cy, f, col)
+			var w := BAR_W * (value / max_value)
+			draw_rect(Rect2(Vector2(30, 27), Vector2(w, BAR_H)),
+					Color(1.0, 0.94, 0.82, clampf(flash / 0.18, 0.0, 1.0) * 0.65), true)
 
 ## 格子内沿：槽底靠光源的那两侧（下、右）各一道 1px 假亮线，把格子写成"挖出来的孔"。
 ## StyleBox 四边只能同色，所以单开一层只画两条边。lit 是选中态：孔被铜光照得更亮。
@@ -546,12 +314,6 @@ const CRAFT_ROW := 26.0
 ## （全工程没有 MOUSE_MODE_CAPTURED），却只能按键。这几个按钮把页面直接摆到鼠标上，
 ## 键位照旧，两条路都能走。文案用页面名而不是「手册」，因为点下去是翻到那一页。
 ## 制作页已从手册里撤掉（就地制作面板 G 顶替），这里不再有 K。
-const HB_ENTRIES := [
-	["背包", "bag", "I"],
-	["图鉴", "catalog", "J"],
-	["角色", "character", "P"],
-]
-var _hb_row: HBoxContainer = null
 
 var _inv: Node = null
 var _interactor: Node = null
@@ -572,20 +334,15 @@ var _last_view := -1
 ## 两个角标。右上只剩两行裸字（季节时刻 + 生态区），左上任务板是 Panel。
 var _top_left: Control = null
 var _top_right: Control = null
-var _last_vw := -1.0
-## 背包格子面板（I 键开关）
-var _panel: Control = null
+## （旧 HUD 背包面板已删：I 键由 MenuUI 的角色页接管，这里不再留第二套背包。）
+
 var _panel_bg: Panel = null
 var _panel_rule: ColorRect = null
-var _panel_title: Label = null
-var _panel_grid: GridContainer = null
 var _close_hint: Label = null
-var _panel_open := false
 ## 每格 [底板 ColorRect, 名称 Label, 数量 Label]
-var _slots: Array = []
 var _counts_cache: Dictionary = {}
 
-## 十格状态条：key → CellRow（hp / hunger / thirst）。
+## 状态读数：key → StatReadout（hp / hunger / thirst）。
 ## 三条坐在九格工具条正上方，不垫任何底板（需求原话「无需底栏」）。
 ## 体温不再用十格条，改到右上角独立温度计。
 var _gauges := {}
@@ -636,6 +393,9 @@ var _stat_poll := 0.0
 ## 玩家采了木头和燧石，永远造不出石斧，MVP 的「造斧砍树」整条线断在这里。
 ## 面板里每一行 = 一个配方，材料够的亮、不够的暗，方向键/数字键选、回车造。
 var _craft_panel: Control = null
+## 配方超过一屏：改成滚动列表，标题/键位固定在顶部，滚轮与键盘都能用。
+var _craft_scroll: ScrollContainer = null
+var _craft_box: VBoxContainer = null
 var _craft_rows: Array = []
 var _craft_open := false
 var _craft_sel := 0
@@ -684,7 +444,6 @@ func _ready() -> void:
 	# 键位行的宽度是按字体量的，而建节点那一刻中文字体回退还没生效，
 	# 量出来的宽度偏小 —— 右对齐时最后两个 chip 会顶出屏幕。
 	# 等一帧让字体落定，再按真实宽度重排一次。
-	_layout_hint.call_deferred()
 
 ## 绑定 survival / quest / tools / building。
 ## 这些节点可能比 HUD 晚一帧进树（world.tscn 的子节点顺序），
@@ -726,6 +485,7 @@ func _build() -> void:
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_root)
+	_root.theme = UITheme.make_theme()
 
 	# 低血暗角垫在所有 HUD 元素下面：它是屏幕效果，不该盖住文字。
 	_build_vignette()
@@ -758,7 +518,7 @@ func _build() -> void:
 	# 十字：两条 2px 短线 + 中心点。用 ColorRect 而不是贴图，省掉一个资源依赖。
 	for d in [[Vector2(8, 0), Vector2(2, 10)], [Vector2(0, 8), Vector2(10, 2)]]:
 		var bar := ColorRect.new()
-		bar.color = Color(1, 1, 1, 0.82)
+		bar.color = Color(0.145, 0.118, 0.082, 0.72)
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bar.size = d[1]
 		bar.position = d[0]
@@ -860,7 +620,7 @@ func _build() -> void:
 	# 单独一行而不是复用准星提示：提示那一行每帧被交互文本覆盖，
 	# 濒死警告放进去会「鼠标一移到树上就没了」，正好在玩家最需要看的时候消失。
 	_warn_pill = _mk_pill("WarnPill", Control.PRESET_CENTER_BOTTOM, 0, DY_WARN, C_WARN_EDGE)
-	_warn = _mk_label("", FS_BODY, Color(1.0, 0.62, 0.42, 0.96))
+	_warn = _mk_label("", FS_BODY, UITheme.WARMTH)
 	_warn.name = "Warn"
 	_warn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_warn.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -871,7 +631,7 @@ func _build() -> void:
 	# 独立一行而不是并进 _warn：两者会同时成立（在火边烤着肉、同时快饿死），
 	# 共用一行就会互相覆盖，正好在最需要看清进度的时候。
 	_cook_pill = _mk_pill("CookPill", Control.PRESET_CENTER_BOTTOM, 0, DY_COOK, C_PANEL_EDGE)
-	_cook_line = _mk_label("", FS_BODY, Color(1.0, 0.84, 0.56, 0.94))
+	_cook_line = _mk_label("", FS_BODY, UITheme.BRASS)
 	_cook_line.name = "Cook"
 	_cook_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_cook_line.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -883,7 +643,7 @@ func _build() -> void:
 	# 视线本来就盯着准星附近，跑去看左下角那行 12px 的操作说明是不现实的。
 	# 不能和 _warn 共用一行：两者会同时成立（快饿死时还想造东西）。
 	_notice_pill = _mk_pill("NoticePill", Control.PRESET_CENTER_BOTTOM, 0, DY_NOTICE, C_PANEL_EDGE)
-	_notice_line = _mk_label("", FS_BODY, Color(1.0, 0.92, 0.72, 0.96))
+	_notice_line = _mk_label("", FS_BODY, UITheme.INK_SOFT)
 	_notice_line.name = "Notice"
 	_notice_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_notice_line.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -891,114 +651,14 @@ func _build() -> void:
 	_notice_pill.visible = false
 
 	# ---- 底栏右侧：手册入口（不再有常驻键位表）----
-	_build_handbook_entry()
-
-	_build_panel()
 	_build_craft_panel()
 	_build_chest_panel()
 	# 死亡遮罩必须是 _root 的最后一个子节点，才能压住上面所有常驻 UI。
 	_build_death()
-	# 调试/截图用：启动即展开背包面板（`-- --bag`）。正式玩法仍用 I 键开关，
-	# 这个开关只影响首帧，方便自动截图核对排版。
-	if "--bag" in OS.get_cmdline_user_args():
-		_toggle_panel()
 	# 同上，制作面板的截图开关
 	if "--craft" in OS.get_cmdline_user_args():
 		_toggle_craft()
 
-## 手册入口行的位置只管自己：常驻键位表已删，这里不再有第二行要拼。
-func _layout_hint() -> void:
-	_layout_handbook_entry()
-func _build_handbook_entry() -> void:
-	_hb_row = HBoxContainer.new()
-	_hb_row.name = "HandbookEntry"
-	_hb_row.add_theme_constant_override("separation", 6)
-	_hb_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_root.add_child(_hb_row)
-
-	for e in HB_ENTRIES:
-		var page := String(e[0])
-		var key := String(e[2])
-		var kw := _text_w(key, FS_LABEL)
-		# 宽度按「页名 + 键位」自己算：4 个按钮高度统一 18、宽度跟着字走。
-		var bw := 8.0 + _text_w(page, FS_LABEL) + 6.0 + kw + 8.0
-		var b := Button.new()
-		b.name = "HB_" + String(e[1])
-		# 页名与键位分两级：页名是正文色、键位压到说明色。
-		# 四个按钮 + 底下一排键位一共 8 个 11px 的字，全用一个亮度就分不出谁是键。
-		b.text = page
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.focus_mode = Control.FOCUS_NONE
-		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		b.custom_minimum_size = Vector2(bw, 18)
-		b.add_theme_font_size_override("font_size", FS_LABEL)
-		b.add_theme_color_override("font_color", C_BODY)
-		b.add_theme_color_override("font_hover_color", C_EMPH)
-		b.add_theme_color_override("font_pressed_color", C_EMPH)
-		b.add_theme_stylebox_override("normal", _sb_hb(false))
-		b.add_theme_stylebox_override("hover", _sb_hb(true))
-		b.add_theme_stylebox_override("pressed", _sb_hb(true))
-		b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-		b.pressed.connect(_open_handbook.bind(String(e[1])))
-		_hb_row.add_child(b)
-
-		# 键位字母贴在按钮右内沿：页名左对齐，键位右对齐，中间留白自然拉开。
-		var kl := _mk_label(key, FS_LABEL, C_LABEL)
-		kl.position = Vector2(bw - 8.0 - kw, 0.0)
-		kl.size = Vector2(kw, 18)
-		kl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		kl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		kl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(kl)
-
-## 入口按钮底样：底栏同一种板切下来的一小片 —— 同一份不透明底色、同一道 1px 板沿、
-## 同一个零圆角。悬停换成「当前格」那档亮底 + 暖金边，和九格选中态同一套语言。
-func _sb_hb(hi: bool) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	# 常态是「一片细铜框」而不是「一格格子」：底透明、只有一道 1px 铜边。
-	# 四块实心暗块贴成一排，会成为全屏唯一的圆角矩形，和九格/任务板都不同族。
-	# 悬停才把底填亮 —— 那时它才需要「我是可以点的那一个」。
-	sb.bg_color = C_CELL_ON if hi else Color(0.020, 0.018, 0.014, 0.34)
-	sb.set_corner_radius_all(0)
-	sb.set_border_width_all(1)
-	sb.border_color = Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.92) if hi \
-		else Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.42)
-	sb.content_margin_left = 8.0
-	sb.content_margin_right = 8.0
-	sb.content_margin_top = 2.0
-	sb.content_margin_bottom = 2.0
-	return sb
-
-## 入口行位置：优先塞进底栏右侧那块空地（x 在底栏右沿之外），塞不下时
-## 整行抬到底栏上方 —— 和键位行同一套夹取逻辑，1280 下不许压到底栏。
-func _layout_handbook_entry() -> void:
-	if _hb_row == null:
-		return
-	var vw := _viewport_w()
-	if vw <= 1.0:
-		vw = 1600.0
-	var need := _hb_row.get_combined_minimum_size().x
-	if need <= 1.0:
-		need = 250.0
-	var side := (vw - BAR_W) * 0.5 - 18.0
-	# 两行同一个网格：入口行 18 高、键位行 18 高，行距 8，两行右沿都在 -18。
-	# 底行（键位）压着底栏下沿（BAR_DY），入口行正好坐在它上方 8px。
-	var dy := BAR_DY - 18.0 - 8.0
-	if need > side:
-		dy = BAR_DY - BAR_H - 34.0 - 30.0
-	_place(_hb_row, Control.PRESET_BOTTOM_RIGHT, -18, dy, Vector2(need, 18))
-
-## 点入口 = 开手册那一页。背包面板（I 的旧弹窗）开着时先收掉，
-## 免得两层物品栏叠在一起。
-func _open_handbook(page: String) -> void:
-	if _panel_open:
-		close_bag()
-	var p := get_parent()
-	if p == null or not p.has_node("MenuUI"):
-		return
-	var menu := p.get_node("MenuUI")
-	if menu != null and menu.has_method("open_page"):
-		menu.call("open_page", page)
 
 ## 制作面板（G 键）：列出 tools.gd 的全部配方，材料够的亮、不够的暗。
 ## 不加鼠标点选——项目里所有面板都是键盘操作，HUD 一直是 MOUSE_FILTER_IGNORE，
@@ -1032,13 +692,27 @@ func _build_craft_panel() -> void:
 	title.size = Vector2(300, 28)
 	_craft_panel.add_child(title)
 
-	var close := _mk_label("[G] 关闭   [↑↓] 选择   [回车] 制作", FS_BODY,
-		C_LABEL)
+	var close := UIWidgets.key_hints([["G", "关闭"], ["↑↓", "选择"], ["回车", "制作"]], 12)
 	close.name = "Close"
-	close.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	close.position = Vector2(CRAFT_W - 20.0 - 300.0, 16)
-	close.size = Vector2(300, 20)
+	close.position = Vector2(CRAFT_W - 20.0 - close.get_combined_minimum_size().x, 16)
 	_craft_panel.add_child(close)
+
+	_craft_scroll = ScrollContainer.new()
+	_craft_scroll.name = "Scroll"
+	_craft_scroll.position = Vector2(16, 48)
+	_craft_scroll.size = Vector2(CRAFT_W - 32.0, 10)
+	_craft_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_craft_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_craft_scroll.follow_focus = true
+	_craft_scroll.mouse_filter = Control.MOUSE_FILTER_STOP
+	UITheme.style_scroll(_craft_scroll)
+	_craft_panel.add_child(_craft_scroll)
+
+	_craft_box = VBoxContainer.new()
+	_craft_box.name = "Rows"
+	_craft_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_craft_box.add_theme_constant_override("separation", 2)
+	_craft_scroll.add_child(_craft_box)
 
 	_craft_panel.size = Vector2(CRAFT_W, 10)
 	_place(_craft_panel, Control.PRESET_CENTER, 0, 0, Vector2(CRAFT_W, 10))
@@ -1068,8 +742,12 @@ func _build_chest_panel() -> void:
 	close.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	close.add_theme_font_size_override("font_size", FS_BODY)
 	close.add_theme_color_override("font_color", C_LABEL)
-	close.add_theme_stylebox_override("normal", _sb_track())
-	close.add_theme_stylebox_override("hover", _sb_key())
+	close.add_theme_stylebox_override("normal", UITheme.flat(UITheme.PAPER_3, UITheme.CARD_EDGE,
+			UITheme.RADIUS_SM))
+	close.add_theme_stylebox_override("hover", UITheme.flat(UITheme.HOVER_BG, UITheme.BRASS,
+			UITheme.RADIUS_SM))
+	close.add_theme_stylebox_override("pressed", UITheme.flat(UITheme.PRESS_BG, UITheme.BRASS,
+			UITheme.RADIUS_SM))
 	close.pressed.connect(_close_chest)
 	_chest_panel.add_child(close)
 
@@ -1186,8 +864,17 @@ func _mk_chest_button(text: String, pos: Vector2, w: float) -> Button:
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.add_theme_font_size_override("font_size", FS_EMPH)
 	b.add_theme_color_override("font_color", C_BODY)
-	b.add_theme_stylebox_override("normal", _sb_track())
-	b.add_theme_stylebox_override("hover", _sb_key())
+	b.add_theme_color_override("font_hover_color", C_EMPH)
+	b.add_theme_color_override("font_pressed_color", C_GOLD)
+	# 行是「一条可点的纸行」：常态只有一道底边，悬停才铺浅底，不再是一排深条。
+	var normal := UITheme.flat(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0)
+	normal.border_width_bottom = 1
+	normal.border_color = UITheme.RULE_INK
+	b.add_theme_stylebox_override("normal", normal)
+	b.add_theme_stylebox_override("hover",
+			UITheme.flat(UITheme.HOVER_BG, Color(0, 0, 0, 0), UITheme.RADIUS_SM))
+	b.add_theme_stylebox_override("pressed",
+			UITheme.flat(UITheme.PRESS_BG, Color(0, 0, 0, 0), UITheme.RADIUS_SM))
 	return b
 
 func _on_chest_take(kind: String) -> void:
@@ -1231,11 +918,27 @@ func _refresh_craft() -> void:
 		var owned := false
 		if _tools.has_method("has_tool"):
 			owned = bool(_tools.call("has_tool", id))
-		var line := _mk_label("", FS_EMPH, C_BODY)
+		# 鼠标也能造：每一行本身就是按钮，悬停出浅底，点击 = 选中 + 回车。
+		# 键盘操作（↑↓ / 回车）保持不变，两条路走同一个 _craft_selected()。
+		var line := Button.new()
+		line.focus_mode = Control.FOCUS_NONE
+		line.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		line.name = "Row%d" % idx
-		line.position = Vector2(20, 48 + idx * CRAFT_ROW)
-		line.size = Vector2(CRAFT_W - 40, 22)
-		_craft_panel.add_child(line)
+		line.custom_minimum_size = Vector2(CRAFT_W - 56.0, 26)
+		line.add_theme_font_size_override("font_size", FS_EMPH)
+		line.add_theme_color_override("font_color", C_BODY)
+		line.add_theme_color_override("font_hover_color", C_EMPH)
+		line.add_theme_color_override("font_pressed_color", C_GOLD)
+		line.add_theme_stylebox_override("normal",
+				UITheme.flat(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0))
+		line.add_theme_stylebox_override("hover", UITheme.flat(UITheme.HOVER_BG,
+				Color(0, 0, 0, 0), UITheme.RADIUS_SM))
+		line.add_theme_stylebox_override("pressed", UITheme.flat(UITheme.PRESS_BG,
+				Color(0, 0, 0, 0), UITheme.RADIUS_SM))
+		line.pressed.connect(func() -> void:
+			_craft_sel = idx
+			_craft_selected())
+		_craft_box.add_child(line)
 
 		var zh := String(def.get("name", id))
 		var cost: Dictionary = def.get("cost", {})
@@ -1264,25 +967,30 @@ func _refresh_craft() -> void:
 			body = "%s   （已有）" % zh
 			line.add_theme_color_override("font_color", C_DIM)
 		elif need_bench and not bench_ok:
-			line.add_theme_color_override("font_color", Color(0.66, 0.70, 0.86, 0.76))
+			line.add_theme_color_override("font_color", UITheme.THIRST)
 		elif not can:
-			line.add_theme_color_override("font_color", Color(0.68, 0.62, 0.58, 0.72))
+			line.add_theme_color_override("font_color", UITheme.DISABLED_TEXT)
 		# 选中行加箭头前缀：不加高亮的话，↑↓ 按下去看不出选中了哪个，
 		# 按回车造出来的是凭空出现的东西
 		if idx == _craft_sel:
 			body = "▶ " + body
 			if not owned:
 				line.add_theme_color_override("font_color",
-					Color(1.0, 0.94, 0.74, 0.98))
+					C_EMPH)
 		line.text = body
 		_craft_rows.append(line)
 		idx += 1
-	# 面板高度跟着行数走
-	var h := 48.0 + idx * CRAFT_ROW + 12.0
+	# 面板高度跟着行数走，但最多 640：再多就滚动，不把标题挤出屏幕。
+	var want := 48.0 + float(idx) * 28.0 + 12.0
+	var h := minf(want, 640.0)
 	_place(_craft_panel, Control.PRESET_CENTER, 0, 0, Vector2(CRAFT_W, h))
 	var bg := _craft_panel.get_node_or_null("Bg") as Control
 	if bg != null:
 		bg.size = Vector2(CRAFT_W, h)
+	_craft_scroll.size = Vector2(CRAFT_W - 32.0, h - 60.0)
+	if _craft_sel >= 0 and _craft_sel < _craft_rows.size():
+		var sel: Control = _craft_rows[_craft_sel]
+		_craft_scroll.ensure_control_visible(sel)
 
 ## 站在工作台范围内吗？直接问 tools.gd，不在这里重复算距离——
 ## 两边各算一份的话，玩家可能在面板上看到「可以」，按回车却被拒。
@@ -1459,28 +1167,32 @@ func _build_bottombar() -> void:
 	_belt_panel = bar
 	_build_belt_into(bar, Vector2(COL_BELT, SLOT_Y))
 
-## 三组状态条：血 / 饥饿 / 口渴，坐在九格工具条正上方 10px。
-## 左列血，右列饥饿；口渴单独在左列上一层。体温已移到右上角温度计。
-## 每组 10 格、格内按百分比填；不画底板、不画轨道——裸形状直接坐在世界上。
+## 三条状态读数：血 / 饱食 / 水分，坐在九格工具条正上方。
+## 左列生命，右列饱食；水分单独在左列上一层；体温在右上角温度计。
 func _build_gauges() -> void:
-	var w := CellRow.ROW_W
-	# 两列各 280，中间留 12：左列左沿对齐工具条左沿，右列右沿对齐右沿。
+	var w := StatReadout.W
+	# 两列各 268，中间留 36：左列左沿对齐工具条左沿，右列右沿对齐右沿。
 	var col_dx := (BAR_W - w) * 0.5
-	var row_dy := BAR_DY - BAR_H - 10.0
+	var row_dy := BAR_DY - BAR_H - 12.0
 	var rows := [
-		["hp", CellRow.SHAPE_HEART, -col_dx, row_dy],
-		["hunger", CellRow.SHAPE_FOOD, col_dx, row_dy],
-		["thirst", CellRow.SHAPE_WATER, -col_dx, row_dy - CellRow.ROW_H - 4.0],
+		{"key": "hp", "title": "生命", "icon": "heart", "tint": UITheme.HP,
+			"x": -col_dx, "y": row_dy},
+		{"key": "hunger", "title": "饱食", "icon": "food", "tint": UITheme.HUNGER,
+			"x": col_dx, "y": row_dy},
+		{"key": "thirst", "title": "水分", "icon": "water", "tint": UITheme.THIRST,
+			"x": -col_dx, "y": row_dy - StatReadout.H - 8.0},
 	]
 	for e in rows:
-		var row := CellRow.new()
-		row.name = "Gauge_" + String(e[0])
-		row.shape = int(e[1])
+		var row := StatReadout.new()
+		row.name = "Gauge_" + String(e["key"])
+		row.title = String(e["title"])
+		row.icon_file = String(e["icon"])
+		row.tint = e["tint"] as Color
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.size = Vector2(w, CellRow.ROW_H)
 		_root.add_child(row)
-		_place(row, Control.PRESET_CENTER_BOTTOM, float(e[2]), float(e[3]), Vector2(w, CellRow.ROW_H))
-		_gauges[String(e[0])] = row
+		_place(row, Control.PRESET_CENTER_BOTTOM, float(e["x"]), float(e["y"]),
+				Vector2(w, StatReadout.H))
+		_gauges[String(e["key"])] = row
 
 ## 右上角体温计：数字 + 纵向 30–42℃ 玻璃管。放在小地图正下方，避开时刻/地点两行字。
 func _build_thermometer() -> void:
@@ -1503,15 +1215,15 @@ func _build_thermometer() -> void:
 	thermo.vertical = true
 	thermo.position = Vector2(4, 28)
 	thermo.size = Vector2(76, 220)
-	thermo.label_size = 10
+	thermo.label_size = 12
 	box.add_child(thermo)
 	_temp_thermo = thermo
 
 ## 工具格底：未选中是「板上挖出来的孔」，选中换成被铜光照到的暖炭 + 2px 黄铜框。
 ## 2px 是硬要求：工程整体 0.8 等比缩放，1px 描边落到 0.8px 会糊成一圈灰。
-func _cell_sb(on: bool) -> StyleBoxFlat:
+func _cell_sb(on: bool, hover: bool = false) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = C_CELL_ON if on else C_CELL_BG
+	sb.bg_color = C_CELL_ON if on else (Color(0.925, 0.900, 0.835, 1.0) if hover else C_CELL_BG)
 	# 格子保持直角：圆的是底板，不是格——方格九连排才读得出「槽位」，
 	# 格子再圆就和底板抢造型。
 	sb.set_corner_radius_all(0)
@@ -1532,16 +1244,16 @@ func _cell_sb(on: bool) -> StyleBoxFlat:
 ## 380×78 的不透明深纸压在左上角，比屏上任何东西都重——眼睛先落在「那块黑板」
 ## 上，而不是任务那行字。薄纸只负责把草地压下去一点，字靠 3px 描边站住，
 ## 框靠 QuestFrame 的铜线站住。alpha 由调用方给，缺省 0.30。
-func _sb_card(a := 0.30) -> StyleBoxFlat:
+func _sb_card(a := 0.90) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(C_PANEL_BG.r, C_PANEL_BG.g, C_PANEL_BG.b, a)
-	sb.set_corner_radius_all(0)
+	sb.set_corner_radius_all(UITheme.RADIUS_SM)
 	return sb
 
 func _sb_panel(dense := false) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(C_PANEL_BG.r, C_PANEL_BG.g, C_PANEL_BG.b, 0.96 if dense else C_PANEL_BG.a)
-	sb.set_corner_radius_all(0)
+	sb.bg_color = Color(C_PANEL_BG.r, C_PANEL_BG.g, C_PANEL_BG.b, 0.98 if dense else C_PANEL_BG.a)
+	sb.set_corner_radius_all(UITheme.RADIUS_SM)
 	# 小板一道 1px 板沿（底栏那类大板是 2px）。同一道边线让右上信息板和底栏像同一套板，
 	# 而不是「一块有框的底板 + 一块没框的贴纸」。
 	sb.set_border_width_all(1)
@@ -1551,59 +1263,16 @@ func _sb_panel(dense := false) -> StyleBoxFlat:
 	sb.content_margin_top = 8
 	sb.content_margin_bottom = 8
 	# 影子要短、要贴近：浮层的边界靠影子交代，靠"深一档的底色"交代不出来。
-	sb.shadow_color = Color(0, 0, 0, 0.30 if dense else 0.26)
+	sb.shadow_color = Color(0.145, 0.118, 0.082, 0.22 if dense else 0.16)
 	sb.shadow_size = 10 if dense else 6
 	sb.shadow_offset = Vector2(0, 3)
-	return sb
-
-## 轨道：一条压暗的细槽，不带描边也不带圆角。
-## 原来的 9px 圆角 + 1px 亮边是"玻璃管仪表"，四条并排像调试面板。
-## 现在压成 6px 的实心线，读数靠右侧数字，条只负责"还剩多少"的余光判断。
-func _sb_track() -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = C_TRACK_BG
-	sb.set_corner_radius_all(0)
-	sb.set_border_width_all(0)
-	return sb
-
-## 槽内填充：零圆角实心。和轨道之间留 1px 缝即可。
-func _sb_fill(col: Color) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = col
-	sb.set_corner_radius_all(0)
-	return sb
-
-## 填充顶部高光：已停用（C_HL 的 alpha 为 0）。
-func _sb_hl() -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = C_HL
-	sb.set_corner_radius_all(0)
-	return sb
-
-## 键帽：只留一条下边线，不做小方块。
-## 一屏五个小方块，像给每个键都配了一个按钮；下划线只是"这是键位"，安静得多。
-func _sb_key() -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0, 0, 0, 0)
-	sb.set_corner_radius_all(0)
-	sb.border_width_bottom = 1
-	sb.border_color = Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.45)
-	sb.content_margin_left = 2
-	sb.content_margin_right = 2
-	return sb
-
-## 圆角色点 / 指示灯。
-func _sb_dot(col: Color) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = col
-	sb.set_corner_radius_all(0)
 	return sb
 
 ## 胶囊：圆角 = 高度的一半（_pill_set 里按实际高度回写），左右 14 上下 6。
 func _sb_pill(edge: Color) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.072, 0.064, 0.051, 0.72)
-	sb.set_corner_radius_all(0)
+	sb.bg_color = Color(0.965, 0.941, 0.882, 0.95)
+	sb.set_corner_radius_all(UITheme.RADIUS_SM)
 	sb.border_width_left = 2
 	sb.border_width_top = 0
 	sb.border_width_right = 0
@@ -1613,7 +1282,7 @@ func _sb_pill(edge: Color) -> StyleBoxFlat:
 	sb.content_margin_right = 14
 	sb.content_margin_top = 6
 	sb.content_margin_bottom = 6
-	sb.shadow_color = Color(0, 0, 0, 0.30)
+	sb.shadow_color = Color(0.145, 0.118, 0.082, 0.20)
 	sb.shadow_size = 4
 	sb.shadow_offset = Vector2(0, 2)
 	return sb
@@ -1728,14 +1397,10 @@ func _stat_default(key: String) -> float:
 ## 三条十格条共用一套写入。白闪只给血：饥饿口渴是每分钟掉零点几，
 ## 每次变化都闪一下就等于整排一直在闪，反而看不出「挨打」。
 func _apply_gauge(key: String, v: float, flash_on_drop: bool) -> void:
-	var row: CellRow = _gauges.get(key, null)
+	var row: StatReadout = _gauges.get(key, null)
 	if row == null:
 		return
-	var nv := clampf(v, 0.0, row.max_value)
-	if flash_on_drop and nv < row.value - 0.01:
-		row.flash = 0.18
-	row.value = nv
-	row.queue_redraw()
+	row.set_value(v, flash_on_drop)
 
 func _refresh_zone() -> void:
 	if _zone_line == null or _survival == null:
@@ -1766,7 +1431,7 @@ func _tick_stat_fx(delta: float) -> void:
 	_hurt_pulse = maxf(0.0, _hurt_pulse - delta * 2.2)
 	# 十格条：白闪自己衰减；血低于 25% 时每帧重画，靠心色呼吸提醒（不是 alpha 呼吸）。
 	for k in _gauges:
-		var r: CellRow = _gauges[k]
+		var r: StatReadout = _gauges[k]
 		if r.flash > 0.0:
 			r.flash = maxf(0.0, r.flash - delta)
 			r.queue_redraw()
@@ -1802,12 +1467,11 @@ func _tick_stats() -> void:
 	# 信号不一定补发：读档进来 43 血时不会发 changed，这里每次轮询把四条都校一遍。
 	# 只有数值真变了才重画，0.5s 的空转不留开销。
 	for k in _gauges:
-		var r: CellRow = _gauges[k]
+		var r: StatReadout = _gauges[k]
 		var raw := _float_prop(_survival, String(k), _stat_default(String(k)))
 		var nv := clampf(_gauge_value(String(k), raw), 0.0, r.max_value)
 		if absf(nv - r.value) > 0.01:
-			r.value = nv
-			r.queue_redraw()
+			r.set_value(nv)
 	var wt := _float_prop(_survival, "warmth", 37.0)
 	if absf(wt - _temp_value) > 0.01:
 		_set_temp(wt)
@@ -1844,12 +1508,21 @@ func _build_belt_into(host: Control, origin: Vector2) -> void:
 	var n := order.size()
 	for i in range(n):
 		var id := String(order[i])
-		var p := Panel.new()
+		# 格子本身就是按钮：鼠标点 = 装备这一件，键盘仍走 1-5。
+		# 两种输入落到同一个 tools.equip()，不另起一套「选中」状态。
+		var p := Button.new()
 		p.name = "Slot_" + id
+		p.focus_mode = Control.FOCUS_NONE
 		p.position = origin + Vector2(i * (BELT_SLOT + BELT_GAP), 0)
 		p.size = Vector2(BELT_SLOT, BELT_SLOT)
-		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		p.add_theme_stylebox_override("panel", _cell_sb(false))
+		p.mouse_filter = Control.MOUSE_FILTER_STOP
+		p.tooltip_text = "%s  [%s]" % [_zh(id), String(BELT_HOTKEY.get(id, "-"))]
+		p.add_theme_stylebox_override("normal", _cell_sb(false))
+		p.add_theme_stylebox_override("hover", _cell_sb(false, true))
+		p.add_theme_stylebox_override("pressed", _cell_sb(true))
+		p.pressed.connect(func() -> void:
+			if _tools != null and is_instance_valid(_tools) and _tools.has_method("equip"):
+				_tools.call("equip", id))
 		host.add_child(p)
 		# 槽底内沿：下/右两道 1px 假亮线，格子才像挖出来的孔，而不是贴上去的深方块
 		var inner := SlotInner.new()
@@ -1870,7 +1543,7 @@ func _build_belt_into(host: Control, origin: Vector2) -> void:
 			gl.texture = load(gp) as Texture2D
 		# 取不到贴图就留 null：_tick_belt 判 texture != null，这格永远不亮
 		gl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		gl.modulate = Color(1.0, 0.93, 0.80, 0.24)
+		gl.modulate = Color(0.545, 0.396, 0.153, 0.16)
 		var gm := CanvasItemMaterial.new()
 		gm.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 		gl.material = gm
@@ -1934,13 +1607,15 @@ func _tick_belt() -> void:
 	for id in _belt_slots:
 		var sid := String(id)
 		var slot: Dictionary = _belt_slots[sid]
-		var p: Panel = slot["panel"]
+		var p: Button = slot["panel"]
 		var ic: Control = slot["icon"]
 		var gl: TextureRect = slot.get("glow")
 		var inner: SlotInner = slot.get("inner")
 		var has := bool(_tools.call("has_tool", sid))
 		var on: bool = eq == sid
-		p.add_theme_stylebox_override("panel", _cell_sb(on))
+		p.add_theme_stylebox_override("normal", _cell_sb(on))
+		p.add_theme_stylebox_override("hover", _cell_sb(on, true))
+		p.add_theme_stylebox_override("pressed", _cell_sb(true))
 		ic.modulate = Color(1, 1, 1, 1) if has else C_ICON_DIM
 		# 选中那把从槽里抽出 2px：手上那件是「握着」的东西，比一格亮底更有实体感。
 		# 只抽 2：图标 46 在 52 格里上下各留 3，抽多了会贴死格沿、看着像没对齐。
@@ -2021,136 +1696,6 @@ func _fit_task_w() -> void:
 
 ## 背包面板：5 列 × 动态行数（容量 20 → 4 行，扩容到 30 → 6 行）。
 ## 不做图标（项目里没有道具贴图），用文字格最不容易缺资源。
-func _build_panel() -> void:
-	_panel = Control.new()
-	_panel.name = "BagPanel"
-	_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_panel.visible = false
-	_root.add_child(_panel)
-
-	# 底板 / 规则线 / 标题 / 关闭提示都存起来：容量变化时要跟着改尺寸
-	_panel_bg = Panel.new()
-	_panel_bg.name = "Bg"
-	_panel_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_panel_bg.add_theme_stylebox_override("panel", _sb_panel())
-	_panel.add_child(_panel_bg)
-
-	_panel_rule = ColorRect.new()
-	_panel_rule.color = Color(C_GOLD.r, C_GOLD.g, C_GOLD.b, 0.55)
-	_panel_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_panel.add_child(_panel_rule)
-
-	_panel_title = _mk_label("背包", 18, C_EMPH, true)
-	_panel_title.position = Vector2(20, 10)
-	_panel_title.size = Vector2(300, 28)
-	_panel.add_child(_panel_title)
-
-	_close_hint = _mk_label("[I] 关闭", FS_BODY, C_LABEL)
-	_close_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_close_hint.size = Vector2(92, 20)
-	_panel.add_child(_close_hint)
-
-	_panel_grid = GridContainer.new()
-	_panel_grid.name = "Slots"
-	_panel_grid.columns = SLOT_COLS
-	_panel_grid.position = Vector2(20, 48)
-	_panel_grid.add_theme_constant_override("h_separation", 8)
-	_panel_grid.add_theme_constant_override("v_separation", 8)
-	_panel_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_panel.add_child(_panel_grid)
-
-	_slots.clear()
-	_ensure_slots(_cap)
-	_layout_panel()
-
-## 按容量补齐格子。只增不减：容量从 30 掉回 20 时多出来的格子留空即可，
-## 反复增删会把 Control 的兄弟顺序搅乱（GridContainer 靠顺序排格）。
-func _ensure_slots(n: int) -> void:
-	n = maxi(n, SLOT_COLS)
-	if _slots.size() >= n:
-		return
-	for i in range(_slots.size(), n):
-		var slot := Control.new()
-		slot.custom_minimum_size = Vector2(SLOT_SIZE, SLOT_SIZE)
-		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var cell := ColorRect.new()
-		cell.color = Color(0.10, 0.12, 0.15, 0.70)
-		cell.size = Vector2(SLOT_SIZE, SLOT_SIZE)
-		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		slot.add_child(cell)
-		var nm := _mk_label("", FS_BODY, C_BODY)
-		nm.position = Vector2(6, 6)
-		nm.size = Vector2(SLOT_SIZE - 12, 20)
-		slot.add_child(nm)
-		var ct := _mk_label("", FS_EMPH, Color(1.0, 0.94, 0.74, 0.96), true)
-		ct.position = Vector2(6, SLOT_SIZE - 28)
-		ct.size = Vector2(SLOT_SIZE - 12, 22)
-		ct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		slot.add_child(ct)
-		_panel_grid.add_child(slot)
-		_slots.append([cell, nm, ct])
-
-## 面板尺寸随格数走：写死 472×392 在容量扩到 30 后会把最后一行切掉。
-func _layout_panel() -> void:
-	var rows := int(ceil(float(_slots.size()) / float(SLOT_COLS)))
-	var w := 20.0 * 2.0 + SLOT_COLS * SLOT_SIZE + (SLOT_COLS - 1) * 8.0
-	var h := 48.0 + rows * SLOT_SIZE + (rows - 1) * 8.0 + 18.0
-	# 必须走 _place 而不是 `position = Vector2(-w/2, -h/2)`：本函数在 _build() 里被调，
-	# 那时 _root 还没 layout（size 为 0），Control.position 的 setter 按「anchor*parent_size」
-	# 反推 offset，父级尺寸为 0 时推出来的 offset 少了 -800，等父级铺开到 1600 后
-	# 面板就整体贴在屏幕左上角并溢出（实测 --bag 截图可见）。
-	_place(_panel, Control.PRESET_CENTER, 0, 0, Vector2(w, h))
-	_panel_bg.size = Vector2(w, h)
-	# 规则线要贴着标题下沿（标题在 y=10、高 28），否则它会停在面板原点、
-	# 压在最上面那圈描边上，看起来像「面板没有分隔线」。
-	_panel_rule.position = Vector2(20, 42)
-	_panel_rule.size = Vector2(w - 40.0, 1)
-	_close_hint.position = Vector2(w - 20.0 - 92.0, 16)
-
-## 全屏手册打开时调用：只收起旧背包，避免两层物品栏叠在一起。
-func close_bag() -> void:
-	if not _panel_open:
-		return
-	_panel_open = false
-	if _panel != null:
-		_panel.visible = false
-
-func is_bag_open() -> bool:
-	return _panel_open
-
-## 背包开关：只切可见性并刷新一次，不做暂停——玩家开着背包也能走，避免「像卡死」。
-func _toggle_panel() -> void:
-	_panel_open = not _panel_open
-	if _panel != null:
-		_panel.visible = _panel_open
-	if _panel_open:
-		_refresh_panel()
-	_sfx("ui_open" if _panel_open else "ui_close")
-
-func _refresh_panel() -> void:
-	if _panel == null:
-		return
-	var order := _order_kinds(_counts_cache)
-	var total := 0
-	for k in order:
-		total += int(_counts_cache.get(k, 0))
-	_panel_title.text = "背包   %d/%d" % [total, _cap]
-	for i in range(_slots.size()):
-		var s: Array = _slots[i]
-		var cell: ColorRect = s[0]
-		var nm: Label = s[1]
-		var ct: Label = s[2]
-		if i < order.size():
-			var k := String(order[i])
-			nm.text = _zh(k)
-			ct.text = "x%d" % int(_counts_cache.get(k, 0))
-			cell.color = Color(0.20, 0.23, 0.26, 0.80)
-		else:
-			nm.text = ""
-			ct.text = ""
-			cell.color = Color(0.10, 0.12, 0.15, 0.70)
-
 ## 排序：浆果、蘑菇固定在前两格，其余按名字排——格子位置稳定，玩家不用重新找。
 func _order_kinds(counts: Dictionary) -> Array:
 	var order: Array = []
@@ -2181,22 +1726,13 @@ func _mk_label(text: String, size: int, col: Color, outlined := false) -> Label:
 	return l
 
 func _on_changed(counts: Dictionary, _total: int, capacity: int) -> void:
-	var cap_changed := capacity != _cap
 	_cap = maxi(1, capacity)
 	_counts_cache = counts.duplicate()
 	var t := 0
 	var order := _order_kinds(counts)
 	for k in order:
 		t += int(counts[k])
-	# 底栏不再显示容量读数：容量跟着行囊走，只在背包页（I）标题旁说一次。
-	# 容量变了（tools.gd 扩容 20→30）：补格子并重排面板尺寸。
-	# 必须在「面板开着才刷新」之前处理，否则扩完容的第一次打开仍只有 20 格。
-	if cap_changed and _panel_grid != null:
-		_ensure_slots(_cap)
-		_layout_panel()
-	# 面板开着的时候才重排格子：关着也刷一遍是白费，且会打断玩家的阅读
-	if _panel_open:
-		_refresh_panel()
+	# 容量只在角色页（I）的背包抽屉里显示；HUD 不再挂第二套背包面板。
 	# 制作面板同理：材料数变了（采到木头/造掉木头）要立刻反映「够/不够」
 	if _craft_open:
 		_refresh_craft()
@@ -2207,6 +1743,7 @@ const ZH_ITEMS := {
 	"berries": "浆果",
 	"mushrooms": "蘑菇",
 	"wood": "木头",
+	"stone": "石头",
 	"flint": "燧石",
 	"torch": "火把",
 	"rope": "绳子",
@@ -2302,10 +1839,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_close_chest()
 		get_viewport().set_input_as_handled()
 		return
-	if k.physical_keycode == KEY_I:
-		_toggle_panel()
-		get_viewport().set_input_as_handled()
-	elif k.physical_keycode == KEY_G:
+	if k.physical_keycode == KEY_G:
 		_toggle_craft()
 		get_viewport().set_input_as_handled()
 	elif _craft_open and k.physical_keycode == KEY_UP:
@@ -2322,9 +1856,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif k.physical_keycode == KEY_ESCAPE and _craft_open:
 		_toggle_craft()
 		get_viewport().set_input_as_handled()
-	elif k.physical_keycode == KEY_ESCAPE and _panel_open:
-		_toggle_panel()
-		get_viewport().set_input_as_handled()
+
 
 func _process(delta: float) -> void:
 	_tick_clock()
@@ -2342,11 +1874,6 @@ func _process(delta: float) -> void:
 	_tick_notice(delta)
 	_tick_dim(delta)
 	_tick_prompt()
-	# 手册入口行位置跟视口走。只在窗口尺寸真的变了才重排（每帧重排会打断布局）。
-	var vw := _viewport_w()
-	if absf(vw - _last_vw) > 0.5:
-		_last_vw = vw
-		_layout_hint()
 
 ## 夜间整层压暗。
 ## 实心底板最大的副作用是夜里发光：环境光已经压到 0.35，它还是白天那块亮度，
@@ -2542,4 +2069,4 @@ func _tick_clock() -> void:
 	_clock.text = txt
 	# 夜里只压一点点亮度：时刻是右上唯一的主数值，压太狠就和天气名同级了。
 	_clock.add_theme_color_override("font_color",
-		Color(0.82, 0.88, 1.0, 0.95) if night else C_EMPH)
+		C_LABEL if night else C_EMPH)
