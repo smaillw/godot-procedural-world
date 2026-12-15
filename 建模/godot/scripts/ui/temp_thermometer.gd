@@ -12,12 +12,20 @@ const C_OK := Color(0.945, 0.610, 0.235)
 const C_HOT := Color(0.920, 0.260, 0.160)
 const C_TRACK := Color(0.095, 0.088, 0.080, 0.78)
 const C_FRAME := Color(0.855, 0.795, 0.655, 0.62)
+## 与 hud.gd 的 C_ALERT 同值：全 HUD 只有这一支「注意」色。
+## 失温/过热时给指针加一圈同宽的琥珀轮廓（形状提示），不只换填充色相。
+const C_ALERT := Color(0.960, 0.520, 0.280)
+## 线宽两档，和状态条图标同一套：外框 1.5 / 刻度 1.2。
+const LINE_RIM := 1.5
+const LINE_DETAIL := 1.2
 
 var value := 37.0
 var vertical := true
 var show_labels := true
 var label_size := 9
 var tick_values := [30, 32, 35, 37, 40, 42]
+## 低值警示：失温或过热时由 HUD 打开，画一圈呼吸的琥珀指针轮廓。
+var alert := false
 
 var _font: Font
 
@@ -35,6 +43,12 @@ func set_temperature(t: float) -> void:
 	if absf(nv - value) < 0.001:
 		return
 	value = nv
+	queue_redraw()
+
+func set_alert(on: bool) -> void:
+	if alert == on:
+		return
+	alert = on
 	queue_redraw()
 
 func _draw() -> void:
@@ -67,12 +81,13 @@ func _draw_vertical() -> void:
 	var n1 := _y_for(NORMAL_HI, top, bottom)
 
 	# 正常带：给玩家一个「这段是安全区」的底纹。
-	draw_rect(Rect2(cx - tube_w * 0.5 - 2, n1, tube_w + 4, n0 - n1),
+	draw_rect(Rect2(cx - tube_w * 0.5 - LINE_RIM, n1, tube_w + LINE_RIM * 2, n0 - n1),
 		Color(C_OK.r, C_OK.g, C_OK.b, 0.10))
 
-	# 玻璃外框 + 球部
-	draw_rect(Rect2(cx - tube_w * 0.5 - 2, top - 2, tube_w + 4, bottom - top + 4), C_FRAME)
-	draw_circle(Vector2(cx, bulb_y), bulb_r + 2, C_FRAME)
+	# 玻璃外框 + 球部（框厚和图标描边同为 1.5）
+	draw_rect(Rect2(cx - tube_w * 0.5 - LINE_RIM, top - LINE_RIM,
+		tube_w + LINE_RIM * 2, bottom - top + LINE_RIM * 2), C_FRAME)
+	draw_circle(Vector2(cx, bulb_y), bulb_r + LINE_RIM, C_FRAME)
 	# 空管
 	draw_rect(Rect2(cx - tube_w * 0.5, top, tube_w, bottom - top), C_TRACK)
 	draw_circle(Vector2(cx, bulb_y), bulb_r, C_TRACK)
@@ -86,6 +101,13 @@ func _draw_vertical() -> void:
 	draw_colored_polygon(PackedVector2Array([
 		Vector2(tip, y - 5), Vector2(tip + 7, y), Vector2(tip, y + 5)
 	]), fill.lightened(0.22))
+	# 失温/过热：在指针外再描一圈琥珀三角（1.5px，和图标同一道线宽）
+	if alert:
+		var ac := _alert_color()
+		draw_polyline(PackedVector2Array([
+			Vector2(tip - 1.0, y - 6.5), Vector2(tip + 8.5, y),
+			Vector2(tip - 1.0, y + 6.5), Vector2(tip - 1.0, y - 6.5),
+		]), ac, LINE_RIM, true)
 
 	if not show_labels:
 		return
@@ -93,7 +115,7 @@ func _draw_vertical() -> void:
 	for t in tick_values:
 		var ty := _y_for(float(t), top, bottom)
 		draw_line(Vector2(cx + tube_w * 0.5, ty), Vector2(cx + tube_w * 0.5 + 6, ty),
-			C_FRAME, 1.0)
+			C_FRAME, LINE_DETAIL)
 		var txt := str(int(t))
 		var tw := _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0,
 			label_size).x
@@ -114,10 +136,11 @@ func _draw_horizontal() -> void:
 	var n0 := _x_for(NORMAL_LO, left, right)
 	var n1 := _x_for(NORMAL_HI, left, right)
 
-	draw_rect(Rect2(n0, cy - tube_h * 0.5 - 2, n1 - n0, tube_h + 4),
+	draw_rect(Rect2(n0, cy - tube_h * 0.5 - LINE_RIM, n1 - n0, tube_h + LINE_RIM * 2),
 		Color(C_OK.r, C_OK.g, C_OK.b, 0.10))
-	draw_rect(Rect2(left - 2, cy - tube_h * 0.5 - 2, right - left + 4, tube_h + 4), C_FRAME)
-	draw_circle(Vector2(bulb_x, cy), bulb_r + 2, C_FRAME)
+	draw_rect(Rect2(left - LINE_RIM, cy - tube_h * 0.5 - LINE_RIM,
+		right - left + LINE_RIM * 2, tube_h + LINE_RIM * 2), C_FRAME)
+	draw_circle(Vector2(bulb_x, cy), bulb_r + LINE_RIM, C_FRAME)
 	draw_rect(Rect2(left, cy - tube_h * 0.5, right - left, tube_h), C_TRACK)
 	draw_circle(Vector2(bulb_x, cy), bulb_r, C_TRACK)
 
@@ -126,7 +149,10 @@ func _draw_horizontal() -> void:
 	draw_circle(Vector2(x, cy), (tube_h - 2) * 0.5, fill)
 
 	draw_line(Vector2(x, cy - tube_h * 0.5 - 5), Vector2(x, cy + tube_h * 0.5 + 5),
-		fill.lightened(0.22), 2.0)
+		fill.lightened(0.22), LINE_RIM)
+	# 失温/过热：指针外画一圈琥珀轮廓（弧线，不用填充色块）
+	if alert:
+		draw_arc(Vector2(x, cy), 7.0, 0.0, TAU, 20, _alert_color(), LINE_RIM, true)
 
 	if not show_labels:
 		return
@@ -134,12 +160,17 @@ func _draw_horizontal() -> void:
 	for t in tick_values:
 		var tx := _x_for(float(t), left, right)
 		draw_line(Vector2(tx, cy + tube_h * 0.5 + 2), Vector2(tx, cy + tube_h * 0.5 + 5),
-			C_FRAME, 1.0)
+			C_FRAME, LINE_DETAIL)
 		var txt := str(int(t))
 		var tw := _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0,
 			label_size).x
 		draw_string(_font, Vector2(tx - tw * 0.5, cy + tube_h * 0.5 + 17.0),
 			txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, label_size, label_col)
+
+## 警示轮廓色：和状态条低值描边一样缓慢呼吸。
+func _alert_color() -> Color:
+	var ph := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.0055)
+	return Color(C_ALERT.r, C_ALERT.g, C_ALERT.b, 0.55 + 0.35 * ph)
 
 func _y_for(t: float, top: float, bottom: float) -> float:
 	var f := clampf((t - SCALE_MIN) / (SCALE_MAX - SCALE_MIN), 0.0, 1.0)

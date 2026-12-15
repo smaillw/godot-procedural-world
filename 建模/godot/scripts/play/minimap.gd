@@ -66,6 +66,31 @@ const C_DEER := Color(0.545, 0.520, 0.400)
 const C_BOAR := Color(0.52, 0.38, 0.24)
 const C_WOLF := Color(0.85, 0.24, 0.22)
 
+# ---------------------------------------------------------------- 标记画法
+## 形状说「类别」，颜色只说「具体是哪一个」—— 不能只靠色相区分：
+##   玩家    箭头（唯一有朝向的标记）
+##   篝火    火焰（有尖顶的 6 边形）
+##   自建物  方块：棚屋=方块+尖顶 / 木箱=方块+中缝 / 栅栏=空心方块
+##   鹿      空心圆环
+##   野猪    实心圆
+##   狼      倒三角（短、朝下，和玩家的大箭头区分）
+##   石环    空心菱形 + 圆心点
+##   切片    实心菱形
+##   过渡带  骨白短线（不占任何群落色）
+##
+## 描边统一 1.5px：1600×900 再乘 0.8 后约 1.2px，仍是一条连续的线；
+## 之前 1.0 的菱形描边在缩放后只剩 0.8px，读起来像脏边而不是轮廓。
+const MARK_LINE := 1.5
+const MARK_OUTLINE := Color(0.045, 0.040, 0.032, 0.94)
+## 群落过渡带：骨白点。故意不用「下一个群落的颜色」—— 那会变成第二套色相编码。
+const C_TRANS := Color(0.740, 0.700, 0.580, 0.62)
+## 过渡带采样：16 个方向 × 2 圈，每次只扫一圈（1.0s 一圈）。
+## 一次 biome_at ≈ 26 次 ground_h，16 次/秒 ≈ 416 次 ground_h/秒，
+## 只有地形缓存（≈1150 次/秒）的四成，而且摊在每帧，不会像整圈重采样那样顶一下。
+const TRANS_DIRS := 16
+const TRANS_RINGS := [0.55, 0.90]
+const TRANS_STEP := 1.0
+
 ## 水面判定容差：地形高度贴着水面时算水（滩涂不该显示成草地色）
 const WATER_EPS := 0.05
 ## 陡坡阈值（相邻格高差 > 0.9m）
@@ -165,6 +190,11 @@ var _water_y := -0.42
 var _water_queried := false
 ## 上一帧的光点签名，用来判断「集合/位置变了，要重绘」
 var _sig := 0
+## 群落过渡带缓存：1 = 该方向/圈层与玩家所在群落不同。按圈层分批扫描。
+var _trans := PackedByteArray()
+var _trans_t := 1e20
+var _trans_ring := 0
+var _biome_here := ""
 
 # ---------------------------------------------------------------- 横幅状态
 var _banner: BannerCanvas = null
@@ -189,6 +219,8 @@ func _ready() -> void:
 	layer = 9
 	_heights.resize(RINGS * SECTORS)
 	_heights.fill(NAN)
+	_trans.resize(TRANS_DIRS * TRANS_RINGS.size())
+	_trans.fill(0)
 
 	_canvas = MapCanvas.new()
 	_canvas.name = "Canvas"
@@ -251,6 +283,7 @@ func _process(delta: float) -> void:
 		_rebuild_terrain(ppos, true)
 	elif _terrain_t >= TERRAIN_STEP:
 		_rebuild_terrain(ppos, false)
+	_tick_transition(delta, pl, ppos)
 
 	# 只有「该重绘」才 queue_redraw：小地图 95% 的帧什么都不做
 	var sig := _signature(pl, ppos)
@@ -289,6 +322,40 @@ func _tick_dim(delta: float) -> void:
 	_dim = k
 	if _canvas != null:
 		_canvas.modulate = Color(k, k, k, 1.0)
+
+# ================================================================ 群落过渡带
+## 每次只扫一圈（16 个方向），1.0s 一圈：两圈 2s 内画完，成本约 416 次 ground_h/秒，
+## 摊在每帧里不会像「整圈一次重采样」那样顶出一帧卡顿。
+## biome_at 是 world_gen 的公开接口（8 群落），和生态区横幅用的 _biome_id 不是同一套。
+func _tick_transition(delta: float, pl: Node3D, ppos: Vector3) -> void:
+	if pl == null:
+		return
+	_trans_t += delta
+	if _trans_t < TRANS_STEP:
+		return
+	_trans_t = 0.0
+	var sc := _scene()
+	if sc == null or not sc.has_method("biome_at"):
+		# 换场景/脚本化测试：清掉上一张图的点，别把旧过渡带留在新地图上
+		for i in _trans.size():
+			_trans[i] = 0
+		if _canvas != null:
+			_canvas.queue_redraw()
+		return
+	# 玩家脚下的群落每圈都重取：一次分类相对 16 个方向采样很便宜，
+	# 但隔 2s 才更新的话，跨区之后过渡带会整圈反向。
+	_biome_here = String(sc.call("biome_at", ppos.x, ppos.z))
+	var ring := _trans_ring % TRANS_RINGS.size()
+	_trans_ring = (ring + 1) % TRANS_RINGS.size()
+	var rad := _cur_radius() * float(TRANS_RINGS[ring])
+	var base := ring * TRANS_DIRS
+	for k in TRANS_DIRS:
+		var a := TAU * float(k) / float(TRANS_DIRS)
+		var bid := String(sc.call("biome_at",
+			ppos.x + cos(a) * rad, ppos.z + sin(a) * rad))
+		_trans[base + k] = 0 if bid == _biome_here else 1
+	if _canvas != null:
+		_canvas.queue_redraw()
 
 # ================================================================ 区域横幅
 ## 取当前生态区。_biome_id 是 world_gen 的下划线私有方法，但它是目前唯一
@@ -464,6 +531,8 @@ func _draw_map(c: Control) -> void:
 	# 实心圆底：不透明，草地纹理和树干剪影才穿不进来。
 	c.draw_circle(ctr, rad, C_BG)
 	_draw_terrain(c, ctr, rad)
+	# 过渡带压在地形上、标记下：它是地形信息，不该盖住篝火和生物
+	_draw_transition(c, ctr, rad)
 	# 圆边收口：极坐标采样本身就铺到了 rad，这里只用 2.4px 底色把最外那圈的
 	# 亚像素缝压掉，再压 1px 细环。不需要再「遮台阶」——没有台阶可遮。
 	c.draw_arc(ctr, rad - 1.2, 0.0, TAU, 96, C_BG, 2.4, true)
@@ -556,6 +625,78 @@ func _draw_terrain(c: Control, ctr: Vector2, rad: float) -> void:
 				c.draw_colored_polygon(PackedVector2Array([
 					o + d0 * r0, o + d1 * r0, o + d1 * r1, o + d0 * r1]), col)
 
+## 群落过渡带：在「这一圈的这一方向已经换群落」的位置画一道 4px 切向短线。
+## 16 个方向足够看出过渡带走向；短线比圆点更像「边界」，也不会和生物圆点混淆。
+func _draw_transition(c: Control, ctr: Vector2, rad: float) -> void:
+	if _trans.size() < TRANS_DIRS * TRANS_RINGS.size():
+		return
+	for ri in TRANS_RINGS.size():
+		var rr := rad * float(TRANS_RINGS[ri])
+		var base := ri * TRANS_DIRS
+		for k in TRANS_DIRS:
+			if _trans[base + k] == 0:
+				continue
+			var a := TAU * float(k) / float(TRANS_DIRS)
+			var dv := Vector2(cos(a), sin(a))
+			var tv := Vector2(-dv.y, dv.x)
+			var p := ctr + dv * rr
+			c.draw_line(p - tv * 2.0, p + tv * 2.0, C_TRANS, MARK_LINE, true)
+
+## 篝火：6 点火焰轮廓（上尖下圆），和「圆点=生物」彻底分开。
+func _draw_flame(c: Control, p: Vector2, s: float, col: Color) -> void:
+	var pts := PackedVector2Array([
+		p + Vector2(0.0, -s),
+		p + Vector2(s * 0.68, -s * 0.22),
+		p + Vector2(s * 0.42, s * 0.46),
+		p + Vector2(0.0, s * 0.72),
+		p + Vector2(-s * 0.42, s * 0.46),
+		p + Vector2(-s * 0.68, -s * 0.22),
+	])
+	c.draw_colored_polygon(pts, col)
+	pts.append(pts[0])
+	c.draw_polyline(pts, MARK_OUTLINE, MARK_LINE, true)
+
+## 自建建筑：统一方块。子类型只加细节，不再用「圆点换颜色」。
+func _draw_structure(c: Control, p: Vector2, kind: String, col: Color) -> void:
+	var h := 2.6
+	var rect := Rect2(p - Vector2(h, h), Vector2(h * 2.0, h * 2.0))
+	if kind == "fence":
+		# 栅栏：只留框，说明它是「围起来」而不是「一间屋」
+		c.draw_rect(rect, col, false, MARK_LINE, true)
+		return
+	c.draw_rect(rect, col, true)
+	if kind == "shelter":
+		# 棚屋：方块上加一个 7px 宽尖顶
+		var roof := PackedVector2Array([
+			p + Vector2(-h - 0.4, -h + 0.6),
+			p + Vector2(0.0, -h - 2.2),
+			p + Vector2(h + 0.4, -h + 0.6),
+		])
+		c.draw_colored_polygon(roof, col)
+		roof.append(roof[0])
+		c.draw_polyline(roof, MARK_OUTLINE, MARK_LINE, true)
+	c.draw_rect(rect, MARK_OUTLINE, false, MARK_LINE, true)
+	if kind == "chest":
+		# 木箱：方块中间一道横缝（箱盖）
+		c.draw_line(p + Vector2(-h + 0.4, 0.0), p + Vector2(h - 0.4, 0.0),
+			MARK_OUTLINE, 1.0, true)
+
+## 生物：鹿=空心圆环、野猪=实心圆、狼=倒三角。
+func _draw_creature(c: Control, p: Vector2, kind: String, col: Color) -> void:
+	match kind:
+		"boar":
+			c.draw_circle(p, 2.3, col)
+			c.draw_arc(p, 2.3, 0.0, TAU, 16, MARK_OUTLINE, MARK_LINE, true)
+		"wolf":
+			var tri := PackedVector2Array([
+				p + Vector2(-3.0, -2.4), p + Vector2(3.0, -2.4), p + Vector2(0.0, 3.2)])
+			c.draw_colored_polygon(tri, col)
+			tri.append(tri[0])
+			c.draw_polyline(tri, MARK_OUTLINE, MARK_LINE, true)
+		_:
+			# 鹿（以及未来未登记的温顺生物）：空心圆环，轮廓本身就是形状
+			c.draw_arc(p, 2.5, 0.0, TAU, 16, col, MARK_LINE, true)
+
 func _draw_blips(c: Control, ctr: Vector2, rad: float) -> void:
 	var r := _cache_r
 	var ppm := rad / r
@@ -564,7 +705,7 @@ func _draw_blips(c: Control, ctr: Vector2, rad: float) -> void:
 	if pl != null:
 		base = pl.global_position
 
-	# ---- 篝火（先画，压在地形上但在建筑之下）
+	# ---- 篝火（先画，压在地形上但在建筑之下）：火焰形，不是圆点
 	for n in get_tree().get_nodes_in_group(&"campfire"):
 		if not (n is Node3D):
 			continue
@@ -575,9 +716,10 @@ func _draw_blips(c: Control, ctr: Vector2, rad: float) -> void:
 		var p: Variant = _to_map((n as Node3D).global_position, base, ctr, ppm)
 		if p == null or (p as Vector2).distance_to(ctr) > rad - 3.0:
 			continue
-		c.draw_circle(p as Vector2, 2.5, C_CAMP)
+		_draw_flame(c, p as Vector2, 4.4, C_CAMP)
 
-	# ---- 风语石环（草原切片地标）：青绿菱形，压在建筑之下、生物之上
+	# ---- 风语石环（草原切片地标）：空心菱形 + 圆心点。
+	# 空心的「环」和实心的「切片」靠填充区分，不只靠青绿/群落色。
 	for n in get_tree().get_nodes_in_group(&"plains_ring"):
 		if not (n is Node3D):
 			continue
@@ -585,16 +727,17 @@ func _draw_blips(c: Control, ctr: Vector2, rad: float) -> void:
 		if rp == null or (rp as Vector2).distance_to(ctr) > rad - 4.0:
 			continue
 		var rc := rp as Vector2
-		var rs := 4.6
+		var rs := 4.8
 		var dia := PackedVector2Array([
 			rc + Vector2(0.0, -rs), rc + Vector2(rs, 0.0),
 			rc + Vector2(0.0, rs), rc + Vector2(-rs, 0.0),
 		])
-		c.draw_colored_polygon(dia, C_RING)
-		c.draw_polyline(PackedVector2Array([dia[0], dia[1], dia[2], dia[3], dia[0]]),
-			Color(0.06, 0.30, 0.26, 0.90), 1.0)
+		c.draw_colored_polygon(dia, Color(C_RING.r, C_RING.g, C_RING.b, 0.18))
+		dia.append(dia[0])
+		c.draw_polyline(dia, C_RING, MARK_LINE, true)
+		c.draw_circle(rc, 1.0, C_RING)
 
-	# ---- 群落切片地标（湖/林/山/雪/沙/矿）：菱形按群落配色。
+	# ---- 群落切片地标（湖/林/山/雪/沙/矿）：实心菱形按群落配色。
 	# 门闩没开的片不画：地标确实在世界里，但引导只在玩家踏进群落之后才出现。
 	var wg := get_tree().get_first_node_in_group(&"world_gen")
 	for n in get_tree().get_nodes_in_group(&"slice_marker"):
@@ -610,17 +753,18 @@ func _draw_blips(c: Control, ctr: Vector2, rad: float) -> void:
 		if sp == null or (sp as Vector2).distance_to(ctr) > rad - 4.0:
 			continue
 		var sc := sp as Vector2
-		var ss := 4.2
+		var ss := 4.4
 		var sd := PackedVector2Array([
 			sc + Vector2(0.0, -ss), sc + Vector2(ss, 0.0),
 			sc + Vector2(0.0, ss), sc + Vector2(-ss, 0.0),
 		])
 		var scol: Color = n.get_meta("color", Color.WHITE)
 		c.draw_colored_polygon(sd, scol)
-		c.draw_polyline(PackedVector2Array([sd[0], sd[1], sd[2], sd[3], sd[0]]),
-			Color(0.08, 0.08, 0.08, 0.90), 1.0)
+		sd.append(sd[0])
+		c.draw_polyline(sd, MARK_OUTLINE, MARK_LINE, true)
 
-	# ---- 建筑
+	# ---- 建筑：统一方块；棚屋加尖顶、木箱加中缝、栅栏只留空心框。
+	# 篝火已经在 campfire 组里画成火焰，这里跳过，避免同一个坐标叠两个标记。
 	for n in get_tree().get_nodes_in_group(&"structure"):
 		if not (n is Node3D):
 			continue
@@ -637,12 +781,19 @@ func _draw_blips(c: Control, ctr: Vector2, rad: float) -> void:
 			"chest":
 				col = Color(0.92, 0.80, 0.30)   # 黄
 			"campfire":
-				col = C_CAMP
+				# 点着时由 campfire 组画火焰；没点着时这里画一枚压暗火苗，
+				# 否则「我造的篝火在哪」会从地图上消失。两处不会同帧重复画。
+				var cf: Node = n.get_node_or_null("Campfire")
+				if cf != null and _camp_lit(cf):
+					continue
+				_draw_flame(c, p as Vector2, 4.4, Color(C_CAMP.r, C_CAMP.g, C_CAMP.b, 0.42))
+				continue
 			"fence":
 				col = Color(0.60, 0.60, 0.58)   # 灰
-		c.draw_circle(p as Vector2, 2.0, col)
+		_draw_structure(c, p as Vector2, kind, col)
 
-	# ---- 生物
+	# ---- 生物：鹿=空心圆环、野猪=实心圆、狼=倒三角。
+	# 三种形状 + 三种颜色，色弱玩家也能从轮廓分出「会不会咬人」。
 	for n in get_tree().get_nodes_in_group(&"creature"):
 		if not (n is Node3D):
 			continue
@@ -666,7 +817,7 @@ func _draw_blips(c: Control, ctr: Vector2, rad: float) -> void:
 				col = C_BOAR
 			"wolf":
 				col = C_WOLF
-		c.draw_circle(p as Vector2, 1.8, col)
+		_draw_creature(c, p as Vector2, kind, col)
 
 	# ---- 玩家：白色三角，朝向跟着 Player.rotation.y
 	# 本工程的模型 +Z 是「脸」，所以世界方向 (sin ry, cos ry) 直接就是屏幕 (x, y)。
@@ -682,11 +833,12 @@ func _draw_blips(c: Control, ctr: Vector2, rad: float) -> void:
 		ctr - dir * 3.4 - perp * 4.0,
 	])
 	# 铜针 + 深描边：白三角在浅色草地上会「陷」进去，和地图底色也拉不开。
-	# 描边用同心放大 1.4，比逐边偏移简单，也不会在小尺寸上把尖角磨圆。
+	# 描边用同心放大 1.5（和全图 MARK_LINE 同一档），比逐边偏移简单，
+	# 也不会在小尺寸上把尖角磨圆。
 	var tri_ol := PackedVector2Array([
-		ctr + dir * 10.8,
-		ctr - dir * 4.3 + perp * 5.1,
-		ctr - dir * 4.3 - perp * 5.1,
+		ctr + dir * 10.5,
+		ctr - dir * 4.9 + perp * 5.5,
+		ctr - dir * 4.9 - perp * 5.5,
 	])
 	c.draw_colored_polygon(tri_ol, C_OUTLINE)
 	c.draw_colored_polygon(tri, C_NEEDLE)
@@ -764,6 +916,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	# 半径变了必须重采样，并把 _cache_center 打回脏值让 _process 下一帧立刻重建
 	_cache_center = Vector3(1e20, 0.0, 0.0)
 	_terrain_t = 1e20
+	# 过渡带按旧半径采的，缩放后立即作废，下一帧重扫第一圈
+	_trans_t = 1e20
+	_trans_ring = 0
+	_trans.fill(0)
 	var pl := _get_player()
 	_rebuild_terrain(pl.global_position if pl != null else Vector3.ZERO, true)
 	_canvas.queue_redraw()
@@ -791,5 +947,8 @@ func load_state(d: Dictionary) -> void:
 		_banner.visible = false
 	_cache_center = Vector3(1e20, 0.0, 0.0)
 	_terrain_t = 1e20
+	_trans_t = 1e20
+	_trans_ring = 0
+	_trans.fill(0)
 	if _canvas != null:
 		_canvas.queue_redraw()

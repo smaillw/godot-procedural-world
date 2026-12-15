@@ -65,8 +65,11 @@ const C_KEY_EDGE := Color(1, 1, 1, 0.14)
 const C_KEY_TEXT := Color(0.929, 0.906, 0.855, 0.90)
 ## 分区线：比描边更淡，只用来「分组」，不抢视线。
 const C_RULE := Color(1, 1, 1, 0.08)
-## 警告胶囊描边：偏红的低饱和，看得出是警告但不刺眼。
-const C_WARN_EDGE := Color(0.86, 0.42, 0.32, 0.55)
+## 唯一一支「注意」色：状态条低值描边 / 失温过热 / 警告胶囊共用。
+## 全 HUD 没有绿色对勾：状态靠形状和数值读，颜色只做加强（色弱也能靠轮廓分辨）。
+const C_ALERT := Color(0.960, 0.520, 0.280)
+## 警告胶囊描边：从 C_ALERT 派生，同屏只有一个「注意」色相。
+const C_WARN_EDGE := Color(C_ALERT.r, C_ALERT.g, C_ALERT.b, 0.55)
 
 ## 状态条轨道 / 填充 / 顶部高光。高光是「有质感」最省成本的做法：
 ## 一根纯色条看起来像贴图，加 2px 上沿反光后像一根玻璃管。
@@ -238,6 +241,12 @@ class CellRow extends Control:
 	const STEPS := 20
 	const ROW_W := 280.0
 	const ROW_H := 30.0
+	## 线宽只有两档：外轮廓 1.5 / 内部细节 1.2。
+	## 之前 1.2/1.3/1.4/1.6/1.7 五种宽度混用，四个图标摆在一起会像四套画笔。
+	const LINE_RIM := 1.5
+	const LINE_DETAIL := 1.2
+	## 低值警示：外轮廓换成和 HUD 一致的琥珀色并呼吸；不新增绿勾、不铺黑底。
+	const C_ALERT_RIM := Color(0.960, 0.520, 0.280)
 	const SHAPE_HEART := 0
 	const SHAPE_FOOD := 1
 	const SHAPE_WATER := 2
@@ -265,6 +274,15 @@ class CellRow extends Control:
 	var value := 100.0
 	var max_value := 100.0
 	var flash := 0.0
+	## 低值警示：由 HUD 的阈值（血 25 / 饥饿口渴 12）写入，四条共用同一种表现。
+	var alert := false
+
+	## 外轮廓色：常态是深色收口，低值时换成琥珀并缓慢呼吸（形状不变，只加轮廓）。
+	func _rim_color() -> Color:
+		if not alert:
+			return C_RIM_S
+		var ph := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.0055)
+		return C_RIM_S.lerp(C_ALERT_RIM, 0.55 + 0.35 * ph)
 
 	func _heart_pt(cx: float, cy: float, w: float, h: float, t: float) -> Vector2:
 		# 经典心形参数方程：x = sin³t，y = 13cos t − 5cos2t − 2cos3t − cos4t。
@@ -408,8 +426,7 @@ class CellRow extends Control:
 		var left := _half(cx, cy, w, h, false)
 		var right := _half(cx, cy, w, h, true)
 		var empty := _empty_color()
-		var rim := C_RIM_S
-		rim.a = 0.98
+		var rim := _rim_color()
 		# 空底：两半拼成一颗完整的暗红心，轮廓靠描边收口。
 		draw_colored_polygon(left, empty)
 		draw_colored_polygon(right, empty)
@@ -431,12 +448,12 @@ class CellRow extends Control:
 					g.append(_heart_pt(cx, cy, w * 0.70, h * 0.70, PI * (1.63 + 0.065 * float(k))))
 				var gl := C_GLOSS_S
 				gl.a = 0.52
-				draw_polyline(g, gl, 1.3)
+				draw_polyline(g, gl, LINE_DETAIL)
 		# 轮廓：整颗心的外沿描一遍，两半共用的中线不描（否则心被劈成两半）。
 		var rim_pts := PackedVector2Array()
 		for k in range(STEPS * 2):
 			rim_pts.append(_heart_pt(cx, cy, w, h, TAU * float(k) / float(STEPS * 2)))
-		draw_polyline(rim_pts, rim, 1.2)
+		draw_polyline(rim_pts, rim, LINE_RIM)
 
 	func _draw_parts(cx: float, cy: float, f: float, col: Color) -> void:
 		var w := ICON_W
@@ -454,8 +471,7 @@ class CellRow extends Control:
 				parts = _fire_parts(cx, cy, w, h)
 				cols = [col]
 		var empty := _empty_color()
-		var rim := C_RIM_S
-		rim.a = 0.98
+		var rim := _rim_color()
 		# 先铺满所有空心块，再统一填色：骨头压在肉上时，填充不会反过来盖住骨头。
 		for p in parts:
 			draw_colored_polygon(p, empty)
@@ -471,7 +487,7 @@ class CellRow extends Control:
 				if gcut.size() >= 2:
 					var gl := _gloss_color()
 					gl.a = 0.48
-					draw_polyline(gcut, gl, 1.6)
+					draw_polyline(gcut, gl, LINE_DETAIL)
 			if shape == SHAPE_FOOD:
 				# 底边油边 + 两道割纹：奶油色贴着下沿走，深色斜杠压在上半。
 				var fat := C_FAT_S
@@ -484,7 +500,7 @@ class CellRow extends Control:
 					_u(cx, cy, w, h, 0.74, 0.66),
 				]), cut)
 				if band.size() >= 2:
-					draw_polyline(band, fat, 1.7)
+					draw_polyline(band, fat, LINE_DETAIL)
 				var sear := C_SEAR_S
 				for q in [[0.28, 0.34, 0.40, 0.44], [0.52, 0.30, 0.64, 0.40]]:
 					var seg := _clip_line(PackedVector2Array([
@@ -492,11 +508,11 @@ class CellRow extends Control:
 						_u(cx, cy, w, h, float(q[2]), float(q[3])),
 					]), cut)
 					if seg.size() >= 2:
-						draw_polyline(seg, sear, 1.2)
+						draw_polyline(seg, sear, LINE_DETAIL)
 		for p in parts:
 			var closed := p.duplicate()
 			closed.append(p[0])
-			draw_polyline(closed, rim, 1.4)
+			draw_polyline(closed, rim, LINE_RIM)
 		# 内焰最后补：不描边、不铺空底，只按填充线裁一块亮芯。
 		if shape == SHAPE_FIRE and f > 0.002:
 			var cut2 := cx - w * 0.5 + w * clampf(f, 0.0, 1.0)
@@ -782,8 +798,10 @@ func _build() -> void:
 	# 融合后两档都用屏幕中心准星，初始就该显示（不用等第一帧 _tick_cross）
 	_cross.visible = true
 	_root.add_child(_cross)
-	# 十字：两条 2px 短线 + 中心点。用 ColorRect 而不是贴图，省掉一个资源依赖。
-	for d in [[Vector2(8, 0), Vector2(2, 10)], [Vector2(0, 8), Vector2(10, 2)]]:
+	# 十字：两条 1.5px 短线（和地图/状态图标同一道线宽）+ 中心点。
+	# 用 ColorRect 而不是贴图，省掉一个资源依赖。两条线都要穿过中心再被点盖住，
+	# 否则会画成一个只有左上两条臂的 L 形。
+	for d in [[Vector2(8.25, 0), Vector2(1.5, 18)], [Vector2(0, 8.25), Vector2(18, 1.5)]]:
 		var bar := ColorRect.new()
 		bar.color = Color(1, 1, 1, 0.82)
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -793,8 +811,8 @@ func _build() -> void:
 	var dot := ColorRect.new()
 	dot.color = Color(0.12, 0.10, 0.08, 0.9)
 	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	dot.size = Vector2(4, 4)
-	dot.position = Vector2(7, 7)
+	dot.size = Vector2(3, 3)
+	dot.position = Vector2(7.5, 7.5)
 	_cross.add_child(dot)
 
 	# ---- 右上：季节时刻 + 地点，两行字贴 128 地图的左边 ----
@@ -905,7 +923,7 @@ func _build() -> void:
 	# 单独一行而不是复用准星提示：提示那一行每帧被交互文本覆盖，
 	# 濒死警告放进去会「鼠标一移到树上就没了」，正好在玩家最需要看的时候消失。
 	_warn_pill = _mk_pill("WarnPill", Control.PRESET_CENTER_BOTTOM, 0, DY_WARN, C_WARN_EDGE)
-	_warn = _mk_label("", FS_BODY, Color(1.0, 0.62, 0.42, 0.96))
+	_warn = _mk_label("", FS_BODY, Color(C_ALERT.r, C_ALERT.g, C_ALERT.b, 0.96))
 	_warn.name = "Warn"
 	_warn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_warn.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -1874,13 +1892,14 @@ func _on_stats_changed(hp: float, hunger: float, thirst: float, warmth: float) -
 func _set_temp(t: float) -> void:
 	var nv := clampf(t, 22.0, 43.0)
 	_temp_value = nv
+	var danger := nv < 34.0 or nv > 39.5
 	if _temp_label != null:
 		_temp_label.text = "%.1f℃" % nv
-		var danger := nv < 34.0 or nv > 39.5
 		_temp_label.add_theme_color_override("font_color",
-			Color(0.92, 0.34, 0.22, 0.99) if danger else C_EMPH)
+			Color(C_ALERT.r, C_ALERT.g, C_ALERT.b, 0.99) if danger else C_EMPH)
 	if _temp_thermo != null:
 		_temp_thermo.call("set_temperature", nv)
+		_temp_thermo.call("set_alert", danger)
 
 ## hp/饥饿/口渴本来就是 0~100，原样返回。
 func _gauge_value(_key: String, v: float) -> float:
@@ -1900,7 +1919,18 @@ func _apply_gauge(key: String, v: float, flash_on_drop: bool) -> void:
 	if flash_on_drop and nv < row.value - 0.01:
 		row.flash = 0.18
 	row.value = nv
+	row.alert = _gauge_alert(key, nv)
 	row.queue_redraw()
+
+## 低值阈值和 _tick_warn 的文案口径一致：血 25、饥饿/口渴 12。
+## 四条状态条用同一个阈值函数，避免「文字在喊、条子不亮」。
+func _gauge_alert(key: String, v: float) -> bool:
+	match key:
+		"hp":
+			return v > 0.0 and v <= 25.0
+		"hunger", "thirst":
+			return v <= 12.0
+	return false
 
 func _refresh_zone() -> void:
 	if _zone_line == null or _survival == null:
@@ -1929,14 +1959,18 @@ func _refresh_meta() -> void:
 ## 呼吸只留给屏幕暗角：形状本身不透明，做 alpha 呼吸就变成半透明了。
 func _tick_stat_fx(delta: float) -> void:
 	_hurt_pulse = maxf(0.0, _hurt_pulse - delta * 2.2)
-	# 十格条：白闪自己衰减；血低于 25% 时每帧重画，靠心色呼吸提醒（不是 alpha 呼吸）。
+	# 十格条：白闪自己衰减；任意一条进入低值就每帧重画，靠轮廓色呼吸提醒
+	# （不是 alpha 呼吸 —— 形状本身不透明，做半透明会变成另一种材质）。
 	for k in _gauges:
 		var r: CellRow = _gauges[k]
 		if r.flash > 0.0:
 			r.flash = maxf(0.0, r.flash - delta)
 			r.queue_redraw()
-		elif k == "hp" and r.value <= r.max_value * 0.25:
+		elif r.alert:
 			r.queue_redraw()
+	# 温度计警示圈也在呼吸：只在失温/过热时每帧重画这一个控件
+	if _temp_thermo != null and bool(_temp_thermo.get("alert")):
+		_temp_thermo.queue_redraw()
 	var ph := fmod(Time.get_ticks_msec() * 0.002, 1.0)  # 2 Hz
 	if _vignette_mat != null:
 		var hp := _stat_value("hp")
@@ -1970,8 +2004,10 @@ func _tick_stats() -> void:
 		var r: CellRow = _gauges[k]
 		var raw := _float_prop(_survival, String(k), _stat_default(String(k)))
 		var nv := clampf(_gauge_value(String(k), raw), 0.0, r.max_value)
-		if absf(nv - r.value) > 0.01:
+		var al := _gauge_alert(String(k), nv)
+		if absf(nv - r.value) > 0.01 or al != r.alert:
 			r.value = nv
+			r.alert = al
 			r.queue_redraw()
 	var wt := _float_prop(_survival, "warmth", 37.0)
 	if absf(wt - _temp_value) > 0.01:
@@ -2062,7 +2098,8 @@ func _build_belt_into(host: Control, origin: Vector2) -> void:
 		while j + 1 < n and String(BELT_HOTKEY.get(String(order[j + 1]), "")) == key:
 			j += 1
 		var x0 := origin.x + i * (BELT_SLOT + BELT_GAP)
-		var kl := _mk_label(key, 16, C_KEY_OFF, true)
+		# 键位和手册入口的键位同一档 13px：九格角落里的数字不再比页签键大一圈。
+		var kl := _mk_label(key, FS_LABEL, C_KEY_OFF, true)
 		kl.name = "Key_" + key
 		# 键位进格内左上角：底栏没有板之后，挂在格子下面的一行小字没有依托，
 		# 直接落进草地。编号写在格子里，九格就是九个带编号的方块。
