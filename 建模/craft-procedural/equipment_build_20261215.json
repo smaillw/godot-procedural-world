@@ -1,0 +1,245 @@
+{
+ "generated": "2026-12-15",
+ "assets": [
+  {
+   "slot": "shoulders",
+   "tier": "straw",
+   "stem": "craft_armor_shoulders_straw",
+   "tris": 1000,
+   "quads": 500,
+   "verts": 1904,
+   "bbox": {
+    "min": [
+     -0.3006,
+     -0.121,
+     -0.1014
+    ],
+    "max": [
+     0.3006,
+     0.0519,
+     0.1121
+    ]
+   },
+   "size": [
+    0.6012,
+    0.1729,
+    0.2135
+   ],
+   "anchor": [
+    0.0,
+    0.999,
+    0.023
+   ]
+  },
+  {
+   "slot": "shoulders",
+   "tier": "hide",
+   "stem": "craft_armor_shoulders_hide",
+   "tris": 1080,
+   "quads": 540,
+   "verts": 1968,
+   "bbox": {
+    "min": [
+     -0.3006,
+     -0.112,
+     -0.1014
+    ],
+    "max": [
+     0.3006,
+     0.0525,
+     0.1121
+    ]
+   },
+   "size": [
+    0.6012,
+    0.1645,
+    0.2135
+   ],
+   "anchor": [
+    0.0,
+    0.999,
+    0.023
+   ]
+  },
+  {
+   "slot": "shoulders",
+   "tier": "iron",
+   "stem": "craft_armor_shoulders_iron",
+   "tris": 944,
+   "quads": 472,
+   "verts": 1760,
+   "bbox": {
+    "min": [
+     -0.3006,
+     -0.112,
+     -0.1014
+    ],
+    "max": [
+     0.3006,
+     0.0519,
+     0.1121
+    ]
+   },
+   "size": [
+    0.6012,
+    0.1639,
+    0.2135
+   ],
+   "anchor": [
+    0.0,
+    0.999,
+    0.023
+   ]
+  },
+  {
+   "slot": "shoulders",
+   "tier": "obsidian",
+   "stem": "craft_armor_shoulders_obsidian",
+   "tris": 840,
+   "quads": 420,
+   "verts": 1616,
+   "bbox": {
+    "min": [
+     -0.3006,
+     -0.112,
+     -0.1014
+    ],
+    "max": [
+     0.3006,
+     0.0519,
+     0.1121
+    ]
+   },
+   "size": [
+    0.6012,
+    0.1639,
+    0.2135
+   ],
+   "anchor": [
+    0.0,
+    0.999,
+    0.023
+   ]
+  },
+  {
+   "slot": "arms",
+   "tier": "straw",
+   "stem": "craft_armor_arms_straw",
+   "tris": 768,
+   "quads": 384,
+   "verts": 1536,
+   "bbox": {
+    "min": [
+     -0.3079,
+     -0.2299,
+     -0.062
+    ],
+    "max": [
+     0.3079,
+     0.0084,
+     0.0793
+    ]
+   },
+   "size": [
+    0.6159,
+    0.2383,
+    0.1414
+   ],
+   "anchor": [
+    0.0,
+    0.749,
+    0.044
+   ]
+  },
+  {
+   "slot": "arms",
+   "tier": "hide",
+   "stem": "craft_armor_arms_hide",
+   "tris": 672,
+   "quads": 336,
+   "verts": 1216,
+   "bbox": {
+    "min": [
+     -0.3079,
+     -0.2299,
+     -0.062
+    ],
+    "max": [
+     0.3079,
+     0.0084,
+     0.0793
+    ]
+   },
+   "size": [
+    0.6159,
+    0.2383,
+    0.1414
+   ],
+   "anchor": [
+    0.0,
+    0.749,
+    0.044
+   ]
+  },
+  {
+   "slot": "arms",
+   "tier": "iron",
+   "stem": "craft_armor_arms_iron",
+   "tris": 696,
+   "quads": 348,
+   "verts": 1232,
+   "bbox": {
+    "min": [
+     -0.3079,
+     -0.2299,
+     -0.062
+    ],
+    "max": [
+     0.3079,
+     0.0084,
+     0.0793
+    ]
+   },
+   "size": [
+    0.6159,
+    0.2383,
+    0.1414
+   ],
+   "anchor": [
+    0.0,
+    0.749,
+    0.044
+   ]
+  },
+  {
+   "slot": "arms",
+   "tier": "obsidian",
+   "stem": "craft_armor_arms_obsidian",
+   "tris": 608,
+   "quads": 304,
+   "verts": 1152,
+   "bbox": {
+    "min": [
+     -0.3079,
+     -0.2299,
+     -0.062
+    ],
+    "max": [
+     0.3079,
+     0.0084,
+     0.0793
+    ]
+   },
+   "size": [
+    0.6159,
+    0.2383,
+    0.1414
+   ],
+   "anchor": [
+    0.0,
+    0.749,
+    0.044
+   ]
+  }
+ ]
+}
