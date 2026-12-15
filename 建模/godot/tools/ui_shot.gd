@@ -1,0 +1,186 @@
+# -*- coding: utf-8 -*-
+# tools/ui_shot.gd —— 菜单改版实机截图探针（只读工具，不改工程内任何文件）
+#
+# 用 --script 跑（GameFlow 见到 --script 就不接管场景，见 game_flow.gd:39）。
+# 世界按普通场景挂进 root；关掉世界生成（--ui-nogen）只验 UI，HUD/背包/工具/生存
+# 仍是真实节点，数值与物品是真的。
+#
+# 调用：
+#   DISPLAY=:99 $GODOT --path 建模/godot --script res://tools/ui_shot.gd \
+#       --resolution 1280x720 -- --out=/abs/shots --ui-nogen
+#
+# 产出：
+#   01_character.png  角色特写（抽屉收起，I）
+#   02_bag.png        底部背包抽屉展开
+#   03_catalog.png    图鉴（J）
+#   04_closed.png     Esc 关闭后（HUD 恢复）
+extends SceneTree
+
+const TAG := "[ui_shot]"
+const SIZE := Vector2i(1280, 720)
+
+var _out := ""
+var _nogen := false
+var _seed := false
+var _world: Node = null
+var _menu: Node = null
+var _frame := 0
+var _shot_n := 0
+var _steps: Array = []
+var _deadline_ms := 0
+
+func _initialize() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--out="):
+			_out = a.trim_prefix("--out=")
+		elif a == "--ui-nogen":
+			_nogen = true
+		elif a == "--seed":
+			_seed = true
+	if _out == "":
+		_out = OS.get_user_data_dir().path_join("ui_shot")
+	DirAccess.make_dir_recursive_absolute(_out)
+	# 照 project.godot 的拉伸设置来：设计画布 1600×900、窗口 1280×720。
+	# 这样 _fit_stage 的缩放（s≈1.25）与真实游戏一致，截图才代表玩家看到的排版。
+	root.content_scale_size = Vector2i(1600, 900)
+	root.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+	root.size = SIZE
+	_deadline_ms = Time.get_ticks_msec() + 180000
+
+	var packed: PackedScene = load("res://scenes/world.tscn")
+	if packed == null:
+		printerr("%s WORLD_LOAD_FAIL" % TAG)
+		quit(4)
+		return
+	_world = packed.instantiate()
+	if _nogen:
+		# 根脚本一摘，地形不再生成；子节点（HUD / 背包 / 工具 / 生存 / MenuUI）照常建。
+		_world.set_script(null)
+		print("%s NOTE world_gen disabled (--ui-nogen)" % TAG)
+	root.add_child(_world)
+	_menu = _world.get_node_or_null("MenuUI")
+	if _menu == null:
+		printerr("%s MENU_MISSING" % TAG)
+		quit(3)
+		return
+	if _seed:
+		_seed_items()
+
+	_steps = [
+		{"at": 4, "key": KEY_I},
+		{"at": 10, "shot": "01_character.png"},
+		{"at": 12, "bag": true},
+		{"at": 17, "pick": "wood"},
+		{"at": 20, "shot": "02_bag.png"},
+		{"at": 22, "key": KEY_J},
+		{"at": 28, "shot": "03_catalog.png"},
+		{"at": 30, "key": KEY_ESCAPE},
+		{"at": 36, "shot": "04_closed.png"},
+		{"at": 40, "quit": true},
+	]
+
+func _process(_delta: float) -> bool:
+	_frame += 1
+	if _frame == 2:
+		_hide_overlay()
+	for s in _steps:
+		if int(s.get("at", -1)) != _frame:
+			continue
+		if s.has("key"):
+			_key(s["key"])
+		if s.has("bag"):
+			# 走页面拉手自己的 pressed 信号：验证「点一下拉手 → 抽屉滑出」这条链路
+			var page = (_menu.get("_pages") as Dictionary).get("character", null)
+			if page != null:
+				var peek = page.get("_peek")
+				if peek != null and peek is Button:
+					(peek as Button).emit_signal("pressed")
+				elif page.has_method("open_bag"):
+					page.call("open_bag")
+		if s.has("pick"):
+			# 点一格 = 让详情卡浮在格子旁边（走页面自己的选中逻辑）
+			var pg = (_menu.get("_pages") as Dictionary).get("character", null)
+			if pg != null and pg.has_method("_select_bag_item"):
+				pg.call("_select_bag_item", String(s["pick"]), 0)
+		if s.has("shot"):
+			_grab(String(s["shot"]))
+		if s.has("quit"):
+			print("%s DONE shots=%d out=%s" % [TAG, _shot_n, _out])
+			quit(0)
+			return true
+	if Time.get_ticks_msec() > _deadline_ms:
+		printerr("%s TIMEOUT shots=%d" % [TAG, _shot_n])
+		quit(6)
+		return true
+	return false
+
+func _hide_overlay() -> void:
+	var overlay := root.get_node_or_null("LoadingOverlay")
+	if overlay is CanvasLayer:
+		(overlay as CanvasLayer).visible = false
+
+## 只给截图播种：往运行时背包/工具里发一点真实物品，让 9×5 网格与七个着装槽
+## 不是空的。跑完不存档，磁盘上的工程与存档都不受影响。
+func _seed_items() -> void:
+	var inv := _world.get_node_or_null("Inventory")
+	if inv == null:
+		inv = get_first_node_in_group(&"inventory")
+	if inv != null and inv.has_method("add"):
+		var total := 0
+		for id in ItemDB.ORDER:
+			var cat := ItemDB.category(String(id))
+			if cat == "tool" or cat == "armor" or cat == "building":
+				continue
+			if total >= 18:
+				break
+			var n := 3 if cat == "material" else 2
+			inv.call("add", String(id), n)
+			total += n
+	var tl := _world.get_node_or_null("Tools")
+	if tl == null:
+		tl = get_first_node_in_group(&"tools")
+	if tl != null and tl.has_method("add_tool"):
+		for id in ["straw_hood", "straw_vest", "straw_wraps", "straw_pads",
+				"straw_bracers", "straw_belt", "backpack", "stone_axe"]:
+			tl.call("add_tool", id)
+		if tl.has_method("equip"):
+			tl.call("equip", "stone_axe")
+	print("%s NOTE seeded inventory/tools" % TAG)
+
+func _key(code: Key) -> void:
+	var ev := InputEventKey.new()
+	ev.keycode = code
+	ev.physical_keycode = code
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	var up := InputEventKey.new()
+	up.keycode = code
+	up.physical_keycode = code
+	up.pressed = false
+	Input.parse_input_event(up)
+	print("%s KEY %s" % [TAG, OS.get_keycode_string(code)])
+
+## 抓上一帧的画面：_process 在绘制之前跑，纹理里是上一次画完的结果。
+func _grab(name: String) -> void:
+	var vp: Viewport = root
+	var tex := vp.get_texture()
+	if tex == null:
+		printerr("%s SHOT_NO_TEX %s" % [TAG, name])
+		return
+	var img := tex.get_image()
+	if img == null:
+		printerr("%s SHOT_NO_IMG %s" % [TAG, name])
+		return
+	# 画布是 1600×900 设计分辨率，窗口 1280×720：取到的图就是窗口尺寸。
+	if img.get_width() != SIZE.x or img.get_height() != SIZE.y:
+		img.resize(SIZE.x, SIZE.y, Image.INTERPOLATE_BILINEAR)
+	var path := _out.path_join(name)
+	var err := img.save_png(path)
+	if err != OK:
+		printerr("%s SHOT_FAIL %s err=%d" % [TAG, path, err])
+		return
+	_shot_n += 1
+	var f := FileAccess.open(path, FileAccess.READ)
+	var nbytes := f.get_length() if f != null else -1
+	print("%s SHOT %s %dx%d bytes=%d" % [TAG, path, img.get_width(), img.get_height(), nbytes])

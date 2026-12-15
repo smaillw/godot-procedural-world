@@ -21,9 +21,10 @@ const BUILD_PALETTES := {
 }
 
 const PAD := 24.0
-const HEAD_Y := 100.0
-const TAB_Y := 146.0
-const GRID_Y := 194.0
+## 2026-12-15：图鉴独占整屏，不再和角色页共用页头，整版上移 76 px 换出高度。
+const HEAD_Y := 24.0
+const TAB_Y := 70.0
+const GRID_Y := 112.0
 const DIV_X := 654.0
 const DET_X := 672.0
 const DET_W := 480.0
@@ -144,6 +145,10 @@ func _build() -> void:
 	UITheme.make_rule(_detail_panel, Vector2(16, 470), Vector2(96, 2), UITheme.GOLD)
 	_detail_action = UITheme.place_label(_detail_panel, "", Vector2(16, 486),
 			Vector2(DET_INNER, 26), UITheme.FS_EMPH, UITheme.GOLD)
+
+	# 图鉴独占整屏后没有页头，左下角留一行键位即可。
+	UITheme.place_label(self, "J 关闭 · I 角色 · Esc 关闭", Vector2(PAD, 668),
+			Vector2(400, 20), UITheme.FS_SMALL, UITheme.FAINT)
 
 
 func refresh() -> void:
