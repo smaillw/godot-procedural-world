@@ -1,6 +1,5 @@
 {
  "generated": "2026-12-15",
- "source": "craft_armor_models.py",
  "assets": [
   {
    "stem": "craft_armor_head_straw",
@@ -606,7 +605,7 @@
    "stem": "craft_armor_feet_straw",
    "import_ok": true,
    "meshes": 1,
-   "tris": 608,
+   "tris": 1624,
    "vcol_layers": [
     "Color"
    ],
@@ -615,14 +614,14 @@
    ],
    "bbox": {
     "min": [
-     -0.1626,
+     -0.1596,
      -0.575,
-     -0.068
+     -0.073
     ],
     "max": [
-     0.1626,
+     0.1596,
      -0.444,
-     0.169
+     0.171
     ]
    },
    "has_uv": true
@@ -631,7 +630,7 @@
    "stem": "craft_armor_feet_hide",
    "import_ok": true,
    "meshes": 1,
-   "tris": 720,
+   "tris": 1736,
    "vcol_layers": [
     "Color"
    ],
@@ -640,14 +639,14 @@
    ],
    "bbox": {
     "min": [
-     -0.1626,
+     -0.1586,
      -0.575,
-     -0.068
+     -0.073
     ],
     "max": [
-     0.1626,
+     0.1586,
      -0.444,
-     0.169
+     0.171
     ]
    },
    "has_uv": true
@@ -656,7 +655,7 @@
    "stem": "craft_armor_feet_iron",
    "import_ok": true,
    "meshes": 1,
-   "tris": 960,
+   "tris": 2008,
    "vcol_layers": [
     "Color"
    ],
@@ -665,12 +664,12 @@
    ],
    "bbox": {
     "min": [
-     -0.1636,
+     -0.1596,
      -0.575,
-     -0.072
+     -0.073
     ],
     "max": [
-     0.1636,
+     0.1596,
      -0.444,
      0.171
     ]
@@ -681,7 +680,7 @@
    "stem": "craft_armor_feet_obsidian",
    "import_ok": true,
    "meshes": 1,
-   "tris": 1064,
+   "tris": 2360,
    "vcol_layers": [
     "Color"
    ],
@@ -690,17 +689,18 @@
    ],
    "bbox": {
     "min": [
-     -0.1626,
+     -0.1596,
      -0.575,
      -0.073
     ],
     "max": [
-     0.1626,
+     0.1596,
      -0.444,
-     0.169
+     0.171
     ]
    },
    "has_uv": true
   }
- ]
+ ],
+ "source": "craft_armor_models.py"
 }
