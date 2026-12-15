@@ -12,9 +12,9 @@ extends CanvasLayer
 
 const UITheme = preload("res://scripts/ui/ui_theme.gd")
 
-const BG_COLOR := Color(0.075, 0.069, 0.058, 1.0)
-const TEXT_COLOR := Color(0.88, 0.83, 0.70, 1.0)
-const DIM_COLOR := Color(0.62, 0.57, 0.47, 1.0)
+const BG_COLOR := Color(0.929, 0.898, 0.824, 1.0)
+const TEXT_COLOR := Color(0.145, 0.118, 0.082, 1.0)
+const DIM_COLOR := Color(0.435, 0.384, 0.294, 1.0)
 const BAR_SIZE := Vector2(380, 8)
 ## 没有 world_gen 时的兜底等待（只对没有 GameFlow 的旧场景生效）
 const GIVE_UP_S := 12.0

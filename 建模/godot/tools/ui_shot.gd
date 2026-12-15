@@ -24,6 +24,8 @@ var _nogen := false
 var _seed := false
 var _world: Node = null
 var _menu: Node = null
+var _home: Control = null
+var _loading: CanvasLayer = null
 var _frame := 0
 var _shot_n := 0
 var _steps: Array = []
@@ -68,21 +70,24 @@ func _initialize() -> void:
 		_seed_items()
 
 	_steps = [
-		{"at": 4, "key": KEY_I},
-		{"at": 10, "shot": "01_character.png"},
-		{"at": 12, "bag": true},
-		{"at": 17, "pick": "wood"},
-		{"at": 20, "shot": "02_bag.png"},
-		{"at": 22, "click_bag": true},
-		{"at": 28, "shot": "03_bag_closed.png"},
-		{"at": 30, "key": KEY_TAB},
-		{"at": 35, "shot": "04_bag_tab.png"},
-		{"at": 37, "key": KEY_TAB},
-		{"at": 40, "key": KEY_J},
-		{"at": 46, "shot": "05_catalog.png"},
-		{"at": 48, "key": KEY_ESCAPE},
-		{"at": 54, "shot": "06_closed.png"},
-		{"at": 58, "quit": true},
+		{"at": 2, "home": true},
+		{"at": 8, "shot": "01_home.png"},
+		{"at": 10, "free_home": true},
+		{"at": 12, "key": KEY_I},
+		{"at": 18, "shot": "02_character.png"},
+		{"at": 20, "bag": true},
+		{"at": 23, "pick": "wood"},
+		{"at": 26, "shot": "03_bag.png"},
+		{"at": 28, "key": KEY_TAB},
+		{"at": 31, "key": KEY_J},
+		{"at": 37, "shot": "04_catalog.png"},
+		{"at": 39, "key": KEY_ESCAPE},
+		{"at": 42, "loading": true},
+		{"at": 47, "shot": "05_loading.png"},
+		{"at": 49, "free_loading": true},
+		{"at": 51, "death": true},
+		{"at": 56, "shot": "06_death.png"},
+		{"at": 60, "quit": true},
 	]
 
 func _process(_delta: float) -> bool:
@@ -94,6 +99,30 @@ func _process(_delta: float) -> bool:
 			continue
 		if s.has("key"):
 			_key(s["key"])
+		if s.has("home"):
+			_build_home()
+		if s.has("free_home"):
+			if _home != null:
+				_home.queue_free()
+				_home = null
+			var hud0 := _world.get_node_or_null("HUD")
+			if hud0 is CanvasLayer:
+				(hud0 as CanvasLayer).visible = true
+			var mm0 := _world.get_node_or_null("Minimap")
+			if mm0 is CanvasLayer:
+				(mm0 as CanvasLayer).visible = true
+		if s.has("loading"):
+			_build_loading()
+		if s.has("free_loading"):
+			if _loading != null:
+				_loading.queue_free()
+				_loading = null
+		if s.has("death"):
+			var hud := _world.get_node_or_null("HUD")
+			if hud != null:
+				var d = hud.get("_death")
+				if d is Control:
+					(d as Control).visible = true
 		if s.has("bag"):
 			# 走第 8 槽自己的 pressed 信号：验证「点背包槽 → 抽屉滑出 + 上半区缩小」。
 			var page = (_menu.get("_pages") as Dictionary).get("character", null)
@@ -122,6 +151,41 @@ func _process(_delta: float) -> bool:
 		quit(6)
 		return true
 	return false
+
+## 首页：probe 带 user args，Home._ready 会主动跳过构建；这里直接调 _build() 出图。
+func _build_home() -> void:
+	var packed: PackedScene = load("res://scenes/home.tscn")
+	if packed == null:
+		printerr("%s HOME_LOAD_FAIL" % TAG)
+		return
+	_home = packed.instantiate()
+	root.add_child(_home)
+	# CanvasLayer 永远画在普通 Control 之上：拍首页时先把 HUD / 小地图收起来。
+	var hud := _world.get_node_or_null("HUD")
+	if hud is CanvasLayer:
+		(hud as CanvasLayer).visible = false
+	var mm := _world.get_node_or_null("Minimap")
+	if mm is CanvasLayer:
+		(mm as CanvasLayer).visible = false
+	if _home.get_child_count() == 0:
+		_home.call("_build")
+		_home.call("_refresh_saves")
+
+## 加载页：该页目前没有被 GameFlow 实例化，这里手动建一份看排版。
+func _build_loading() -> void:
+	var sc: GDScript = load("res://scripts/ui/loading_overlay.gd")
+	_loading = sc.new()
+	root.add_child(_loading)
+	_loading.call("_build")
+	var t = _loading.get("_title")
+	if t is Label:
+		(t as Label).text = "正在生成世界… 62%"
+	var bar = _loading.get("_bar")
+	if bar is ProgressBar:
+		(bar as ProgressBar).value = 0.62
+	var hint = _loading.get("_hint")
+	if hint is Label:
+		(hint as Label).text = "植被 · 正在铺草与树"
 
 func _hide_overlay() -> void:
 	var overlay := root.get_node_or_null("LoadingOverlay")

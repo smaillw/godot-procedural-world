@@ -116,10 +116,10 @@ func _build() -> void:
 	_build_grid.visible = false
 	add_child(_build_grid)
 
-	UITheme.make_rule(self, Vector2(DIV_X, HEAD_Y + 4), Vector2(1, 600),
-			Color(1, 1, 1, 0.06))
+	UITheme.make_rule(self, Vector2(DIV_X, HEAD_Y + 4), Vector2(1, 600), UITheme.RULE_INK)
+	# 详情区是一张浅纸卡：整页同为纸色，靠一档亮纸与细边分开，不用黑色面板。
 	_detail_panel = UITheme.make_panel(self, Vector2(DET_X, HEAD_Y),
-			Vector2(DET_W, 600), Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0)
+			Vector2(DET_W, 600), UITheme.PAPER_2, UITheme.CARD_EDGE, UITheme.RADIUS)
 	_detail_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_detail_icon = Control.new()
 	_detail_icon.position = Vector2(16, 8)
@@ -130,13 +130,12 @@ func _build() -> void:
 			Vector2(300, 32), UITheme.FS_H2, UITheme.TEXT)
 	_detail_cat = UITheme.place_label(_detail_panel, "", Vector2(144, 58),
 			Vector2(300, 18), UITheme.FS_TINY, UITheme.MUTED)
-	UITheme.make_rule(_detail_panel, Vector2(16, 136), Vector2(DET_INNER, 1),
-			Color(1, 1, 1, 0.10))
+	UITheme.make_rule(_detail_panel, Vector2(16, 136), Vector2(DET_INNER, 1), UITheme.RULE_INK)
 	_detail_desc = UITheme.place_label(_detail_panel, "", Vector2(16, 152),
 			Vector2(DET_INNER, 76), UITheme.FS_BODY, UITheme.BODY)
 	_detail_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	UITheme.make_rule(_detail_panel, Vector2(16, 240), Vector2(DET_INNER, 1),
-			Color(1, 1, 1, 0.06))
+			Color(0.145, 0.118, 0.082, 0.12))
 	_detail_rows = VBoxContainer.new()
 	_detail_rows.position = Vector2(16, 258)
 	_detail_rows.size = Vector2(DET_INNER, 300)
@@ -146,9 +145,10 @@ func _build() -> void:
 	_detail_action = UITheme.place_label(_detail_panel, "", Vector2(16, 486),
 			Vector2(DET_INNER, 26), UITheme.FS_EMPH, UITheme.GOLD)
 
-	# 图鉴独占整屏后没有页头，左下角留一行键位即可。
-	UITheme.place_label(self, "J 关闭 · I 角色 · Esc 关闭", Vector2(PAD, 668),
-			Vector2(400, 20), UITheme.FS_SMALL, UITheme.FAINT)
+	# 左下角键位：方括号小片，不再写成长句。
+	var hints := UIWidgets.key_hints([["J", "关闭"], ["I", "角色"], ["Esc", "关闭"]])
+	hints.position = Vector2(PAD, 666)
+	add_child(hints)
 
 
 func refresh() -> void:

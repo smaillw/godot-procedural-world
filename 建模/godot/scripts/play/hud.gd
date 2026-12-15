@@ -1362,12 +1362,12 @@ void fragment() {
 	rect.material = _vignette_mat
 	_root.add_child(rect)
 
-## 死亡遮罩：全屏暗红 + 居中两行字。放在 _root 最后一个子节点，压住所有常驻 UI。
-## 不复用低血暗角：暗角是「边缘提示」，死亡需要整屏压暗 + 明确的操作指引。
+## 死亡页：整屏换成一张压暗的纸，墨字标题 + 方括号键帽。
+## 不复用低血暗角：暗角是「边缘提示」，死亡需要整页可读 + 明确的操作指引。
 func _build_death() -> void:
 	_death = ColorRect.new()
 	_death.name = "DeathOverlay"
-	_death.color = Color(0.05, 0.012, 0.012, 0.76)
+	_death.color = Color(0.929, 0.898, 0.824, 1.0)
 	_death.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_death.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_death.visible = false
@@ -1377,16 +1377,37 @@ func _build_death() -> void:
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	vb.add_theme_constant_override("separation", 12)
+	vb.add_theme_constant_override("separation", 16)
 	_death.add_child(vb)
 
-	var title := _mk_label("你倒下了", 36, Color(0.96, 0.86, 0.74, 1.0), true)
+	var rule := ColorRect.new()
+	rule.color = UITheme.BRASS
+	rule.custom_minimum_size = Vector2(48, 2)
+	rule.size = Vector2(48, 2)
+	# VBox 默认横向拉满：这道短线必须自缩并居中，否则会横穿整屏。
+	rule.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	vb.add_child(rule)
+
+	var title := UITheme.make_label("你倒下了", 44, UITheme.INK)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(title)
 
-	var sub := _mk_label("按 R 在营地重生", FS_EMPH, C_LABEL)
+	var sub := UITheme.make_label("夜里太冷，或者伤得太重。", UITheme.FS_BODY, UITheme.INK_MUTED)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(sub)
+
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(row)
+	var cap := UIWidgets.keycap("R", UITheme.FS_BODY)
+	cap.custom_minimum_size = Vector2(46, 32)
+	cap.size = Vector2(46, 32)
+	row.add_child(cap)
+	var hint := UITheme.make_label("在营地重生", UITheme.FS_BODY, UITheme.INK_SOFT)
+	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(hint)
 
 ## 受击红晕：damaged 信号每来一次就把脉冲拉满，_tick_stat_fx 里衰减。
 ## 无敌帧保证同一段连续伤害只触发一次，不会闪成频闪灯。

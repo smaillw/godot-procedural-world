@@ -30,10 +30,13 @@ func _ready() -> void:
 
 func _build() -> void:
 	var bg := ColorRect.new()
-	bg.color = Color(0.045, 0.040, 0.033, 1.0)
+	bg.color = UITheme.PAPER
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
+	var grain := UITheme.add_grain(self, Rect2(Vector2.ZERO, Vector2(1600, 900)),
+			UITheme.GRAIN_ALPHA)
+	grain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -42,19 +45,26 @@ func _build() -> void:
 
 	var box := VBoxContainer.new()
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_theme_constant_override("separation", 12)
+	box.add_theme_constant_override("separation", 16)
 	center.add_child(box)
 
-	var title := UITheme.make_label("荒原生存", 44, UITheme.TEXT, true)
+	# 标题区：一道黄铜短线 + 主标题 + 一行副题。纸墨页不画外框。
+	var brass := ColorRect.new()
+	brass.color = UITheme.BRASS
+	brass.custom_minimum_size = Vector2(48, 2)
+	brass.size = Vector2(48, 2)
+	box.add_child(brass)
+
+	var title := UITheme.make_label("荒原生存", 44, UITheme.INK)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 
-	var sub := UITheme.make_label("采集 · 建造 · 在季节里活下去", UITheme.FS_SMALL, UITheme.MUTED)
+	var sub := UITheme.make_label("采集 · 建造 · 在季节里活下去", UITheme.FS_SMALL, UITheme.INK_MUTED)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(sub)
 
 	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 22)
+	gap.custom_minimum_size = Vector2(0, 24)
 	box.add_child(gap)
 
 	var create_btn := _make_menu_button("创建世界", true)
@@ -65,12 +75,12 @@ func _build() -> void:
 	_continue_btn.pressed.connect(_on_continue)
 	box.add_child(_continue_btn)
 
-	_continue_info = UITheme.make_label("", UITheme.FS_TINY, UITheme.DIM)
+	_continue_info = UITheme.make_label("", UITheme.FS_TINY, UITheme.INK_FAINT)
 	_continue_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_continue_info)
 
 	var gap2 := Control.new()
-	gap2.custom_minimum_size = Vector2(0, 10)
+	gap2.custom_minimum_size = Vector2(0, 8)
 	box.add_child(gap2)
 
 	var quit_btn := _make_menu_button("退出游戏", false)
@@ -78,26 +88,31 @@ func _build() -> void:
 	box.add_child(quit_btn)
 
 
+## 菜单按钮：浅纸卡 + 墨字。主按钮左侧一道 3 px 黄铜，次按钮只留纸边。
 func _make_menu_button(text: String, primary: bool) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = BTN_SIZE
 	b.size = BTN_SIZE
-	b.add_theme_font_size_override("font_size", 20 if primary else 17)
-	b.add_theme_color_override("font_color", UITheme.TEXT if primary else UITheme.BODY)
-	b.add_theme_color_override("font_hover_color", UITheme.GOLD)
-	b.add_theme_color_override("font_pressed_color", UITheme.GOLD)
+	b.add_theme_font_size_override("font_size", UITheme.FS_EMPH if primary else UITheme.FS_BODY)
+	b.add_theme_color_override("font_color", UITheme.INK if primary else UITheme.INK_SOFT)
+	b.add_theme_color_override("font_hover_color", UITheme.INK)
+	b.add_theme_color_override("font_pressed_color", UITheme.BRASS)
 	b.add_theme_color_override("font_disabled_color", UITheme.DISABLED_TEXT)
 	b.add_theme_color_override("font_outline_color", UITheme.OUTLINE)
 	b.add_theme_constant_override("outline_size", 0)
-	b.add_theme_stylebox_override("normal", UITheme.card_style())
+	var normal := UITheme.flat(UITheme.PAPER_2, UITheme.CARD_EDGE)
+	if primary:
+		normal.border_width_left = 3
+		normal.border_color = UITheme.BRASS
+	b.add_theme_stylebox_override("normal", normal)
 	b.add_theme_stylebox_override("hover",
-			UITheme.flat(UITheme.HOVER_BG, UITheme.HOVER_EDGE, 0, 1))
+			UITheme.flat(UITheme.HOVER_BG, UITheme.BRASS))
 	b.add_theme_stylebox_override("pressed",
-			UITheme.flat(UITheme.PRESS_BG, UITheme.PRESS_EDGE, 0, 1))
+			UITheme.flat(UITheme.PRESS_BG, UITheme.BRASS))
 	b.add_theme_stylebox_override("disabled",
-			UITheme.flat(UITheme.DISABLED_BG, UITheme.DISABLED_EDGE, 0, 1))
+			UITheme.flat(UITheme.DISABLED_BG, UITheme.DISABLED_EDGE))
 	return b
 
 

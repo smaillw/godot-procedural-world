@@ -1,15 +1,14 @@
 # -*- coding: utf-8 -*-
-## 菜单里复用的最小控件：物品格（Button + 图标 + 名称 + 数量/状态遮罩）。
+## 菜单 / HUD 共用的最小控件：物品格、图标、键帽、chip、栏头、键位提示行。
 ## 只做展示与点击，不持有数据；页面收到 pressed 后自己查 ItemDB / inventory。
 ##
-## 2026-11-24 并线：图标一律走 ItemDB.icon_path()（Blender 三渲二那一套），
-## item_icon.gd 只在资源缺失时兜底。四态一律走 UITheme.apply_states()。
+## 2026-12-16 纸墨版：格底是浅纸、字是墨、选中用黄铜下边线；
+## 图标统一走 ItemDB.icon_path()，item_icon.gd 只在资源缺失时兜底。
 class_name UIWidgets
 extends RefCounted
 
 const SLOT_SIZE := Vector2(60, 84)
 const ICON_BOX := 48.0
-const GLOW_BOX := 60.0   # = ICON_BOX * 1.25：微光贴图 320 画布内 256 是图标区
 
 ## 工具 → 数字快捷键。和 tools.gd 的 _unhandled_input 一一对应：
 ## 2 斧 / 3 矛 / 4 火把 / 5 镐，1 是空手。UI 只负责把这件事说出来，不改键位。
@@ -21,7 +20,6 @@ const HOTKEY := {
 }
 
 ## 统一图标节点：有 PNG 用 PNG，没有才回退程序绘制。
-## 所有页面都必须经过这里，否则又会长出第二套图标风格。
 static func icon_node(id: String, sz: Vector2) -> Control:
 	var box := Control.new()
 	box.size = sz
@@ -45,8 +43,6 @@ static func icon_node(id: String, sz: Vector2) -> Control:
 	return box
 
 ## 把统一图标塞进一个已有的占位 Control（详情面板的大图用它）。
-## 占位盒只负责位置与尺寸，内容每次换 id 时整体重建——比在 ItemIcon 和
-## TextureRect 之间来回切显隐更不容易留下上一次的残影。
 static func set_icon(holder: Control, id: String, sz: Vector2) -> void:
 	if holder == null:
 		return
@@ -77,43 +73,21 @@ static func item_slot(id: String, count: int = -1, state: String = "normal",
 	b.tooltip_text = "%s · %s" % [String(d.get("name", ItemDB.canonical(id))),
 			ItemDB.category_name(ItemDB.category(id))]
 
-	# 格子底也铺一层纸纹（最底层）：整页格子不再是十六块塑料色
-	UITheme.add_grain(b, Rect2(Vector2.ZERO, sz), UITheme.GRAIN_ALPHA * 0.8)
+	# 格底铺一层极淡纸纹：整页格子不再是一色塑料块。
+	UITheme.add_grain(b, Rect2(Vector2.ZERO, sz), UITheme.GRAIN_ALPHA * 0.6)
 
 	var locked := state == "locked" or state == "unmade"
-	# 微光：图标**剪影**的一圈外发光（craft_glow/<id>.png，ADD 混合），呼吸 0.12→0.28。
-	# 换成剪影而不是径向圆斑：圆斑是「垫在物体下面的一团光」，缩略图里只从底边漏出来，
-	# 读成底部打光；贴着轮廓的一圈才像「这件东西自己在发光」。
-	if not locked:
-		var gp := ItemDB.glow_path(id)
-		if gp != "":
-			var glow := TextureRect.new()
-			glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			glow.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			glow.size = Vector2(GLOW_BOX, GLOW_BOX)
-			glow.position = Vector2((SLOT_SIZE.x - GLOW_BOX) * 0.5, 6.0 - (GLOW_BOX - ICON_BOX) * 0.5)
-			glow.texture = load(gp) as Texture2D
-			glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			glow.modulate = Color(1.0, 0.93, 0.80, 0.20)
-			var mat := CanvasItemMaterial.new()
-			mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-			glow.material = mat
-			b.add_child(glow)
-			var tw := glow.create_tween().set_loops()
-			tw.tween_property(glow, "modulate:a", 0.34, 1.7).set_trans(Tween.TRANS_SINE)
-			tw.tween_property(glow, "modulate:a", 0.20, 2.0).set_trans(Tween.TRANS_SINE)
 	var icon := icon_node(id, Vector2(ICON_BOX, ICON_BOX))
-	icon.position = Vector2((SLOT_SIZE.x - ICON_BOX) * 0.5, 6)
-	icon.modulate = Color(0.58, 0.55, 0.50, 0.82) if locked else Color.WHITE
+	icon.position = Vector2((SLOT_SIZE.x - ICON_BOX) * 0.5, 4)
+	# 未获得：图标降到 55% 不透明，靠明度区分，不盖黑纱、不写“未制作”。
+	icon.modulate = Color(1, 1, 1, 0.55) if locked else Color.WHITE
 	b.add_child(icon)
 
-	# 未获得不再盖一层黑纱 + 写"未制作"三个字：一格里塞一句说明是最吵的做法。
-	# 图标压暗 + 名字压暗已经说清楚了，真要看细节右边版面里有。
 	var nm := UITheme.make_label(String(d.get("name", ItemDB.canonical(id))),
 			UITheme.FS_TINY,
-			UITheme.GOLD if state == "equipped" else (UITheme.DIM if locked else UITheme.BODY))
-	nm.position = Vector2(0, 58)
-	nm.size = Vector2(sz.x, 14)
+			UITheme.BRASS if state == "equipped" else (UITheme.DIM if locked else UITheme.BODY))
+	nm.position = Vector2(2, 54)
+	nm.size = Vector2(sz.x - 4, 20)
 	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	nm.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	nm.clip_text = true
@@ -121,32 +95,30 @@ static func item_slot(id: String, count: int = -1, state: String = "normal",
 	b.add_child(nm)
 
 	if count >= 0:
-		var cnt := UITheme.make_label(str(count), UITheme.FS_TINY, UITheme.GOLD_DIM)
-		cnt.position = Vector2(sz.x - 24, sz.y - 20)
-		cnt.size = Vector2(20, 14)
+		var cnt := UITheme.make_label(str(count), UITheme.FS_TINY, UITheme.BRASS)
+		cnt.position = Vector2(sz.x - 26, sz.y - 22)
+		cnt.size = Vector2(22, 18)
 		cnt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		cnt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		b.add_child(cnt)
 
-	# 在手：底边一道黄铜（由 apply_states 的 selected 给），这里只补一枚小方点，
-	# 让它在缩略图尺寸下也能被扫到。已有：右上角一枚墨点。未制作：什么都不画。
+	# 在手：右上角一枚铜点 + 黄铜底边，让缩略图尺寸下也能一眼扫到。
 	if state == "equipped":
-		_dot(b, UITheme.GOLD)
+		_dot(b, UITheme.BRASS)
 		b.set_meta(&"equipped", true)
 	elif state == "owned":
-		_dot(b, Color(0.62, 0.60, 0.55, 0.70))
+		_dot(b, Color(0.42, 0.38, 0.30, 0.75))
 
 	var key := hotkey if hotkey != "" else String(HOTKEY.get(id, ""))
 	if key != "" and not locked:
-		var k := UITheme.make_label(key, UITheme.FS_TINY, UITheme.DIM)
-		k.position = Vector2(SLOT_SIZE.x - 16, 4)
-		k.size = Vector2(12, 14)
+		var k := UITheme.make_label(key, UITheme.FS_TINY, UITheme.INK_MUTED)
+		k.position = Vector2(SLOT_SIZE.x - 18, 2)
+		k.size = Vector2(16, 18)
 		k.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		b.add_child(k)
 	return b
 
-## 右上角状态点。取代原来写着"手上/有"的胶囊：
-## 一格里最贵的资源是注意力，五个字不如一个点。
+## 右上角状态点。一格里最贵的资源是注意力，五个字不如一个点。
 static func _dot(b: Button, col: Color) -> void:
 	var d := ColorRect.new()
 	d.position = Vector2(5, 5)
@@ -173,3 +145,77 @@ static func make_cost_text(cost: Dictionary) -> String:
 	for k in cost:
 		parts.append("%s %d" % [ItemDB.short(String(k)), int(cost[k])])
 	return " + ".join(parts)
+
+# ---------------------------------------------------------------- 键帽 / chip / 栏头
+## 键位小片：`[I]`。方括号是它的一部分，和正文区分开，不再写成「按 I 键打开」。
+## 尺寸随字数走：单键 34×22，双键 46×22，8 网格对齐。
+static func keycap(text: String, font_size: int = UITheme.FS_TINY) -> Panel:
+	var label := "[%s]" % text
+	var chars := label.length()
+	var w := 22.0 + float(maxi(chars - 2, 0)) * 9.0
+	w = maxf(34.0, w)
+	var p := Panel.new()
+	p.custom_minimum_size = Vector2(w, 22)
+	p.size = Vector2(w, 22)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_theme_stylebox_override("panel",
+			UITheme.flat(UITheme.PAPER_2, Color(UITheme.INK.r, UITheme.INK.g, UITheme.INK.b, 0.28),
+				UITheme.RADIUS_SM))
+	var l := UITheme.make_label(label, font_size, UITheme.INK_SOFT)
+	l.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	p.add_child(l)
+	return p
+
+## 一行键位提示：若干 (键, 说明) 对，按 8 网格自动排开。
+## 返回容器，调用方自己摆位置；行高固定 22。
+static func key_hints(pairs: Array, sep: float = 18.0) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", int(sep))
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for pair in pairs:
+		var cap := keycap(String(pair[0]))
+		row.add_child(cap)
+		var l := UITheme.make_label(String(pair[1]), UITheme.FS_SMALL, UITheme.MUTED)
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		row.add_child(l)
+	return row
+
+## 筛选 chip：浅纸片 + 墨字，当前项黄铜边。用于图鉴分类、背包筛选。
+static func chip(text: String, active: bool = false, font_size: int = UITheme.FS_SMALL) -> Button:
+	var b := UITheme.make_button(text, font_size)
+	b.add_theme_stylebox_override("normal", chip_style(active))
+	b.add_theme_stylebox_override("hover", chip_style(active, true))
+	b.add_theme_stylebox_override("pressed", chip_style(true))
+	b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return b
+
+static func chip_style(active: bool = false, hover: bool = false) -> StyleBoxFlat:
+	var bg := UITheme.PAPER_2 if not active else Color(0.545, 0.396, 0.153, 0.14)
+	if hover and not active:
+		bg = UITheme.HOVER_BG
+	var edge := UITheme.BRASS if active else Color(UITheme.INK.r, UITheme.INK.g, UITheme.INK.b, 0.22)
+	var sb := UITheme.flat(bg, edge, UITheme.RADIUS_SM)
+	sb.border_width_bottom = UITheme.STROKE_STRONG if active else UITheme.STROKE
+	sb.content_margin_left = 12.0
+	sb.content_margin_right = 12.0
+	sb.content_margin_top = 5.0
+	sb.content_margin_bottom = 5.0
+	return sb
+
+## 栏头：短黄铜线 + 标题 + 右侧说明 + 一道墨线。全站页面共用，避免每页各画一套。
+static func section_head(parent: Node, pos: Vector2, width: float, title: String,
+		meta: String = "") -> void:
+	UITheme.make_rule(parent, pos, Vector2(24, 2), UITheme.BRASS)
+	var t := UITheme.make_label(title, UITheme.FS_H2, UITheme.INK)
+	t.position = pos + Vector2(0, 8)
+	t.size = Vector2(width, 32)
+	parent.add_child(t)
+	if meta != "":
+		var m := UITheme.make_label(meta, UITheme.FS_SMALL, UITheme.MUTED)
+		m.position = pos + Vector2(width - 260, 14)
+		m.size = Vector2(260, 22)
+		m.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		parent.add_child(m)
+	UITheme.make_rule(parent, pos + Vector2(0, 48), Vector2(width, 1), UITheme.RULE_INK)

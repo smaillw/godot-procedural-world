@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-## 全屏菜单壳（2026-12-15 第三版「无面板」）：
-## - I = 角色特写 + 底部背包抽屉；J = 单独图鉴。两页各自独占整屏。
-## - 取消手书面板、标题、页签与面板边框：世界只压一层暗幕，两页自己排版。
-## - 设计画布仍是 1240×720，整块按窗口「填满」缩放（不再套 0.55~1 的手书面板缩放）。
+## 全屏菜单壳（2026-12-16「纸墨」）：
+## - I = 角色页 + 底部背包抽屉；J = 图鉴。两页各自独占整屏。
+## - 世界压一层暗幕，上面铺一张 1240×720 的浅色纸面；页面画在纸上。
+## - 设计画布仍是 1240×720，整块按窗口「填满」缩放。
 ## - Esc / 再按 I(J) 关闭；关闭时恢复 HUD、小地图、鼠标与角色输入。
 ##
 ## 设计边界（沿用上一版）：
@@ -13,30 +13,25 @@ extends CanvasLayer
 
 const CATALOG_PAGE := preload("res://scripts/ui/catalog_page.gd")
 const CHARACTER_PAGE := preload("res://scripts/ui/character_page.gd")
-const BOOK_PREVIEW := preload("res://scripts/ui/book_bag_preview.gd")
-const SURVIVAL_PREVIEW := preload("res://scripts/ui/survival_bag_preview.gd")
-const FLAT_PREVIEW := preload("res://scripts/ui/flatbag_preview.gd")
 
 ## 设计画布：两页仍按 1240×720 排坐标，外壳负责整体缩放与居中。
 const STAGE := Vector2(1240, 720)
-## 压暗幕：没有面板底板，靠这一层把世界退成背景；比旧 BACKDROP 再深一点，
-## 否则明亮的白天草地上直接压骨白字会读不清。
-const VEIL := Color(0.020, 0.018, 0.014, 0.86)
+## 压暗幕：把世界退成背景，纸面浮在上面。
+const VEIL := Color(0.070, 0.060, 0.045, 0.78)
 
 ## 两页各自独占整屏，不再有页签：「I 角色 / J 图鉴」。
 const PAGE_IDS := ["catalog", "character"]
 
 var _root: Control
 var _stage: Control
+var _sheet: Panel
 var _backdrop: ColorRect
 var _page_host: Control
 var _pages := {}
 var _tab := "character"
 var _is_open := false
-## 页面与预览层改为首次打开时再建：两者合计在启动阶段要花近 1 s，
-## 而绝大多数玩家开局不会先开菜单。懒建不改变任何页面内容与交互。
+## 页面改为首次打开时再建：构建耗时近 1 s，而绝大多数玩家开局不会先开菜单。
 var _pages_built := false
-var _preview_mounted := false
 
 var _inventory: Node
 var _tools: Node
@@ -67,58 +62,12 @@ func _ready() -> void:
 	call_deferred("_fit_stage")
 	call_deferred("_read_cmdline")
 
-## 首次打开菜单/首次按 F8 时才建页面与预览层（启动期省掉这部分 UI 构建）。
+## 首次打开菜单时才建页面（启动期省掉这部分 UI 构建）。
 func _ensure_pages() -> void:
 	if _pages_built:
 		return
 	_pages_built = true
 	_build_pages()
-	_ensure_book_preview()
-
-
-func _ensure_book_preview() -> void:
-	if _preview_mounted:
-		return
-	_preview_mounted = true
-	_mount_book_preview_now()
-
-## 「营地台账」预览层：F8 打开，独立于上面这套菜单，读取同一份数据。
-## 放在 world 下的独立 CanvasLayer（layer 21），不污染菜单壳。
-## _ready 里 parent 正在装子节点，必须延后一帧再挂。
-func _mount_book_preview() -> void:
-	call_deferred("_mount_book_preview_now")
-
-
-func _mount_book_preview_now() -> void:
-	if not is_inside_tree():
-		return
-	var host := get_parent()
-	if host == null:
-		return
-	if host.get_node_or_null("BookPreviewLayer") == null:
-		var holder := CanvasLayer.new()
-		holder.name = "BookPreviewLayer"
-		holder.layer = 21
-		host.add_child(holder)
-		var pv: Control = BOOK_PREVIEW.new()
-		pv.name = "BookBagPreview"
-		holder.add_child(pv)
-	if host.get_node_or_null("SurvivalLayer") == null:
-		var holder2 := CanvasLayer.new()
-		holder2.name = "SurvivalLayer"
-		holder2.layer = 22
-		host.add_child(holder2)
-		var pv2: Control = SURVIVAL_PREVIEW.new()
-		pv2.name = "SurvivalBagPreview"
-		holder2.add_child(pv2)
-	if host.get_node_or_null("FlatLayer") == null:
-		var holder3 := CanvasLayer.new()
-		holder3.name = "FlatLayer"
-		holder3.layer = 23
-		host.add_child(holder3)
-		var pv3: Control = FLAT_PREVIEW.new()
-		pv3.name = "FlatBagPreview"
-		holder3.add_child(pv3)
 
 func _bind_services() -> void:
 	_inventory = get_tree().get_first_node_in_group(&"inventory")
@@ -155,7 +104,7 @@ func get_day() -> Node:
 func get_quest() -> Node:
 	return _quest
 
-## 无面板外壳：一层暗幕 + 一块设计画布。画布本身不画底、不描边。
+## 外壳：一层压暗幕 + 一张 1240×720 纸面 + 页面层。纸面不带投影，靠纸色和世界分开。
 func _build_shell() -> void:
 	_root = Control.new()
 	_root.name = "MenuRoot"
@@ -174,6 +123,18 @@ func _build_shell() -> void:
 	_stage.size = STAGE
 	_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_stage)
+
+	# 纸面：整块设计画布铺底，页面不再各自画背景。
+	_sheet = Panel.new()
+	_sheet.name = "Sheet"
+	_sheet.position = Vector2.ZERO
+	_sheet.size = STAGE
+	_sheet.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_sheet.add_theme_stylebox_override("panel", UITheme.sheet_style())
+	_stage.add_child(_sheet)
+	UITheme.add_grain(_sheet, Rect2(Vector2.ZERO, STAGE), UITheme.GRAIN_ALPHA)
+	UITheme.make_rule(_sheet, Vector2(0, 0), Vector2(STAGE.x, 2),
+			Color(UITheme.BRASS.r, UITheme.BRASS.g, UITheme.BRASS.b, 0.45))
 
 	_page_host = Control.new()
 	_page_host.name = "Pages"
@@ -342,14 +303,6 @@ func _input(event: InputEvent) -> void:
 	if not ke.pressed or ke.echo:
 		return
 	var key := ke.physical_keycode
-	# F8 预览层也懒建：首次按下时挂上去并直接打开，之后交回预览层自己处理开关。
-	if key == KEY_F8 and not _preview_mounted:
-		_ensure_book_preview()
-		var pv := get_parent().get_node_or_null("BookPreviewLayer/BookBagPreview")
-		if pv != null and pv.has_method("_open_preview"):
-			pv.call("_open_preview")
-		get_viewport().set_input_as_handled()
-		return
 	if _is_open and key == KEY_ESCAPE:
 		if _tab == "catalog" and _pages.has("catalog"):
 			var cat := _pages["catalog"] as Control

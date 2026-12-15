@@ -49,7 +49,7 @@ const TempThermometer := preload("res://scripts/ui/temp_thermometer.gd")
 ## 低于 34℃ / 高于 39.5℃ 时读数转危险色，和生存系统的容错曲线一致。
 const WARMTH_WARN_LO := 34.0
 const WARMTH_WARN_HI := 39.5
-const WARMTH_DANGER := Color(0.90, 0.33, 0.15)
+const WARMTH_DANGER := Color(0.749, 0.310, 0.098)
 const BASE_BAG_CAPACITY := 20
 
 ## 背包：9×5 = 45 格，68 px（旧版 52）。容量 20/30/45 时超出部分显示为未解锁位。
@@ -108,6 +108,8 @@ var _upper_tween: Tween
 var _bag_cell: Button
 var _bag_cell_icon: Control
 var _bag_cell_label: Label
+## 右下角键位提示：抽屉展开时收起，避免压在格子/详情上。
+var _hints: HBoxContainer
 
 # ---- 状态 ----
 var _hp_value: Label
@@ -208,7 +210,7 @@ func _build_preview() -> void:
 	plate.size = PREVIEW_SIZE
 	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	plate.add_theme_stylebox_override("panel",
-			UITheme.flat(Color(0, 0, 0, 0), Color(1, 1, 1, 0.055), 0, 1))
+			UITheme.flat(Color(0, 0, 0, 0), Color(UITheme.INK.r, UITheme.INK.g, UITheme.INK.b, 0.14), 0, 1))
 	_upper.add_child(plate)
 	# 预览不画「角色」两个字：没有栏头，靠画面自己是角色页。
 	_add_character_view(_upper, PREVIEW_POS, PREVIEW_SIZE)
@@ -268,7 +270,7 @@ func _refresh_bag_slot() -> void:
 		ii.setup("backpack", [])
 		ii.position = Vector2(8, 8)
 		ii.size = Vector2(ARMOR_SLOT - 16.0, ARMOR_SLOT - 16.0)
-		ii.modulate = Color(0.72, 0.75, 0.80, 0.40)
+		ii.modulate = Color(1, 1, 1, 0.42)
 		ii.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_bag_cell_icon.add_child(ii)
 	else:
@@ -278,13 +280,14 @@ func _refresh_bag_slot() -> void:
 	_bag_cell.tooltip_text = ("背包位 · 未装备（容量 %d 格）\n点击打开背包" % cap) if id == "" \
 			else ("背包位 · %s（容量 %d 格）\n点击打开背包" % [ItemDB.item_name(id), cap])
 
-## 槽位样式：穿着的槽是黄铜细边 + 暖底；空位只留压暗的格位。
+## 槽位样式：穿着的槽是黄铜细边 + 浅纸底；空位只留压暗的纸格。
 func _style_armor_slot(b: Button, filled: bool) -> void:
-	var bg := Color(0.176, 0.156, 0.126, 0.92) if filled else Color(0.098, 0.088, 0.073, 0.72)
-	var edge := Color(0.784, 0.643, 0.294, 0.72) if filled else Color(1, 1, 1, 0.10)
-	var normal := UITheme.flat(bg, edge, 0, 1)
-	var hover := UITheme.flat(bg.lightened(0.08),
-			Color(0.784, 0.643, 0.294, 0.55) if filled else Color(1, 1, 1, 0.22), 0, 1)
+	var bg := UITheme.PAPER_2 if filled else UITheme.PAPER_DEEP
+	var edge := Color(UITheme.BRASS.r, UITheme.BRASS.g, UITheme.BRASS.b, 0.72) if filled \
+			else Color(UITheme.INK.r, UITheme.INK.g, UITheme.INK.b, 0.18)
+	var normal := UITheme.flat(bg, edge, UITheme.RADIUS_SM)
+	var hover := UITheme.flat(bg, UITheme.BRASS, UITheme.RADIUS_SM)
+	hover.bg_color = bg.darkened(0.04)
 	for sb in [normal, hover]:
 		(sb as StyleBoxFlat).content_margin_left = 0.0
 		(sb as StyleBoxFlat).content_margin_right = 0.0
@@ -384,7 +387,7 @@ func _build_summary() -> void:
 	_armor_bonus = UITheme.place_label(_upper, "", Vector2(x, 150), Vector2(216, 18), 13,
 			UITheme.GOLD_DIM)
 
-	UITheme.make_rule(_upper, Vector2(x, 180), Vector2(216, 1), Color(1, 1, 1, 0.08))
+	UITheme.make_rule(_upper, Vector2(x, 180), Vector2(216, 1), UITheme.RULE_INK)
 	_hand_icon = Control.new()
 	_hand_icon.position = Vector2(x, 192)
 	_hand_icon.size = Vector2(36, 36)
@@ -399,8 +402,11 @@ func _build_summary() -> void:
 
 func _build_footer_hint() -> void:
 	# 贴右下角：抽屉展开时被它盖住，收起时回到屏幕角落，不占常驻版面。
-	UITheme.place_label(self, "I 收起 · Tab 背包 · J 图鉴 · Esc 关闭", Vector2(924, 676), Vector2(276, 20),
-			12, UITheme.FAINT, false, HORIZONTAL_ALIGNMENT_RIGHT)
+	# 键位用方括号小片，和页内其它提示同一种写法。
+	_hints = UIWidgets.key_hints([["I", "收起"], ["Tab", "背包"], ["J", "图鉴"], ["Esc", "关闭"]])
+	add_child(_hints)
+	# 右对齐到纸面内沿：先算出整行最小宽度，再摆位置，避免被纸边裁掉。
+	_hints.position = Vector2(1240.0 - 24.0 - _hints.get_combined_minimum_size().x, 674)
 
 # ---------------------------------------------------------------- 抽屉
 ## 闭合态的拉手：一块压在屏幕下沿的窄条，点一下抽屉滑出。
@@ -413,15 +419,15 @@ func _build_peek() -> void:
 	_peek.add_theme_color_override("font_color", UITheme.BODY)
 	_peek.add_theme_color_override("font_hover_color", UITheme.TEXT)
 	_peek.add_theme_stylebox_override("normal",
-			UITheme.flat(Color(0.102, 0.090, 0.074, 0.94), Color(1, 1, 1, 0.12), 0, 1))
+			UITheme.flat(UITheme.PAPER_2, UITheme.CARD_EDGE, UITheme.RADIUS_SM))
 	_peek.add_theme_stylebox_override("hover",
-			UITheme.flat(Color(0.140, 0.124, 0.100, 0.96), Color(0.784, 0.643, 0.294, 0.55), 0, 1))
+			UITheme.flat(UITheme.HOVER_BG, UITheme.BRASS, UITheme.RADIUS_SM))
 	_peek.pressed.connect(open_bag)
 	add_child(_peek)
 
 func _build_drawer() -> void:
 	_drawer = UITheme.make_panel(self, Vector2(0, 720), Vector2(1240, DRAWER_H),
-			UITheme.CARD_BG, Color(1, 1, 1, 0.06), 0)
+			UITheme.CARD_BG, UITheme.CARD_EDGE, 0)
 	_drawer.name = "BagDrawer"
 	_drawer.mouse_filter = Control.MOUSE_FILTER_STOP
 	# 抽屉顶沿一道黄铜线：它是「从下面抽出来的一层」，不是又一块卡片。
@@ -451,7 +457,8 @@ func _build_drawer() -> void:
 	chip.mouse_filter = Control.MOUSE_FILTER_PASS
 	chip.tooltip_text = "行囊是永久升级：自动穿戴最高档，不可卸下"
 	chip.add_theme_stylebox_override("panel",
-			UITheme.flat(Color(1, 1, 1, 0.035), Color(1, 1, 1, 0.09), 0, 1))
+			UITheme.flat(Color(UITheme.INK.r, UITheme.INK.g, UITheme.INK.b, 0.05),
+					Color(UITheme.INK.r, UITheme.INK.g, UITheme.INK.b, 0.16), UITheme.RADIUS_SM))
 	_drawer.add_child(chip)
 	_pack_icon = Control.new()
 	_pack_icon.position = Vector2(8, 7)
@@ -472,19 +479,19 @@ func _build_drawer() -> void:
 	_cap_base_fill.size = Vector2(208, 4)
 	_cap_base_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_cap_base_fill.add_theme_stylebox_override("panel",
-			_bar_style(Color(0.56, 0.53, 0.47, 0.58), Color(0.84, 0.80, 0.70, 0.30)))
+			_bar_style(Color(0.435, 0.384, 0.294, 0.55), Color(0.145, 0.118, 0.082, 0.20)))
 	cap_track.add_child(_cap_base_fill)
 	_cap_bonus_fill = Panel.new()
 	_cap_bonus_fill.position = Vector2.ZERO
 	_cap_bonus_fill.size = Vector2(0, 4)
 	_cap_bonus_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_cap_bonus_fill.add_theme_stylebox_override("panel",
-			_bar_style(Color(0.784, 0.643, 0.294, 0.92), Color(0.96, 0.83, 0.48, 0.60)))
+			_bar_style(UITheme.BRASS, Color(0.706, 0.529, 0.220, 0.55)))
 	cap_track.add_child(_cap_bonus_fill)
 	_cap_split = ColorRect.new()
 	_cap_split.position = Vector2.ZERO
 	_cap_split.size = Vector2(1, 4)
-	_cap_split.color = Color(0, 0, 0, 0.46)
+	_cap_split.color = Color(0.145, 0.118, 0.082, 0.35)
 	_cap_split.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cap_track.add_child(_cap_split)
 
@@ -512,7 +519,8 @@ func _build_drawer() -> void:
 
 func _build_detail() -> void:
 	_detail = UITheme.make_panel(self, Vector2.ZERO, Vector2(DETAIL_W, DETAIL_H),
-			UITheme.CARD_BG, Color(0.784, 0.643, 0.294, 0.45), 0)
+			UITheme.CARD_BG, Color(UITheme.BRASS.r, UITheme.BRASS.g, UITheme.BRASS.b, 0.55),
+			UITheme.RADIUS_SM)
 	_detail.name = "Detail"
 	_detail.mouse_filter = Control.MOUSE_FILTER_STOP
 	_detail.visible = false
@@ -527,7 +535,7 @@ func _build_detail() -> void:
 			UITheme.TEXT)
 	_det_cat = UITheme.place_label(_detail, "", Vector2(84, 40), Vector2(280, 16), 12,
 			UITheme.MUTED)
-	UITheme.make_rule(_detail, Vector2(14, 76), Vector2(332, 1), Color(1, 1, 1, 0.07))
+	UITheme.make_rule(_detail, Vector2(14, 76), Vector2(332, 1), UITheme.RULE_INK)
 	_det_desc = UITheme.place_label(_detail, "", Vector2(14, 86), Vector2(332, 44), 15,
 			UITheme.NOTE)
 	_det_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -565,6 +573,8 @@ func set_bag_open(open: bool, instant: bool = false) -> void:
 	if _drawer_tween != null and _drawer_tween.is_valid():
 		_drawer_tween.kill()
 	_apply_upper(open, instant)
+	if _hints != null:
+		_hints.visible = not open
 	if instant:
 		_drawer.position.y = target
 		_peek.visible = not open
@@ -722,8 +732,8 @@ func _rebuild_bag_tabs() -> void:
 func _style_filter(b: Button, on: bool) -> void:
 	var normal: StyleBoxFlat
 	if on:
-		normal = UITheme.flat(Color(0.200, 0.158, 0.078, 0.95), Color(0, 0, 0, 0), 0, 0)
-		normal.border_color = UITheme.GOLD
+		normal = UITheme.flat(UITheme.BRASS_WASH, Color(0, 0, 0, 0), 0, 0)
+		normal.border_color = UITheme.BRASS
 		normal.border_width_bottom = 2
 	else:
 		normal = UITheme.flat(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0)
@@ -731,7 +741,7 @@ func _style_filter(b: Button, on: bool) -> void:
 	if on:
 		hover = normal
 	else:
-		hover = UITheme.flat(Color(1, 1, 1, 0.045), Color(0, 0, 0, 0), 0, 0)
+		hover = UITheme.flat(UITheme.HOVER_BG, Color(0, 0, 0, 0), 0, 0)
 	for sb in [normal, hover]:
 		(sb as StyleBoxFlat).content_margin_left = 4.0
 		(sb as StyleBoxFlat).content_margin_right = 4.0
@@ -779,7 +789,7 @@ func _refresh_bag_detail() -> void:
 	var cat := ItemDB.category(id)
 	var owned := ItemDB.is_owned(id, _inventory, _tools)
 	UIWidgets.set_icon(_det_icon, id, Vector2(56, 56))
-	_det_icon.modulate = Color.WHITE if owned else Color(0.50, 0.47, 0.42, 0.80)
+	_det_icon.modulate = Color.WHITE if owned else Color(1, 1, 1, 0.55)
 	_det_name.text = String(d.get("name", id))
 	var held := int(_inventory.call("count_of", id)) if _inventory != null else 0
 	if cat == "tool" or cat == "armor":
@@ -878,7 +888,7 @@ func _bag_slot(id: String, selected: bool, state := "normal", count := 0,
 	# 统一取图入口：有 PNG 用 PNG，没有就走 ItemIcon 兜底。
 	var ic := UIWidgets.icon_node(id, Vector2(cell - 14, cell - 14))
 	ic.position = Vector2(7, 7)
-	ic.modulate = Color(0.50, 0.48, 0.44, 0.72) if state == "unmade" else Color.WHITE
+	ic.modulate = Color(1, 1, 1, 0.55) if state == "unmade" else Color.WHITE
 	b.add_child(ic)
 	if count > 1:
 		var cnt := UITheme.make_label(str(count), UITheme.FS_TINY, UITheme.GOLD, true)
@@ -897,13 +907,13 @@ func _add_lock_mark(b: Node, cell: float) -> void:
 	var h := ColorRect.new()
 	h.position = Vector2(cell * 0.5 - 5.0, cell * 0.5)
 	h.size = Vector2(10, 1)
-	h.color = Color(1, 1, 1, 0.055)
+	h.color = Color(0.145, 0.118, 0.082, 0.20)
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(h)
 	var v := ColorRect.new()
 	v.position = Vector2(cell * 0.5, cell * 0.5 - 5.0)
 	v.size = Vector2(1, 10)
-	v.color = Color(1, 1, 1, 0.055)
+	v.color = Color(0.145, 0.118, 0.082, 0.20)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(v)
 
@@ -915,20 +925,20 @@ func _style_slot(b: Button, selected: bool, state: String, empty: bool,
 	var normal: StyleBoxFlat
 	var hover: StyleBoxFlat
 	if locked:
-		normal = UITheme.flat(Color(0.070, 0.064, 0.056, 1), Color(1, 1, 1, 0.022), 0, 1)
+		normal = UITheme.flat(UITheme.PAPER_3, Color(0.145, 0.118, 0.082, 0.10), 0, 1)
 		hover = normal
 	elif empty:
-		normal = UITheme.flat(Color(0.108, 0.098, 0.082, 1), Color(1, 1, 1, 0.045), 0, 1)
+		normal = UITheme.flat(UITheme.PAPER_2, Color(0.145, 0.118, 0.082, 0.16), 0, 1)
 		hover = normal
 	elif selected:
-		normal = UITheme.flat(base.lightened(0.12), Color(0.784, 0.643, 0.294, 0.92), 0, 2)
-		hover = UITheme.flat(base.lightened(0.15), Color(0.784, 0.643, 0.294, 0.70), 0, 2)
+		normal = UITheme.flat(base, Color(UITheme.BRASS.r, UITheme.BRASS.g, UITheme.BRASS.b, 0.92), 0, 2)
+		hover = UITheme.flat(base.darkened(0.03), UITheme.BRASS, 0, 2)
 	elif state == "equipped":
-		normal = UITheme.edged(base.lightened(0.04), UITheme.GOLD, "left", 3)
-		hover = UITheme.flat(base.lightened(0.14), Color(0.784, 0.643, 0.294, 0.36), 0, 1)
+		normal = UITheme.edged(base, UITheme.BRASS, "left", 3)
+		hover = UITheme.flat(base.darkened(0.03), Color(UITheme.BRASS.r, UITheme.BRASS.g, UITheme.BRASS.b, 0.45), 0, 1)
 	else:
-		normal = UITheme.flat(base, Color(1, 1, 1, 0.065), 0, 1)
-		hover = UITheme.flat(base.lightened(0.14), Color(0.784, 0.643, 0.294, 0.36), 0, 1)
+		normal = UITheme.flat(base, Color(0.145, 0.118, 0.082, 0.16), 0, 1)
+		hover = UITheme.flat(base.darkened(0.03), Color(UITheme.BRASS.r, UITheme.BRASS.g, UITheme.BRASS.b, 0.45), 0, 1)
 	for sb in [normal, hover]:
 		(sb as StyleBoxFlat).content_margin_left = 0.0
 		(sb as StyleBoxFlat).content_margin_right = 0.0
@@ -1039,7 +1049,7 @@ func _refresh_equipment() -> void:
 		equipped = String(_tools.get("equipped"))
 	if equipped == "":
 		UIWidgets.set_icon(_hand_icon, "", Vector2(36, 36))
-		_hand_icon.modulate = Color(0.52, 0.56, 0.62, 0.85)
+		_hand_icon.modulate = Color(1, 1, 1, 0.55)
 		_hand_name.text = "空手"
 		_hand_sub.text = "基础伤害"
 		_hand_value.text = "1.0"
@@ -1080,7 +1090,7 @@ func _refresh_bag_capacity() -> void:
 	if pack == "":
 		UIWidgets.set_icon(_pack_icon, "backpack", Vector2(20, 20))
 		_fit_icon_holder(_pack_icon, 20)
-		_pack_icon.modulate = Color(0.44, 0.46, 0.50, 0.70)
+		_pack_icon.modulate = Color(1, 1, 1, 0.50)
 		_pack_name.text = "无行囊"
 		_pack_name.add_theme_color_override("font_color", UITheme.MUTED)
 	else:
@@ -1188,8 +1198,9 @@ func _refresh_armor() -> void:
 		p.size = Vector2(10, 10)
 		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.784, 0.643, 0.294, 0.85) if id != "" else Color(1, 1, 1, 0.07)
-		sb.border_color = Color(0.784, 0.643, 0.294, 0.55) if id != "" else Color(1, 1, 1, 0.12)
+		sb.bg_color = UITheme.BRASS if id != "" else Color(0.145, 0.118, 0.082, 0.14)
+		sb.border_color = Color(UITheme.BRASS.r, UITheme.BRASS.g, UITheme.BRASS.b, 0.55) \
+				if id != "" else Color(0.145, 0.118, 0.082, 0.22)
 		sb.set_border_width_all(1)
 		sb.set_corner_radius_all(0)
 		p.add_theme_stylebox_override("panel", sb)
@@ -1221,7 +1232,7 @@ func _armor_icon(tpl: String, id: String, cell := 72.0, pad := 8.0) -> Control:
 	ii.size = Vector2(inner, inner)
 	box.add_child(ii)
 	if id == "":
-		ii.modulate = Color(0.72, 0.75, 0.80, 0.50)
+		ii.modulate = Color(1, 1, 1, 0.55)
 	return box
 
 ## 状态行图标：与底栏/状态栏同源（同一套剪影画的彩色抠图）。
@@ -1242,8 +1253,8 @@ func _section_icon(parent: Control, pos: Vector2, sz: float, file: String) -> Te
 ## 预览背景：径向渐变，中心 (0.148,0.155,0.172) → 边缘 (0.050,0.053,0.060)
 func _portrait_bg() -> GradientTexture2D:
 	var g := Gradient.new()
-	g.set_color(0, Color(0.148, 0.155, 0.172, 1.0))
-	g.set_color(1, Color(0.050, 0.053, 0.060, 1.0))
+	g.set_color(0, Color(0.976, 0.957, 0.906, 1.0))
+	g.set_color(1, Color(0.878, 0.835, 0.741, 1.0))
 	var t := GradientTexture2D.new()
 	t.gradient = g
 	t.fill = GradientTexture2D.FILL_RADIAL
@@ -1276,10 +1287,10 @@ func _add_character_view(parent: Control, pos: Vector2, box: Vector2) -> void:
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
 	e.background_mode = Environment.BG_COLOR
-	e.background_color = Color(0.078, 0.082, 0.090, 1.0)
+	e.background_color = Color(0.945, 0.918, 0.855, 1.0)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color(0.80, 0.76, 0.68)
-	e.ambient_light_energy = 1.05
+	e.ambient_light_color = Color(0.96, 0.92, 0.84)
+	e.ambient_light_energy = 1.15
 	env.environment = e
 	world.add_child(env)
 	var key := DirectionalLight3D.new()
@@ -1290,14 +1301,14 @@ func _add_character_view(parent: Control, pos: Vector2, box: Vector2) -> void:
 	world.add_child(key)
 	var rim := DirectionalLight3D.new()
 	rim.rotation_degrees = Vector3(-18.0, 174.0, 0.0)
-	rim.light_color = Color(0.56, 0.68, 0.98)
-	rim.light_energy = 0.85
+	rim.light_color = Color(0.98, 0.86, 0.66)
+	rim.light_energy = 0.55
 	rim.shadow_enabled = false
 	world.add_child(rim)
 	var fill := OmniLight3D.new()
 	fill.position = Vector3(1.8, 1.5, 2.2)
-	fill.light_color = Color(0.48, 0.62, 0.86)
-	fill.light_energy = 1.8
+	fill.light_color = Color(0.86, 0.78, 0.64)
+	fill.light_energy = 1.2
 	fill.omni_range = 3.8
 	world.add_child(fill)
 	var cam := Camera3D.new()
