@@ -11,6 +11,11 @@
 ##   · 各群系在 biome_table.gd 给 temp_day/temp_night，zone 再叠 temp_delta；
 ##   · 掉温/回暖按「环境温度 − 舒适区」的真实温差和保温值算，不再乘 warmth_k。
 ##
+## 2026-12-15：温度体系三项纸面校准（模型不动，只调三个相加项）：
+##   · SUN_HEAT_C 8→13  —— 沙漠正午真能越 41℃ 中暑线（原来峰值 40.4℃ 是死代码）；
+##   · SNOW_SUN_C 新增  —— 雪线白天按 (1−夜色) 补偿 11℃，白天可活动、夜里照样冻；
+##   · SNOW_CHILL_C 新增 —— 下雪天按 snow_intensity 降 3℃（原来雪天 rain=0，等于没降温）。
+##
 ## 为什么只在变化 >0.5 时发 changed：HUD 是 Lead 独占的，它收到信号要重排
 ## 四条状态条。每帧 emit 一次纯属白烧，而 0.5 的粒度已经是肉眼看不出跳变的极限。
 ##
@@ -66,9 +71,25 @@ const HEAT_SLOPE := 0.45
 const BODY_RELAX := 0.018
 ## 雨天体感降温：雨把环境温度往下拉 6℃（等价于"淋湿 = 保温失效"）。
 const RAIN_CHILL_C := 6.0
-## 沙漠正午直射：t≈0.5 时环境温度再抬 8℃，这是沙漠唯一会中暑的窗口。
-## 34℃ 群系基础 + 8℃ 直射 = 42℃，平衡体温约 42℃，正午长时间暴晒才会到 41℃。
-const SUN_HEAT_C := 8.0
+## 下雪天体感降温（2026-12-15）：WEATHERS["snow"] 的 rain 字段是 0，只读 rain_intensity
+## 的话「下雪」在体温上等于晴天，雪原里下雪反而比晴天舒服。这里按 snow_intensity
+## 另叠一条 3℃ —— 比雨小一档：雪不湿衣，但太阳被遮住 + 地面全反照。
+## 纸面：草原夜雪平衡体温 36.75→35.97（仍只提示），雪线夜雪 25.9→25.5（更危险）。
+const SNOW_CHILL_C := 3.0
+## 沙漠正午直射：t≈0.5 时环境温度再抬 13℃，这是沙漠唯一会中暑的窗口。
+## 2026-12-15：8 → 13。8 时纸上峰值只到 40.4℃（<41），中暑伤害整段是死代码。
+## 11 只在「从早上就泡在沙漠里」时越线（峰值 41.19℃，约 7 HP）：正午才进沙漠的玩家
+## 从 37℃ 起步，峰值只有 40.93℃，仍是 0 伤害。13 让两条路径都越线：
+##   · 整天在沙漠：峰值 41.70℃，正午约 63 s 超线，净掉 16 HP；
+##   · 11:30 才进沙漠：峰值 41.44℃，约 49 s 超线，净掉 11.5 HP。
+## 掉血量 ≈ 1~2 次狼咬（狼 9/口），不会「一进沙漠就秒杀」；棚屋里峰值 38.2℃ 完全免除。
+const SUN_HEAT_C := 13.0
+## 雪线日照补偿（2026-12-15）：雪面反照率高、白天直射强，体感比气温高约 11℃。
+## 只加在 snow 群落，权重是 (1−夜色)：夜里为 0，所以「白天能过、夜里照样冻」。
+## 纸面：昼 −12℃ → 体感 −1℃，平衡体温 31.6℃（不掉血、但仍低于 34℃ 提示线、不回血）；
+## 夜 −20℃ 不变 → 25.5℃，满血露天一夜掉约 72 HP（旧模型是 82 HP，白天那 79 HP 已归零），
+## 所以「夜里必须靠棚屋/火」这条没有被放宽，反而因为白天能走而更明确。
+const SNOW_SUN_C := 11.0
 ## 篝火/地热泉：把体感环境抬到舒适区，并按 ℃/秒直接补温（只补到 37℃，不制造过热）。
 const FIRE_GAIN := 0.15
 const FIRE_AMBIENT_C := 28.0
@@ -319,6 +340,7 @@ func _tick_warmth(delta: float) -> void:
 
 	var night := 0.0
 	var rain := 0.0
+	var snow := 0.0
 	var noon := 0.0
 	if _dn != null:
 		var t := clampf(float(_dn.get("t")), 0.0, 1.0)
@@ -329,13 +351,20 @@ func _tick_warmth(delta: float) -> void:
 			inverse_lerp(0.22, 0.12, t)), 0.0, 1.0)
 		if _dn.has_method("rain_intensity"):
 			rain = clampf(float(_dn.call("rain_intensity")), 0.0, 1.0)
+		# 雪和雨是两条独立的强度：WEATHERS 里 snow 天气 rain=0，所以必须分开读。
+		if _dn.has_method("snow_intensity"):
+			snow = clampf(float(_dn.call("snow_intensity")), 0.0, 1.0)
 		noon = clampf(1.0 - absf(t - 0.5) / 0.10, 0.0, 1.0)
 
 	var amb := lerpf(_temp_day, _temp_night, night)
 	amb -= RAIN_CHILL_C * rain
+	amb -= SNOW_CHILL_C * snow
 	# 只有沙漠会在正午被太阳顶到中暑线，草原/林地白天仍留在舒适区。
 	if _biome_id == "desert":
 		amb += SUN_HEAT_C * noon
+	# 雪线日照补偿：只补白天（权重 1−夜色），夜里归零 —— 白天能活动，夜里仍要棚屋/火。
+	if _biome_id == "snow":
+		amb += SNOW_SUN_C * (1.0 - night)
 
 	# 火/泉：体感环境抬到舒适区，避免在火边还被"环境 -20℃"持续抽热。
 	var source_gain := 0.0
