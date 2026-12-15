@@ -24,7 +24,7 @@ LIFT_GAIN = 1.10
 UI_BG = (15, 19, 24, 255)
 
 TIERS = ["straw", "hide", "iron", "obsidian"]
-SLOTS = ["head", "body", "shoulders", "arms", "belt", "legs"]
+SLOTS = ["head", "body", "shoulders", "arms", "belt", "legs", "feet"]
 
 
 def lift(im):
@@ -79,7 +79,7 @@ def overview(px, name):
     H = len(SLOTS) * (cell + lab) + pad + lab
     img = Image.new("RGBA", (W, H), UI_BG)
     d = ImageDraw.Draw(img)
-    d.text((pad, 2), "24 armor icons @ %d px" % px, fill=(220, 210, 180, 255))
+    d.text((pad, 2), "28 armor icons @ %d px" % px, fill=(220, 210, 180, 255))
     for r, slot in enumerate(SLOTS):
         for c, t in enumerate(TIERS):
             x = pad + c * cell

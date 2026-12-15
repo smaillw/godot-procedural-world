@@ -601,6 +601,106 @@
     ]
    },
    "has_uv": true
+  },
+  {
+   "stem": "craft_armor_feet_straw",
+   "import_ok": true,
+   "meshes": 1,
+   "tris": 608,
+   "vcol_layers": [
+    "Color"
+   ],
+   "materials": [
+    "QuadVCOL"
+   ],
+   "bbox": {
+    "min": [
+     -0.1626,
+     -0.575,
+     -0.068
+    ],
+    "max": [
+     0.1626,
+     -0.444,
+     0.169
+    ]
+   },
+   "has_uv": true
+  },
+  {
+   "stem": "craft_armor_feet_hide",
+   "import_ok": true,
+   "meshes": 1,
+   "tris": 720,
+   "vcol_layers": [
+    "Color"
+   ],
+   "materials": [
+    "QuadVCOL"
+   ],
+   "bbox": {
+    "min": [
+     -0.1626,
+     -0.575,
+     -0.068
+    ],
+    "max": [
+     0.1626,
+     -0.444,
+     0.169
+    ]
+   },
+   "has_uv": true
+  },
+  {
+   "stem": "craft_armor_feet_iron",
+   "import_ok": true,
+   "meshes": 1,
+   "tris": 960,
+   "vcol_layers": [
+    "Color"
+   ],
+   "materials": [
+    "QuadVCOL"
+   ],
+   "bbox": {
+    "min": [
+     -0.1636,
+     -0.575,
+     -0.072
+    ],
+    "max": [
+     0.1636,
+     -0.444,
+     0.171
+    ]
+   },
+   "has_uv": true
+  },
+  {
+   "stem": "craft_armor_feet_obsidian",
+   "import_ok": true,
+   "meshes": 1,
+   "tris": 1064,
+   "vcol_layers": [
+    "Color"
+   ],
+   "materials": [
+    "QuadVCOL"
+   ],
+   "bbox": {
+    "min": [
+     -0.1626,
+     -0.575,
+     -0.073
+    ],
+    "max": [
+     0.1626,
+     -0.444,
+     0.169
+    ]
+   },
+   "has_uv": true
   }
  ]
 }

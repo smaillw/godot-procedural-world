@@ -69,7 +69,7 @@ static func build(model: Node3D, tools: Node, opts: Dictionary = {}) -> Node3D:
 		return root
 
 	if bool(opts.get("armor", true)):
-		for slot in ["head", "body", "legs"]:
+		for slot in ["head", "body", "legs", "feet"]:
 			var id := ""
 			if tools.has_method("armor_piece"):
 				id = String(tools.call("armor_piece", slot))
@@ -164,6 +164,17 @@ static func _armor(root: Node3D, slot: String, id: String) -> void:
 				_box(root, Vector3(0.110, 0.034, 0.128), Vector3(0.085 * sx, 0.352, 0.0), mdark)
 				_box(root, Vector3(0.096, 0.185, 0.112), Vector3(0.085 * sx, 0.245, 0.0), mat)
 				_box(root, Vector3(0.104, 0.030, 0.120), Vector3(0.085 * sx, 0.148, 0.0), mdark)
+		"feet":
+			# 旧 GLB 模型的兜底鞋（新素体走 apply_loadout 的 feet GLB）。
+			# 世界坐标：脚底 y=0、脚背到 0.10、趾前 z≈0.17、左右 x ±0.095。
+			for sx in [-1.0, 1.0]:
+				_box(root, Vector3(0.120, 0.072, 0.190), Vector3(0.095 * sx, 0.046, 0.062), mat)
+				_box(root, Vector3(0.128, 0.028, 0.250), Vector3(0.095 * sx, 0.014, 0.040), mdark)
+				_box(root, Vector3(0.118, 0.030, 0.120), Vector3(0.095 * sx, 0.106, -0.004), mdark)
+				if tier == "straw":
+					_box(root, Vector3(0.108, 0.014, 0.026), Vector3(0.095 * sx, 0.072, 0.120), mat)
+				elif tier == "obsidian":
+					_box(root, Vector3(0.070, 0.012, 0.040), Vector3(0.095 * sx, 0.082, 0.160), mdark)
 
 # ---------------------------------------------------------------- 容器 / 武器
 ## 容器直接复用实机那四件 GLB（craft_backpack / craft_big_backpack / craft_waterskin / craft_clay_pot），

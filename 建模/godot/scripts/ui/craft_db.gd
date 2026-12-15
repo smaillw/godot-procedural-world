@@ -29,8 +29,8 @@ const TOOL_ORDER := [
 	"backpack", "big_backpack", "waterskin", "clay_pot", "rope", "heat_stone",
 ]
 
-## 护甲单列一栏：按部位从头顶到脚排（头 / 身 / 肩 / 臂 / 腰 / 腿），档位从草编到黑曜石。
-## 列全 24 件（2026-11-29 扩位：三位 → 六位，三档 → 四档）。
+## 护甲单列一栏：按部位从头顶到脚排（头 / 身 / 肩 / 臂 / 腰 / 腿 / 脚），档位从草编到黑曜石。
+## 列全 28 件（2026-11-29 扩位：三位 → 六位，三档 → 四档；2026-12-15 拆出独立 feet 槽）。
 const ARMOR_ORDER := [
 	"straw_hood", "hide_hood", "iron_helm", "obsidian_helm",
 	"straw_vest", "hide_vest", "iron_vest", "obsidian_vest",
@@ -38,6 +38,7 @@ const ARMOR_ORDER := [
 	"straw_bracers", "hide_bracers", "iron_bracers", "obsidian_bracers",
 	"straw_belt", "hide_belt", "iron_belt", "obsidian_belt",
 	"straw_wraps", "hide_wraps", "iron_wraps", "obsidian_wraps",
+	"straw_shoes", "hide_shoes", "iron_shoes", "obsidian_shoes",
 ]
 
 const BUILD_ORDER := ["campfire", "shelter", "chest", "fence", "workbench", "furnace"]

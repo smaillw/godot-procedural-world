@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-## 角色页：左「角色 + 六位着装」/ 中「状态四轴 + 护甲」/ 右「背包 + 行囊位」，
+## 角色页：左「角色 + 七位着装」/ 中「状态四轴 + 护甲」/ 右「背包 + 行囊位」，
 ## 底部是装备快捷栏。
 ##
 ## 2026-11-30 第二轮重排（按新的界面口径）：
@@ -19,11 +19,11 @@ extends Control
 const SIMPLE := preload("res://scenes/cartoon_survivor.tscn")
 ## 护甲空位剪影用的程序图标模板
 const ARMOR_TPL := {"head": "armor_head", "body": "armor_body", "shoulders": "armor_shoulders",
-	"arms": "armor_arms", "belt": "armor_belt", "legs": "armor_legs"}
-## 六位顺序（与 tools.gd 的 ARMOR_SLOTS 一致）
-const ARMOR_ORDER := ["head", "body", "shoulders", "arms", "belt", "legs"]
+	"arms": "armor_arms", "belt": "armor_belt", "legs": "armor_legs", "feet": "armor_feet"}
+## 七位顺序（与 tools.gd 的 ARMOR_SLOTS 一致）
+const ARMOR_ORDER := ["head", "body", "shoulders", "arms", "belt", "legs", "feet"]
 const ARMOR_SET_NAMES := {"straw": "草编", "hide": "兽皮", "iron": "铁鳞", "obsidian": "黑曜石"}
-const SLOT_LABELS := {"head": "头", "body": "身", "shoulders": "肩", "arms": "臂", "belt": "腰", "legs": "腿"}
+const SLOT_LABELS := {"head": "头", "body": "身", "shoulders": "肩", "arms": "臂", "belt": "腰", "legs": "腿", "feet": "脚"}
 
 ## 背包：9×5 = 45 格，52 px。容量 20/30/45 时超出部分显示为未解锁位。
 const BAG_SLOT := 52.0
@@ -156,7 +156,7 @@ func _build_left() -> void:
 	var left := UITheme.make_panel(self, Vector2(20, 94), Vector2(292, 540),
 			Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0)
 	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_column_head(left, "角色", "着装 6 位", 140, 136, 260)
+	_column_head(left, "角色", "着装 7 位", 140, 136, 260)
 
 	# 预览 260×392：全身仍进框，右侧空间留给背包。
 	var frame := TextureRect.new()
@@ -176,23 +176,23 @@ func _build_left() -> void:
 	left.add_child(plate)
 	_add_character_view(left, Vector2(16, 48), Vector2(260, 392))
 
-	# 着装条：六位 40 px 槽位横排在预览下沿，空位是灰剪影。
+	# 着装条：七位 35 px 槽位横排在预览下沿（7×35 + 6×2 = 257 ≤ 260），空位是灰剪影。
 	_armor_box = HBoxContainer.new()
-	_armor_box.position = Vector2(16, 450)
-	_armor_box.size = Vector2(260, 40)
-	_armor_box.add_theme_constant_override("separation", 4)
+	_armor_box.position = Vector2(16, 452)
+	_armor_box.size = Vector2(260, 36)
+	_armor_box.add_theme_constant_override("separation", 2)
 	_armor_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	left.add_child(_armor_box)
 	for i in ARMOR_ORDER.size():
 		var slot := String(ARMOR_ORDER[i])
 		_armor_labels[slot] = UITheme.place_label(left, String(SLOT_LABELS.get(slot, "")),
-				Vector2(16.0 + 44.0 * i, 492.0), Vector2(40, 14),
+				Vector2(16.0 + 37.0 * i, 492.0), Vector2(35, 14),
 				UITheme.FS_SMALL, UITheme.DIM, false, HORIZONTAL_ALIGNMENT_CENTER)
 
 	# 左栏只做「哪几位穿了什么」的汇总；具体护甲/减伤数值归中栏状态卡。
 	UITheme.place_label(left, "着装", Vector2(16, 514), Vector2(26, 16),
 			UITheme.FS_TINY, UITheme.MUTED)
-	_wear_line = UITheme.place_label(left, "0 / 6 位 · 未着装", Vector2(42, 508),
+	_wear_line = UITheme.place_label(left, "0 / 7 位 · 未着装", Vector2(42, 508),
 			Vector2(234, 22), UITheme.FS_SMALL, UITheme.NOTE)
 
 func _build_status() -> void:
@@ -242,12 +242,12 @@ func _build_status() -> void:
 
 	UITheme.place_label(status, "着装", Vector2(12, 438), Vector2(26, 16),
 			UITheme.FS_TINY, UITheme.MUTED)
-	_armor_fit = UITheme.place_label(status, "0 / 6 位", Vector2(40, 432), Vector2(76, 22),
+	_armor_fit = UITheme.place_label(status, "0 / 7 位", Vector2(40, 432), Vector2(76, 22),
 			UITheme.FS_BODY, UITheme.TEXT)
 	_armor_pips = HBoxContainer.new()
 	_armor_pips.position = Vector2(116, 438)
-	_armor_pips.size = Vector2(80, 12)
-	_armor_pips.add_theme_constant_override("separation", 4)
+	_armor_pips.size = Vector2(80, 10)
+	_armor_pips.add_theme_constant_override("separation", 3)
 	_armor_pips.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	status.add_child(_armor_pips)
 	_armor_set = UITheme.place_label(status, "未成套", Vector2(208, 432), Vector2(92, 22),
@@ -1104,7 +1104,7 @@ func _gear_signature() -> String:
 				s += "|" + id
 	return s
 
-## 护甲：左栏脚下一排六位着装；中栏状态卡里两个 34 px 数字 + 套装进度。
+## 护甲：左栏脚下一排七位着装；中栏状态卡里两个 34 px 数字 + 套装进度。
 func _refresh_armor() -> void:
 	if _armor_box == null:
 		return
@@ -1122,7 +1122,7 @@ func _refresh_armor() -> void:
 		var id := ""
 		if _tools != null and _tools.has_method("armor_piece"):
 			id = String(_tools.call("armor_piece", slot))
-		var cell := _armor_icon(String(ARMOR_TPL.get(slot, "generic")), id, 40.0)
+		var cell := _armor_icon(String(ARMOR_TPL.get(slot, "generic")), id, 35.0)
 		_armor_box.add_child(cell)
 		# 着装格只有图标与一个字的部位名；悬停补全「哪一件」。
 		cell.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -1141,7 +1141,7 @@ func _refresh_armor() -> void:
 	_armor_red.text = "%d%%" % int(round(red * 100.0))
 	_armor_total.add_theme_color_override("font_color", UITheme.TEXT if total > 0.0 else UITheme.MUTED)
 	_armor_red.add_theme_color_override("font_color", UITheme.GOLD if total > 0.0 else UITheme.MUTED)
-	_armor_fit.text = "%d / 6 位" % worn
+	_armor_fit.text = "%d / 7 位" % worn
 
 	var set_name := ""
 	var keys := tiers.keys()
@@ -1155,13 +1155,13 @@ func _refresh_armor() -> void:
 			UITheme.GOLD_DIM if set_name != "" else UITheme.MUTED)
 	var wear_txt := "未着装"
 	if worn == 0:
-		wear_txt = "六位空置 · 未着装"
-	elif worn == 6 and set_name != "":
-		wear_txt = "%s套 · 六位同档" % set_name
+		wear_txt = "七位空置 · 未着装"
+	elif worn == 7 and set_name != "":
+		wear_txt = "%s套 · 七位同档" % set_name
 	elif worn > 0:
 		wear_txt = ("%s套" % set_name) if set_name != "" else "混搭"
-		if worn < 6:
-			wear_txt = "%d / 6 位 · %s" % [worn, wear_txt]
+		if worn < 7:
+			wear_txt = "%d / 7 位 · %s" % [worn, wear_txt]
 	_wear_line.text = wear_txt
 	_wear_line.add_theme_color_override("font_color",
 			UITheme.NOTE if worn == 0 else UITheme.TEXT)
@@ -1169,11 +1169,14 @@ func _refresh_armor() -> void:
 	var bonus := 0.0
 	if set_name != "" and _tools != null and _tools.has_method("armor_set_bonus"):
 		bonus = float(_tools.call("armor_set_bonus"))
+	var legacy := false
+	if set_name != "" and _tools != null and _tools.has_method("armor_set_legacy"):
+		legacy = bool(_tools.call("armor_set_legacy"))
 	if bonus > 0.0:
-		_armor_bonus.text = "套装加成 +%.1f 护甲" % bonus
+		_armor_bonus.text = "套装加成 +%.1f 护甲%s" % [bonus, "（旧档整套）" if legacy else ""]
 		_armor_bonus.add_theme_color_override("font_color", UITheme.GOLD_DIM)
 	else:
-		_armor_bonus.text = "六位同档 → 套装加成" if worn == 0 else "六位同档才触发套装加成"
+		_armor_bonus.text = "七位同档 → 套装加成" if worn == 0 else "七位同档才触发套装加成"
 		_armor_bonus.add_theme_color_override("font_color", UITheme.NOTE)
 
 	for c in _armor_pips.get_children():
@@ -1187,8 +1190,8 @@ func _refresh_armor() -> void:
 			id = String(_tools.call("armor_piece", slot))
 		filled = id != ""
 		var p := Panel.new()
-		p.custom_minimum_size = Vector2(10, 10)
-		p.size = Vector2(10, 10)
+		p.custom_minimum_size = Vector2(8, 8)
+		p.size = Vector2(8, 8)
 		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = Color(0.784, 0.643, 0.294, 0.85) if filled else Color(1, 1, 1, 0.07)

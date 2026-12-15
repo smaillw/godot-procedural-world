@@ -26,6 +26,7 @@ const ORDER := [
 	"straw_bracers", "hide_bracers", "iron_bracers", "obsidian_bracers",
 	"straw_belt", "hide_belt", "iron_belt", "obsidian_belt",
 	"straw_wraps", "hide_wraps", "iron_wraps", "obsidian_wraps",
+	"straw_shoes", "hide_shoes", "iron_shoes", "obsidian_shoes",
 	"wood", "flint", "fiber", "rope", "clay", "hide", "snow",
 	"frost_resin", "heat_stone", "obsidian",
 	"iron_ore", "coal", "iron_ingot",
@@ -57,6 +58,7 @@ const SHORT := {
 	"straw_pads": "草肩", "hide_pads": "皮肩", "iron_pads": "铁肩", "obsidian_pads": "黑肩",
 	"straw_bracers": "草臂", "hide_bracers": "皮臂", "iron_bracers": "铁臂", "obsidian_bracers": "黑臂",
 	"straw_belt": "草腰", "hide_belt": "皮腰", "iron_belt": "铁腰", "obsidian_belt": "黑腰",
+	"straw_shoes": "草鞋", "hide_shoes": "皮靴", "iron_shoes": "铁靴", "obsidian_shoes": "黑靴",
 	"obsidian_helm": "黑盔", "obsidian_vest": "黑甲", "obsidian_wraps": "黑腿",
 }
 
@@ -420,7 +422,7 @@ const ITEMS := {
 		"palette": [Color(0.22, 0.21, 0.26), Color(0.10, 0.095, 0.13), Color(0.55, 0.42, 0.70)],
 		"desc": "黑曜石片一层压一层贴在铁甲上，刃口崩在上面会直接崩掉一截。",
 		"source": "工作台制作：黑曜 6 + 铁锭 3 + 绳 2；必须先做铁鳞甲。",
-		"use": "被动穿着；护甲 +8.5（躯干），六位同档另有套装加成。",
+		"use": "被动穿着；护甲 +8.5（躯干），七位同档另有套装加成。",
 	},
 	"obsidian_wraps": {
 		"name": "黑曜石护腿", "cat": "armor", "owner": "tools", "icon": "armor_legs",
@@ -450,6 +452,35 @@ const ITEMS := {
 		"source": "工作台制作：黑曜 2 + 铁锭 1 + 绳 1；必须先做铁腰带。",
 		"use": "被动穿着；护甲 +1.0（腰部）。",
 	},
+	# ---- 脚（2026-12-15 从腿甲拆出的独立槽，成对渲染、挂 FootL/FootR）----
+	"straw_shoes": {
+		"name": "草鞋", "cat": "armor", "owner": "tools", "icon": "armor_feet",
+		"palette": [Color(0.66, 0.58, 0.38), Color(0.42, 0.35, 0.22), Color(0.82, 0.75, 0.52)],
+		"desc": "整只脚用草绳裹住，鞋底压了一层编草；比光脚少挨碎石划口。",
+		"source": "工作台制作：纤维 2 + 绳 1。",
+		"use": "被动穿着；护甲 +0.3（脚部）。",
+	},
+	"hide_shoes": {
+		"name": "皮靴", "cat": "armor", "owner": "tools", "icon": "armor_feet",
+		"palette": [Color(0.53, 0.36, 0.23), Color(0.31, 0.20, 0.12), Color(0.70, 0.51, 0.34)],
+		"desc": "整只脚包进软皮，踝口用皮条收紧；踩过雪地不再冻裂脚跟。",
+		"source": "工作台制作：兽皮 2 + 绳 1；必须先做草鞋。",
+		"use": "被动穿着；护甲 +0.6（脚部）。",
+	},
+	"iron_shoes": {
+		"name": "铁靴", "cat": "armor", "owner": "tools", "icon": "armor_feet",
+		"palette": [Color(0.50, 0.54, 0.60), Color(0.26, 0.29, 0.34), Color(0.74, 0.78, 0.83)],
+		"desc": "铁片包住脚背与脚跟，鞋头压了一层护片；踢到石头先疼的是铁。",
+		"source": "工作台制作：铁锭 1 + 兽皮 1 + 绳 1；必须先做皮靴。",
+		"use": "被动穿着；护甲 +0.8（脚部）。",
+	},
+	"obsidian_shoes": {
+		"name": "黑曜石靴", "cat": "armor", "owner": "tools", "icon": "armor_feet",
+		"palette": [Color(0.22, 0.21, 0.26), Color(0.10, 0.095, 0.13), Color(0.55, 0.42, 0.70)],
+		"desc": "叠层黑曜石压成的靴，趾前与鞋跟各收一道玻璃包边；整套甲的最后一块。",
+		"source": "工作台制作：黑曜 2 + 铁锭 1 + 绳 1；必须先做铁靴。",
+		"use": "被动穿着；护甲 +1.0（脚部）。",
+	},
 }
 
 static func canonical(id: String) -> String:
@@ -466,8 +497,8 @@ const ICON_DIR := "res://assets/icons/craft"
 ## 取图顺序：先重制版，缺失再退回 Blender 原渲；两条线并存，随时可整批回滚。
 const ICON_DIR3D := "res://assets/icons/craft3d"
 
-## 护甲图标（2026-12-15）：24 件护甲 GLB 的图标按资产口径命名（craft_armor_<slot>_<tier>），
-## 和物品 ID 不同名，这里显式映射一次。既有 53 张描边图标一律不动——护甲这 24 张是
+## 护甲图标（2026-12-15）：28 件护甲 GLB 的图标按资产口径命名（craft_armor_<slot>_<tier>），
+## 和物品 ID 不同名，这里显式映射一次。既有 53 张描边图标一律不动——护甲这 28 张是
 ## 256×256 透明底无描边的新口径，按需在 icon_path() 里优先返回。
 const ARMOR_ICON := {
 	"straw_hood": "craft_armor_head_straw", "hide_hood": "craft_armor_head_hide",
@@ -482,6 +513,8 @@ const ARMOR_ICON := {
 	"iron_belt": "craft_armor_belt_iron", "obsidian_belt": "craft_armor_belt_obsidian",
 	"straw_wraps": "craft_armor_legs_straw", "hide_wraps": "craft_armor_legs_hide",
 	"iron_wraps": "craft_armor_legs_iron", "obsidian_wraps": "craft_armor_legs_obsidian",
+	"straw_shoes": "craft_armor_feet_straw", "hide_shoes": "craft_armor_feet_hide",
+	"iron_shoes": "craft_armor_feet_iron", "obsidian_shoes": "craft_armor_feet_obsidian",
 }
 
 static func icon_path(id: String) -> String:

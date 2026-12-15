@@ -81,8 +81,9 @@ const TOOL_DEFS := {
 	# 同一位上拥有多件时只取护甲值最高的那件（armor_piece()），不叠加。
 	# 2026-11-29 扩位：头 / 身 / 腿 之外补 肩(shoulders) / 臂(arms) / 腰(belt)，
 	# 对应新素体六段甲片（肩甲跟大臂转、臂甲挂肘、腰带扣胯），实机会真的长在身上。
-	# 数值：草编全身 4.2 ≈ 26%，兽皮 8.4 ≈ 41%，铁鳞 16.6 ≈ 58%，黑曜石 21.1 ≈ 64%；
-	# 六位同档另给套装加成（+0.5 / +1.0 / +1.5 / +2.0），鼓励凑整套而不是只堆胸甲。
+	# 数值（七位合计，含鞋）：草编 5.5 ≈ 33%，兽皮 11.0 ≈ 50%，铁鳞 17.4 ≈ 61%，
+	# 黑曜石 22.1 ≈ 67%（另加套装加成后 6.0 / 12.0 / 18.9 / 24.1）。
+	# 七位同档另给套装加成（+0.5 / +1.0 / +1.5 / +2.0），鼓励凑整套而不是只堆胸甲。
 	# 减伤只挡战斗伤害（见 survival.damage），饿/渴/冷照样穿透。
 	"straw_hood": {"name": "草编头巾", "cost": {"fiber": 3, "rope": 1}, "chop": 1.0, "equip": false, "bench": true, "slot": "head", "armor": 1.0},
 	"straw_vest": {"name": "草编护胸", "cost": {"fiber": 5, "rope": 2}, "chop": 1.0, "equip": false, "bench": true, "slot": "body", "armor": 2.0},
@@ -102,14 +103,22 @@ const TOOL_DEFS := {
 	"iron_pads": {"name": "铁肩甲", "cost": {"iron_ingot": 2, "hide": 2, "rope": 1}, "chop": 1.0, "equip": false, "bench": true, "slot": "shoulders", "armor": 1.6, "requires": "hide_pads"},
 	"iron_bracers": {"name": "铁臂甲", "cost": {"iron_ingot": 2, "hide": 1, "rope": 1}, "chop": 1.0, "equip": false, "bench": true, "slot": "arms", "armor": 1.2, "requires": "hide_bracers"},
 	"iron_belt": {"name": "铁腰带", "cost": {"iron_ingot": 1, "hide": 1, "rope": 1}, "chop": 1.0, "equip": false, "bench": true, "slot": "belt", "armor": 0.8, "requires": "hide_belt"},
-	# 黑曜石档：只给六位里最扛打的四个位（头/身/腿/肩），代价是黑曜石 + 铁锭，
-	# 不铺满六位——不然「凑整套」只是材料翻倍，没有取舍。
+	# 黑曜石档铺满七位（含鞋），代价是黑曜石 + 铁锭；它不再是「缺位」的档，
+	# 而是整套的终点——玩家要凑齐 7/7 才能吃到 +2.0 套装加成。
 	"obsidian_helm": {"name": "黑曜石头盔", "cost": {"obsidian": 4, "iron_ingot": 2, "rope": 1}, "chop": 1.0, "equip": false, "bench": true, "slot": "head", "armor": 4.0, "requires": "iron_helm"},
 	"obsidian_vest": {"name": "黑曜石甲", "cost": {"obsidian": 6, "iron_ingot": 3, "rope": 2}, "chop": 1.0, "equip": false, "bench": true, "slot": "body", "armor": 8.5, "requires": "iron_vest"},
 	"obsidian_wraps": {"name": "黑曜石护腿", "cost": {"obsidian": 5, "iron_ingot": 2, "rope": 1}, "chop": 1.0, "equip": false, "bench": true, "slot": "legs", "armor": 4.0, "requires": "iron_wraps"},
 	"obsidian_pads": {"name": "黑曜石护肩", "cost": {"obsidian": 3, "iron_ingot": 2, "rope": 1}, "chop": 1.0, "equip": false, "bench": true, "slot": "shoulders", "armor": 2.0, "requires": "iron_pads"},
 	"obsidian_bracers": {"name": "黑曜石护臂", "cost": {"obsidian": 3, "iron_ingot": 1, "rope": 1}, "chop": 1.0, "equip": false, "bench": true, "slot": "arms", "armor": 1.6, "requires": "iron_bracers"},
 	"obsidian_belt": {"name": "黑曜石腰带", "cost": {"obsidian": 2, "iron_ingot": 1, "rope": 1}, "chop": 1.0, "equip": false, "bench": true, "slot": "belt", "armor": 1.0, "requires": "iron_belt"},
+	# ---- 脚（2026-12-15 从 legs 拆出的独立槽）----
+	# 腿甲只做绑腿/膝甲，鞋单独成对、运行时挂 FootL/FootR。
+	# 护甲值取同档现有部位的最低值（草 0.3 / 皮 0.6 / 铁 0.8 / 黑曜 1.0），
+	# 不重排旧 24 件；成本对齐同档最低位配方，沿用同档 requires 链。
+	"straw_shoes": {"name": "草鞋", "cost": {"fiber": 2, "rope": 1}, "chop": 1.0, "equip": false, "bench": true, "slot": "feet", "armor": 0.3},
+	"hide_shoes": {"name": "皮靴", "cost": {"hide": 2, "rope": 1}, "chop": 1.0, "equip": false, "bench": true, "slot": "feet", "armor": 0.6, "requires": "straw_shoes"},
+	"iron_shoes": {"name": "铁靴", "cost": {"iron_ingot": 1, "hide": 1, "rope": 1}, "chop": 1.0, "equip": false, "bench": true, "slot": "feet", "armor": 0.8, "requires": "hide_shoes"},
+	"obsidian_shoes": {"name": "黑曜石靴", "cost": {"obsidian": 2, "iron_ingot": 1, "rope": 1}, "chop": 1.0, "equip": false, "bench": true, "slot": "feet", "armor": 1.0, "requires": "iron_shoes"},
 }
 ## T 键循环顺序（2026-11-24 重排）：空手 → 斧 → 镐 → 矛 → 火把 → 空手。
 ## 按**用途**分组，同族内按获取先后（石→铁→黑曜石），火把排最后：
@@ -128,12 +137,14 @@ const BACKPACK_CAPACITY := 30
 ## 大行囊的负重上限。数值不是线性翻倍：30→45 够装下一趟冶炼/建造，
 ## 又不至于让背包变成无底洞；想再加只能走以后真正的容器系统。
 const BIG_BACKPACK_CAPACITY := 45
-## 护甲的六个位（定义在 TOOL_DEFS 里，用 slot 字段归类）。顺序 = 角色页图标顺序，
-## 从上到下：头 / 身 / 肩 / 臂 / 腰 / 腿。
-const ARMOR_SLOTS := ["head", "body", "shoulders", "arms", "belt", "legs"]
-const ARMOR_SLOT_NAMES := {"head": "头", "body": "身", "shoulders": "肩", "arms": "臂", "belt": "腰", "legs": "腿"}
-## 六位同档的套装加成：铁鳞 +1.5、黑曜石 +2.0。凑整套而不是只堆胸甲。
-## 只要求「六位都在、且前缀同档」，允许混不同档的单件——那是玩家自己的取舍。
+## 护甲的七个位（定义在 TOOL_DEFS 里，用 slot 字段归类）。顺序 = 角色页图标顺序，
+## 从上到下：头 / 身 / 肩 / 臂 / 腰 / 腿 / 脚。
+## 脚（feet）是 2026-12-15 从 legs 拆出的独立槽：腿甲只做绑腿/膝甲，鞋单独一对。
+const ARMOR_SLOTS := ["head", "body", "shoulders", "arms", "belt", "legs", "feet"]
+const ARMOR_SLOT_NAMES := {"head": "头", "body": "身", "shoulders": "肩", "arms": "臂", "belt": "腰", "legs": "腿", "feet": "脚"}
+## 七位同档的套装加成：铁鳞 +1.5、黑曜石 +2.0。凑整套而不是只堆胸甲。
+## 只要求「七位都在、且前缀同档」，允许混不同档的单件——那是玩家自己的取舍。
+## 旧档兼容见 armor_set_tier()：六位同档且 feet 为空时按 legacy full set 保留加成。
 const ARMOR_SET_BONUS := {"straw": 0.5, "hide": 1.0, "iron": 1.5, "obsidian": 2.0}
 ## 减伤曲线：red = A / (A + ARMOR_K)。K=12 时 4 点≈25%、8 点≈40%、11 点≈48%，
 ## 用除法而不是线性扣减：低档有感、顶配也不会变成无敌（再叠也到不了 60%）。
@@ -512,7 +523,7 @@ func armor_piece(slot: String) -> String:
 			best = String(id)
 	return best
 
-## 六位的护甲值合计 + 套装加成（1 件/位，同件不叠加）
+## 七位的护甲值合计 + 套装加成（1 件/位，同件不叠加）
 func armor_total() -> float:
 	var t := 0.0
 	for slot in ARMOR_SLOTS:
@@ -522,12 +533,18 @@ func armor_total() -> float:
 	t += _armor_set_bonus()
 	return t
 
-## 六位是否同档：全都有甲且前缀一致时返回该档，否则 ""。角色页据此显示「套装」。
+## 七位是否同档：全都有甲且前缀一致时返回该档，否则 ""。角色页据此显示「套装」。
+## 旧档兼容（legacy full set）：头/身/肩/臂/腰/腿六位同档、feet 为空时也返回该档——
+## 2026-12-15 拆出鞋槽之前的老存档没有鞋 ID，不能让玩家读档后凭空掉一档套装加成。
+## 一旦装上鞋，就按严格 7/7 规则判定。
 func armor_set_tier() -> String:
 	var tier := ""
 	for slot in ARMOR_SLOTS:
 		var id := armor_piece(slot)
 		if id == "":
+			# 只有 feet 允许缺：缺鞋 = 旧档整套（六位同档）仍算套装
+			if slot == "feet":
+				continue
 			return ""
 		var t := String(id).split("_")[0]
 		if tier == "":
@@ -535,6 +552,12 @@ func armor_set_tier() -> String:
 		elif tier != t:
 			return ""
 	return tier
+
+## 当前套装是不是「旧档整套」（六位同档但没鞋）。UI 用它标注加成来源。
+func armor_set_legacy() -> bool:
+	if armor_piece("feet") != "":
+		return false
+	return armor_set_tier() != ""
 
 func _armor_set_bonus() -> float:
 	var tier := armor_set_tier()
