@@ -40,6 +40,11 @@
    所以挂点旋转为零，不需要再补偿。
 3. 挂点都在**模型根空间**，**不要**把这几件直接挂到带缩放的节点上
    （`Head` 节点带 `(1.27, 1.25, 1.25)` 缩放，直接挂会被拉大）。
+4. **运行时挂载（2026-12-15 接入轮）**：`cartoon_survivor.gd` 用「节点静止变换的逆 × 挂点平移」
+   作为挂载变换——Head 的缩放被逆变换抵消，转头/摆臂/屈膝时甲片跟着关节走。
+   成对件（shoulders / arms / legs）是一整张跨左右两侧的网格，运行时按三角形重心 x 分给
+   `ArmL/R`、`ElbowL/R`、`LegL/R`；腿再按静止膝线 y（≈ 0.316）切成大腿段与「小腿+靴」。
+   裁剪只重写索引缓冲，顶点 / 法线 / 顶点色原样保留，所以四档配色不受影响。
 
 | slot | 挂点位置（模型空间，米） | 依据 |
 | --- | --- | --- |
@@ -115,8 +120,9 @@
   注意：既有图标是「2 px 描边」口径，本轮按需求做成无描边，两者风格不同，属预期。
 - 图标随档位重出：草编只看得见一道编箍 + 毛边，兽皮多出叠片与缝点，铁多出倒角/铆钉，
   黑曜石能看出多层叠甲与紫玻璃边——128 px 下四档按「细节密度」也能分开，不只靠颜色。
-- `item_db.icon_path()` 会优先取 `assets/icons/craft/<id>.png`，所以只要按物品 ID 改个名即可复用；
-  本轮文件名是 `craft_armor_<slot>_<tier>.png`（资产口径），没有动 `item_db` 的映射。
+- 图标是按**资产口径**命名的（`craft_armor_<slot>_<tier>.png`），和物品 ID 不同名；
+  `item_db.gd` 的 `ARMOR_ICON` 表把 24 个物品 ID 显式映射到这些文件名，`icon_path()` 命中即返回，
+  没命中才走原来的 `craft3d/<id>.png` → `craft/<id>.png`。既有 53 张描边图标一个字节都没动。
 - 预览：`previews/equipment_20261215/craft_armor_<slot>_<tier>.png`（780²，带地面）；
   对照图 `sheet_<slot>.png`（4 档一排）/ `sheet_all_128.png`（6×4 总览）。
 
@@ -154,8 +160,9 @@ legs      1080 < 1264 < 1392 < 1576
 
 - **没有做引擎内验证**：本机没有 Godot 4.7.2，`assets/craft/` 里既有的 GLB 是带 `.import` 的，
   新增 24 件目前**缺 `.import`**，需要在装了 Godot 的环境里跑一次 `godot --headless --import` 才会出现在资源库。
-- 未改任何 gameplay 代码；角色身上的甲片仍由 `cartoon_survivor.gd` 程序化生成，这 24 件是独立资产。
-- 记录一处既有不一致（**本轮不修**）：`player_gear.gd` 的 `TIERS` 只有 straw/hide/iron 三档，
-  `TIERS.get(tier, TIERS["straw"])` 会把 obsidian 回落成草编色；而 `cartoon_survivor.ARMOR_TIERS` 是 4 档。
-  另外 `player_gear.gd` 的头部甲片盒子按「头宽 ±0.075 / 发顶 1.42」摆，和当前素体（头半宽 0.23、发顶 1.52）对不上，
-  疑似旧尺寸残留——这属于代码侧问题，按本轮约定不动。
+- **已接入引擎（2026-12-15 接入轮）**：`cartoon_survivor.gd` 的 `apply_loadout / set_slot_armor` 按
+  slot + tier 加载 `craft_armor_<slot>_<tier>.glb`，只显示已装备部位、未装备隐藏；
+  GLB 缺失（未导入 / 资源被清）时自动回退 `cartoon_survivor.gd` 里的程序化甲片，不会空位或崩。
+  24 张图标经 `item_db.gd` 的 `ARMOR_ICON` 显式映射接进物品 / 装备 UI，既有 53 张描边图标未动。
+- 已修（同轮）：`player_gear.gd` 的 `TIERS` 补齐 `obsidian`（四档配色与 `cartoon_survivor.ARMOR_TIERS`
+  一一对齐，黑曜石不再回落成草编色）；头部甲片盒子按头半宽 0.230 / 发顶 1.52 / 头枢轴 1.105 重摆。

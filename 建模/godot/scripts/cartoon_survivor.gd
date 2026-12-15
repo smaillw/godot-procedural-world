@@ -159,9 +159,30 @@ const ARMOR_TIERS := {
 	"obsidian": {"main": Color(0.095, 0.09, 0.125), "dark": Color(0.19, 0.18, 0.25), "metal": 0.45},
 }
 
+## ---- 护甲 GLB 挂载（2026-12-15）-------------------------------------------
+## 24 件独立资产：assets/craft/craft_armor_<slot>_<tier>.glb，
+## 契约见 craft-procedural/armor_contract_20261215.md。
+## GLB 的原点就是挂点、几何已按静止姿势烘好，所以挂载只按「节点静止变换的逆 × 挂点平移」
+## 摆一次；节点一动（转头/摆臂/屈膝）甲片自然跟着走。
+const ARMOR_DIR := "res://assets/craft"
+const ARMOR_SLOT_ORDER := ["head", "body", "shoulders", "arms", "belt", "legs"]
+## 挂点（模型空间，米），与资产契约 §2 一致。
+const ARMOR_ATTACH := {
+	"head": Vector3(0.0, 1.105, 0.030),
+	"body": Vector3(0.0, 0.575, 0.0),
+	"shoulders": Vector3(0.0, 0.999, 0.023),
+	"arms": Vector3(0.0, 0.749, 0.044),
+	"belt": Vector3(0.0, 0.575, 0.0),
+	"legs": Vector3(0.0, 0.575, 0.0),
+}
+
 var _parts := {}
 var _slot_tier := {}
 var _armor_built := false
+## slot → Array[Node3D]：当前挂上的 GLB 挂点节点。空 = 该位没挂 GLB（走程序化甲片）。
+var _armor_glb := {}
+## 节点名 → 静止姿势下该节点在模型空间的变换。挂点的逆变换靠它算。
+var _rest_xform := {}
 var _head_armored := false
 var _belt_armored := false
 var _legs_armored := false
@@ -212,6 +233,7 @@ func _ready() -> void:
 	_arm_base_r = _arm_r.rotation
 	_add_outline()
 	_idle_pose()
+	_capture_rest_xform()
 	# 手锚点在待机基准姿势下相对模型空间的旋转基：PlayerGear 用它把柄定在模型 +Z。
 	# 必须在 _idle_pose 之后取；之后手臂怎么动都不影响这份“基准”。
 	var mb := global_transform.basis.orthonormalized()
@@ -1977,6 +1999,8 @@ func _show_piece(m: MeshInstance3D, vis: bool, tier: String) -> void:
 
 
 func clear_armor() -> void:
+	for slot in ARMOR_SLOT_ORDER:
+		_clear_armor_glb(slot)
 	for slot in _parts:
 		for mi in _parts[slot]:
 			if is_instance_valid(mi):
@@ -1995,43 +2019,250 @@ func clear_armor() -> void:
 
 func apply_loadout(loadout: Dictionary) -> void:
 	build_armor()
-	for slot in _parts:
-		var id := String(loadout.get(slot, ""))
-		var vis := id != ""
-		var tier := _tier_of(id)
-		_slot_tier[slot] = tier
-		for mi in _parts[slot]:
-			var m := mi as MeshInstance3D
-			_show_piece(m, vis, tier)
-			if vis:
-				_tint(m, tier)
+	for slot in ARMOR_SLOT_ORDER:
+		_apply_slot(slot, String(loadout.get(slot, "")))
 	_head_armored = String(loadout.get("head", "")) != ""
 	_belt_armored = String(loadout.get("belt", "")) != ""
 	_legs_armored = String(loadout.get("legs", "")) != ""
 	_sync_hair()
 	_sync_cloth()
+	_refresh_outline()
 
 
 func set_slot_armor(slot: String, id: String) -> void:
 	build_armor()
-	var vis := id != ""
-	var tier := _tier_of(id)
-	_slot_tier[slot] = tier
-	if _parts.has(slot):
-		for mi in _parts[slot]:
-			var m := mi as MeshInstance3D
-			_show_piece(m, vis, tier)
-			if vis:
-				_tint(m, tier)
+	_apply_slot(slot, id)
 	if slot == "head":
-		_head_armored = vis
+		_head_armored = id != ""
 		_sync_hair()
 	elif slot == "belt":
-		_belt_armored = vis
+		_belt_armored = id != ""
 		_sync_cloth()
 	elif slot == "legs":
-		_legs_armored = vis
+		_legs_armored = id != ""
 		_sync_cloth()
+	_refresh_outline()
+
+
+## 单个部位换甲：有 GLB 就只显示 GLB、把该位程序化甲片整组藏掉；
+## GLB 缺失（未导入 / 资源被清）就原样回到程序化甲片，绝不出现「空位」。
+func _apply_slot(slot: String, id: String) -> void:
+	var tier := _tier_of(id)
+	_slot_tier[slot] = tier
+	var use_glb := id != "" and _mount_armor_glb(slot, tier)
+	if not use_glb:
+		_clear_armor_glb(slot)
+	if not _parts.has(slot):
+		return
+	for mi in _parts[slot]:
+		var m := mi as MeshInstance3D
+		if m == null or not is_instance_valid(m):
+			continue
+		if use_glb:
+			m.visible = false
+		else:
+			_show_piece(m, id != "", tier)
+			if id != "":
+				_tint(m, tier)
+
+
+## 记录静止姿势下各挂载节点的模型空间变换（在 _idle_pose 之后、动画之前抓）。
+func _capture_rest_xform() -> void:
+	if _head == null:
+		return
+	var inv := transform.affine_inverse()
+	for pair in [["Head", _head], ["Torso", _torso], ["Pelvis", _pelvis],
+			["ArmL", _arm_l], ["ArmR", _arm_r], ["ElbowL", _elbow_l], ["ElbowR", _elbow_r],
+			["LegL", _leg_l], ["LegR", _leg_r], ["KneeL", _knee_l], ["KneeR", _knee_r]]:
+		var n := pair[1] as Node3D
+		if n != null:
+			_rest_xform[String(pair[0])] = inv * n.global_transform
+
+
+## 每件 GLB 的挂载拆分：[[节点名, 侧(-1 左 / 1 右 / 0 整件), y 下界, y 上界], ...]
+## 肩/臂/腿是一整张跨左右两侧的网格，必须按 x 分给左右节点，否则左右两份会叠在一起；
+## 腿还要按膝线切成「大腿段」和「小腿+靴」，否则膝盖一弯就穿模。
+func _mount_spec(slot: String) -> Array:
+	match slot:
+		"head":
+			return [["Head", 0, -INF, INF]]
+		"body":
+			return [["Torso", 0, -INF, INF]]
+		"belt":
+			return [["Pelvis", 0, -INF, INF]]
+		"shoulders":
+			return [["ArmL", -1, -INF, INF], ["ArmR", 1, -INF, INF]]
+		"arms":
+			return [["ElbowL", -1, -INF, INF], ["ElbowR", 1, -INF, INF]]
+		"legs":
+			var kx: Transform3D = _rest_xform.get("KneeL", Transform3D.IDENTITY)
+			var ky := kx.origin.y
+			return [
+				["LegL", -1, ky, INF], ["LegR", 1, ky, INF],
+				["KneeL", -1, -INF, ky], ["KneeR", 1, -INF, ky],
+			]
+	return []
+
+
+## 装上某一档的 GLB。返回 false = 该档没有可用资源，调用方回退程序化甲片。
+func _mount_armor_glb(slot: String, tier: String) -> bool:
+	_clear_armor_glb(slot)
+	if _head == null:
+		return false
+	if _rest_xform.is_empty():
+		_capture_rest_xform()
+	var attach: Vector3 = ARMOR_ATTACH.get(slot, Vector3.ZERO)
+	var path := "%s/craft_armor_%s_%s.glb" % [ARMOR_DIR, slot, tier]
+	if not ResourceLoader.exists(path):
+		return false
+	var packed := load(path) as PackedScene
+	if packed == null:
+		return false
+	var inst := packed.instantiate()
+	var src := _first_mesh(inst)
+	if src == null or src.mesh == null:
+		inst.queue_free()
+		return false
+	var mesh := src.mesh
+	var mat := _armor_glb_material(tier)
+	var made: Array = []
+	for spec in _mount_spec(slot):
+		var nm := String(spec[0])
+		if not _rest_xform.has(nm):
+			continue
+		var parent := _node_by_name(nm)
+		if parent == null:
+			continue
+		var mi := MeshInstance3D.new()
+		mi.name = "Armor_%s_%s_%s" % [slot, tier, nm]
+		mi.mesh = _clip_mesh(mesh, int(spec[1]), float(spec[2]) - attach.y, float(spec[3]) - attach.y)
+		mi.material_override = mat
+		mi.set_meta(&"armor_glb", slot)
+		var anchor := Node3D.new()
+		anchor.name = "ArmorMount_%s_%s" % [slot, nm]
+		# 节点静止变换的逆 × 挂点平移：静止时甲片正好落在契约挂点上，之后跟着节点动。
+		var rest: Transform3D = _rest_xform[nm]
+		anchor.transform = rest.affine_inverse() * Transform3D(Basis.IDENTITY, attach)
+		parent.add_child(anchor)
+		anchor.add_child(mi)
+		made.append(anchor)
+	inst.queue_free()
+	if made.is_empty():
+		return false
+	_armor_glb[slot] = made
+	return true
+
+
+func _clear_armor_glb(slot: String) -> void:
+	if not _armor_glb.has(slot):
+		return
+	for n in _armor_glb[slot]:
+		var nd := n as Node
+		if nd != null and is_instance_valid(nd):
+			var p := nd.get_parent()
+			if p != null:
+				p.remove_child(nd)
+			nd.queue_free()
+	_armor_glb.erase(slot)
+
+
+func _node_by_name(nm: String) -> Node3D:
+	match nm:
+		"Head":
+			return _head
+		"Torso":
+			return _torso
+		"Pelvis":
+			return _pelvis
+		"ArmL":
+			return _arm_l
+		"ArmR":
+			return _arm_r
+		"ElbowL":
+			return _elbow_l
+		"ElbowR":
+			return _elbow_r
+		"LegL":
+			return _leg_l
+		"LegR":
+			return _leg_r
+		"KneeL":
+			return _knee_l
+		"KneeR":
+			return _knee_r
+	return null
+
+
+func _first_mesh(n: Node) -> MeshInstance3D:
+	if n == null:
+		return null
+	if n is MeshInstance3D:
+		return n as MeshInstance3D
+	for c in n.get_children():
+		var m := _first_mesh(c)
+		if m != null:
+			return m
+	return null
+
+
+## 按侧（x 符号）与 y 区间裁一张网格：只过滤三角形索引，顶点/法线/顶点色原样保留。
+func _clip_mesh(src: Mesh, side: int, y0: float, y1: float) -> Mesh:
+	if src == null:
+		return null
+	if side == 0 and y0 <= -1.0e9 and y1 >= 1.0e9:
+		return src
+	var out := ArrayMesh.new()
+	for si in range(src.get_surface_count()):
+		var arr: Array = src.surface_get_arrays(si)
+		if typeof(arr[Mesh.ARRAY_VERTEX]) != TYPE_PACKED_VECTOR3_ARRAY:
+			return src
+		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		if typeof(arr[Mesh.ARRAY_INDEX]) != TYPE_PACKED_INT32_ARRAY:
+			return src
+		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		if verts.is_empty() or idx.is_empty():
+			return src
+		var keep := PackedInt32Array()
+		for t in range(0, idx.size() - 2, 3):
+			var a := verts[idx[t]]
+			var b := verts[idx[t + 1]]
+			var c := verts[idx[t + 2]]
+			var cx := (a.x + b.x + c.x) / 3.0
+			var cy := (a.y + b.y + c.y) / 3.0
+			if side < 0 and cx >= 0.0:
+				continue
+			if side > 0 and cx <= 0.0:
+				continue
+			if cy < y0 or cy > y1:
+				continue
+			keep.append(idx[t])
+			keep.append(idx[t + 1])
+			keep.append(idx[t + 2])
+		if keep.is_empty():
+			continue
+		arr[Mesh.ARRAY_INDEX] = keep
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	if out.get_surface_count() == 0:
+		return src
+	return out
+
+
+## GLB 甲片材质：逐面顶点色（四档配色都烘在 COLOR_0 里），双面渲染与工具 GLB 同口径。
+func _armor_glb_material(tier: String) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = false
+	m.roughness = 0.9
+	var c: Dictionary = ARMOR_TIERS.get(tier, ARMOR_TIERS["iron"])
+	m.metallic = float(c.get("metal", 0.0))
+	m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return m
+
+
+func _refresh_outline() -> void:
+	if _outline != null and _outline.has_method("rebuild"):
+		_outline.call("rebuild")
 
 
 # =========================================================================

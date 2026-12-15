@@ -466,10 +466,33 @@ const ICON_DIR := "res://assets/icons/craft"
 ## 取图顺序：先重制版，缺失再退回 Blender 原渲；两条线并存，随时可整批回滚。
 const ICON_DIR3D := "res://assets/icons/craft3d"
 
+## 护甲图标（2026-12-15）：24 件护甲 GLB 的图标按资产口径命名（craft_armor_<slot>_<tier>），
+## 和物品 ID 不同名，这里显式映射一次。既有 53 张描边图标一律不动——护甲这 24 张是
+## 256×256 透明底无描边的新口径，按需在 icon_path() 里优先返回。
+const ARMOR_ICON := {
+	"straw_hood": "craft_armor_head_straw", "hide_hood": "craft_armor_head_hide",
+	"iron_helm": "craft_armor_head_iron", "obsidian_helm": "craft_armor_head_obsidian",
+	"straw_vest": "craft_armor_body_straw", "hide_vest": "craft_armor_body_hide",
+	"iron_vest": "craft_armor_body_iron", "obsidian_vest": "craft_armor_body_obsidian",
+	"straw_pads": "craft_armor_shoulders_straw", "hide_pads": "craft_armor_shoulders_hide",
+	"iron_pads": "craft_armor_shoulders_iron", "obsidian_pads": "craft_armor_shoulders_obsidian",
+	"straw_bracers": "craft_armor_arms_straw", "hide_bracers": "craft_armor_arms_hide",
+	"iron_bracers": "craft_armor_arms_iron", "obsidian_bracers": "craft_armor_arms_obsidian",
+	"straw_belt": "craft_armor_belt_straw", "hide_belt": "craft_armor_belt_hide",
+	"iron_belt": "craft_armor_belt_iron", "obsidian_belt": "craft_armor_belt_obsidian",
+	"straw_wraps": "craft_armor_legs_straw", "hide_wraps": "craft_armor_legs_hide",
+	"iron_wraps": "craft_armor_legs_iron", "obsidian_wraps": "craft_armor_legs_obsidian",
+}
+
 static func icon_path(id: String) -> String:
 	var k := canonical(id)
 	if k == "":
 		return ""
+	var pa := String(ARMOR_ICON.get(k, ""))
+	if pa != "":
+		var fa := "%s/%s.png" % [ICON_DIR, pa]
+		if ResourceLoader.exists(fa):
+			return fa
 	var p3 := "%s/%s.png" % [ICON_DIR3D, k]
 	if ResourceLoader.exists(p3):
 		return p3
