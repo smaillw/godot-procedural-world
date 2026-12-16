@@ -1,0 +1,56 @@
+id,name,scene,path,problem,old_bytes,new_bytes,fill
+"stone_axe","石斧","工具 · 燧石刃 + 木柄","res://assets/icons/craft3d/stone_axe.png","带 2 px 深色描边（暗底会糊成一团）；主体占 86%（超框，安全边仅 17 px）；暖色光位不统一（旧产线 34°/18° 单侧光）",14126,9593,0.820
+"iron_axe","铁斧","工具 · 铁锭刃 + 木柄","res://assets/icons/craft3d/iron_axe.png","带 2 px 深色描边（暗底会糊成一团）；主体占 87%（超框，安全边仅 17 px）；暖色光位不统一（旧产线 34°/18° 单侧光）",14532,9814,0.820
+"stone_pickaxe","石镐","工具 · 燧石刃 + 木柄","res://assets/icons/craft3d/stone_pickaxe.png","带 2 px 深色描边（暗底会糊成一团）；主体占 87%（超框，安全边仅 17 px）；暖色光位不统一（旧产线 34°/18° 单侧光）",17186,12465,0.820
+"iron_pickaxe","铁镐","工具 · 铁锭刃 + 木柄","res://assets/icons/craft3d/iron_pickaxe.png","带 2 px 深色描边（暗底会糊成一团）；主体占 87%（超框，安全边仅 17 px）；暖色光位不统一（旧产线 34°/18° 单侧光）",15978,14253,0.820
+"obsidian_pickaxe","黑曜石镐","工具 · 黑曜石刃 + 木柄","res://assets/icons/craft3d/obsidian_pickaxe.png","带 2 px 深色描边（暗底会糊成一团）；主体占 87%（超框，安全边仅 17 px）；暖色光位不统一（旧产线 34°/18° 单侧光）",15323,11816,0.820
+"torch","火把","工具 · 木柄 + 纤维 + 火焰","res://assets/icons/craft3d/torch.png","带 2 px 深色描边（暗底会糊成一团）；主体占 86%（超框，安全边仅 17 px）；暖色光位不统一（旧产线 34°/18° 单侧光）",10612,9197,0.820
+"spear","长矛","工具 · 燧石尖 + 木柄","res://assets/icons/craft3d/spear.png","主体仅占 66%（长杆类更细，和其他图标不同量级）；非等比取景；暖色光位不统一（旧产线 34°/18° 单侧光）",7872,11901,0.820
+"iron_spear","铁矛","工具 · 铁锭刃 + 木柄","res://assets/icons/craft3d/iron_spear.png","主体仅占 66%（长杆类更细，和其他图标不同量级）；非等比取景；暖色光位不统一（旧产线 34°/18° 单侧光）",7038,10973,0.820
+"obsidian_spear","黑曜石矛","工具 · 黑曜石刃 + 木柄","res://assets/icons/craft3d/obsidian_spear.png","主体仅占 66%（长杆类更细，和其他图标不同量级）；非等比取景；暖色光位不统一（旧产线 34°/18° 单侧光）",6128,10051,0.820
+"straw_hood","草编头巾","头部 · 草编 / 植纤维 + 绳编织","res://assets/icons/craft3d/straw_hood.png","无图（icon_path 返回空，角色页/背包走 ItemDraw 兜底）",0,36014,0.789
+"hide_hood","兽皮帽","头部 · 兽皮 / 兽皮缝制","res://assets/icons/craft3d/hide_hood.png","无图（icon_path 返回空，角色页/背包走 ItemDraw 兜底）",0,33401,0.789
+"iron_helm","铁盔","头部 · 铁鳞 / 铁锭 + 兽皮衬","res://assets/icons/craft3d/iron_helm.png","无图（icon_path 返回空，角色页/背包走 ItemDraw 兜底）",0,34009,0.789
+"obsidian_helm","黑曜石头盔","头部 · 黑曜石 / 黑曜石 + 铁锭","res://assets/icons/craft3d/obsidian_helm.png","无图（icon_path 返回空，角色页/背包走 ItemDraw 兜底）",0,28405,0.789
+"straw_vest","草编护胸","躯干 · 草编 / 植纤维 + 绳编织","res://assets/icons/craft3d/straw_vest.png","无图（icon_path 返回空，角色页/背包走 ItemDraw 兜底）",0,50871,0.820
+"hide_vest","兽皮甲","躯干 · 兽皮 / 兽皮缝制","res://assets/icons/craft3d/hide_vest.png","无图（icon_path 返回空，角色页/背包走 ItemDraw 兜底）",0,37996,0.820
+"iron_vest","铁鳞甲","躯干 · 铁鳞 / 铁锭 + 兽皮衬","res://assets/icons/craft3d/iron_vest.png","无图（icon_path 返回空，角色页/背包走 ItemDraw 兜底）",0,43005,0.820
+"obsidian_vest","黑曜石甲","躯干 · 黑曜石 / 黑曜石 + 铁锭","res://assets/icons/craft3d/obsidian_vest.png","无图（icon_path 返回空，角色页/背包走 ItemDraw 兜底）",0,40177,0.820
+"straw_pads","草编护肩","肩部 · 草编 / 植纤维 + 绳编织","res://assets/icons/craft3d/straw_pads.png","无图（icon_path 返回空，角色页/背包走 ItemDraw 兜底）",0,28789,0.781
+"hide_pads","兽皮护肩","肩部 · 兽皮 / 兽皮缝制","res://assets/icons/craft3d/hide_pads.png","无图（icon_path 返回空，角色页/背包走 ItemDraw 兜底）",0,27491,0.781
+"iron_pads","铁肩甲","肩部 · 铁鳞 / 铁锭 + 兽皮衬","res://assets/icons/craft3d/iron_pads.png","无图（icon_path 返回空，角色页/背包走 ItemDraw 兜底）",0,29303,0.781
+"obsidian_pads","黑曜石护肩","肩部 · 黑曜石 / 黑曜石 + 铁锭","res://assets/icons/craft3d/obsidian_pads.png","无图（icon_path 返回空，角色页/背包走 ItemDraw 兜底）",0,23947,0.781
+"straw_bracers","草编护臂","臂部 · 草编 / 植纤维 + 绳编织","res://assets/icons/craft3d/straw_bracers.png","无图（icon_path 返回空，角色页/背包走 ItemDraw 兜底）",0,32536,0.773
+"hide_bracers","兽皮护臂","臂部 · 兽皮 / 兽皮缝制","res://assets/icons/craft3d/hide_bracers.png","无图（icon_path 返回空，角色页/背包走 ItemDraw 兜底）",0,29739,0.773
+"iron_bracers","铁臂甲","臂部 · 铁鳞 / 铁锭 + 兽皮衬","res://assets/icons/craft3d/iron_bracers.png","无图（icon_path 返回空，角色页/背包走 ItemDraw 兜底）",0,31122,0.773
+"obsidian_bracers","黑曜石护臂","臂部 · 黑曜石 / 黑曜石 + 铁锭","res://assets/icons/craft3d/obsidian_bracers.png","无图（icon_path 返回空，角色页/背包走 ItemDraw 兜底）",0,27398,0.773
+"straw_belt","草编腰带","腰部 · 草编 / 植纤维 + 绳编织","res://assets/icons/craft3d/straw_belt.png","无图（icon_path 返回空，角色页/背包走 ItemDraw 兜底）",0,30412,0.773
+"hide_belt","兽皮腰带","腰部 · 兽皮 / 兽皮缝制","res://assets/icons/craft3d/hide_belt.png","无图（icon_path 返回空，角色页/背包走 ItemDraw 兜底）",0,29299,0.773
+"iron_belt","铁腰带","腰部 · 铁鳞 / 铁锭 + 兽皮衬","res://assets/icons/craft3d/iron_belt.png","无图（icon_path 返回空，角色页/背包走 ItemDraw 兜底）",0,26781,0.773
+"obsidian_belt","黑曜石腰带","腰部 · 黑曜石 / 黑曜石 + 铁锭","res://assets/icons/craft3d/obsidian_belt.png","无图（icon_path 返回空，角色页/背包走 ItemDraw 兜底）",0,25719,0.773
+"straw_wraps","草编绑腿","腿部 · 草编 / 植纤维 + 绳编织","res://assets/icons/craft3d/straw_wraps.png","无图（icon_path 返回空，角色页/背包走 ItemDraw 兜底）",0,37640,0.797
+"hide_wraps","兽皮护腿","腿部 · 兽皮 / 兽皮缝制","res://assets/icons/craft3d/hide_wraps.png","无图（icon_path 返回空，角色页/背包走 ItemDraw 兜底）",0,29851,0.797
+"iron_wraps","铁护腿","腿部 · 铁鳞 / 铁锭 + 兽皮衬","res://assets/icons/craft3d/iron_wraps.png","无图（icon_path 返回空，角色页/背包走 ItemDraw 兜底）",0,35824,0.797
+"obsidian_wraps","黑曜石护腿","腿部 · 黑曜石 / 黑曜石 + 铁锭","res://assets/icons/craft3d/obsidian_wraps.png","无图（icon_path 返回空，角色页/背包走 ItemDraw 兜底）",0,26889,0.797
+"wood","木头","道具 · 原木（树皮 + 年轮）","res://assets/icons/craft3d/wood.png","带 2 px 深色描边（暗底会糊成一团）；主体占 87%（超框，安全边仅 17 px）；暖色光位不统一（旧产线 34°/18° 单侧光）",34367,24546,0.820
+"flint","燧石","道具 · 燧石（打制石片）","res://assets/icons/craft3d/flint.png","主体占 84%（超框，安全边仅 20 px）；暖色光位不统一（旧产线 34°/18° 单侧光）",25968,22193,0.820
+"fiber","植纤维","道具 · 植纤维束","res://assets/icons/craft3d/fiber.png","带 2 px 深色描边（暗底会糊成一团）；主体占 87%（超框，安全边仅 17 px）；暖色光位不统一（旧产线 34°/18° 单侧光）",31417,20646,0.820
+"rope","绳子","道具 · 两股植纤维绳","res://assets/icons/craft3d/rope.png","带 2 px 深色描边（暗底会糊成一团）；主体占 87%（超框，安全边仅 17 px）；暖色光位不统一（旧产线 34°/18° 单侧光）",32797,25612,0.789
+"clay","黏土","道具 · 湿黏土块","res://assets/icons/craft3d/clay.png","主体占 87%（超框，安全边仅 17 px）；暖色光位不统一（旧产线 34°/18° 单侧光）",37131,24950,0.820
+"hide","兽皮","道具 · 生兽皮","res://assets/icons/craft3d/hide.png","带 2 px 深色描边（暗底会糊成一团）；主体占 88%（超框，安全边仅 16 px）；暖色光位不统一（旧产线 34°/18° 单侧光）",22528,15070,0.820
+"snow","雪块","道具 · 雪块","res://assets/icons/craft3d/snow.png","主体占 93%（超框，安全边仅 0 px）；暖色光位不统一（旧产线 34°/18° 单侧光）",57522,33951,0.820
+"frost_resin","霜脂","道具 · 霜脂（琥珀树脂）","res://assets/icons/craft3d/frost_resin.png","主体占 85%（超框，安全边仅 18 px）；暖色光位不统一（旧产线 34°/18° 单侧光）",39054,23051,0.820
+"heat_stone","热石","道具 · 燧石 + 霜脂","res://assets/icons/craft3d/heat_stone.png","暖色光位不统一（旧产线 34°/18° 单侧光）",32662,23485,0.820
+"obsidian","黑曜石","道具 · 黑曜石（玻璃断口）","res://assets/icons/craft3d/obsidian.png","暖色光位不统一（旧产线 34°/18° 单侧光）",34036,26995,0.820
+"iron_ore","铁矿石","道具 · 铁矿石（锈红斑）","res://assets/icons/craft3d/iron_ore.png","暖色光位不统一（旧产线 34°/18° 单侧光）",41301,33107,0.820
+"coal","煤块","道具 · 煤块","res://assets/icons/craft3d/coal.png","带 2 px 深色描边（暗底会糊成一团）；主体占 87%（超框，安全边仅 17 px）；暖色光位不统一（旧产线 34°/18° 单侧光）",35587,24461,0.820
+"iron_ingot","铁锭","道具 · 铁锭","res://assets/icons/craft3d/iron_ingot.png","带 2 px 深色描边（暗底会糊成一团）；主体占 87%（超框，安全边仅 17 px）；暖色光位不统一（旧产线 34°/18° 单侧光）",29328,20005,0.820
+"berries","浆果","道具 · 浆果","res://assets/icons/craft3d/berries.png","带 2 px 深色描边（暗底会糊成一团）；主体占 87%（超框，安全边仅 17 px）；暖色光位不统一（旧产线 34°/18° 单侧光）",52057,33350,0.820
+"mushrooms","蘑菇","道具 · 蘑菇","res://assets/icons/craft3d/mushrooms.png","主体占 92%（超框，安全边仅 7 px）；暖色光位不统一（旧产线 34°/18° 单侧光）",39736,27795,0.820
+"meat","生肉","道具 · 生肉","res://assets/icons/craft3d/meat.png","暖色光位不统一（旧产线 34°/18° 单侧光）",21612,22135,0.820
+"cooked_meat","熟肉","道具 · 烤肉串","res://assets/icons/craft3d/cooked_meat.png","暖色光位不统一（旧产线 34°/18° 单侧光）",18532,18551,0.820
+"cooked_mushroom","烤蘑菇","道具 · 烤蘑菇","res://assets/icons/craft3d/cooked_mushroom.png","主体占 91%（超框，安全边仅 8 px）；暖色光位不统一（旧产线 34°/18° 单侧光）",24093,18561,0.820
+"backpack","行囊","道具 · 兽皮 + 木扣","res://assets/icons/craft3d/backpack.png","带 2 px 深色描边（暗底会糊成一团）；主体占 88%（超框，安全边仅 16 px）；暖色光位不统一（旧产线 34°/18° 单侧光）",55728,25126,0.773
+"big_backpack","大行囊","道具 · 兽皮 + 侧袋 + 铺盖","res://assets/icons/craft3d/big_backpack.png","带 2 px 深色描边（暗底会糊成一团）；主体占 88%（超框，安全边仅 16 px）；暖色光位不统一（旧产线 34°/18° 单侧光）",57383,29777,0.820
+"waterskin","兽皮袋","道具 · 兽皮袋 + 木塞","res://assets/icons/craft3d/waterskin.png","带 2 px 深色描边（暗底会糊成一团）；主体占 88%（超框，安全边仅 16 px）；暖色光位不统一（旧产线 34°/18° 单侧光）",62221,34658,0.789
+"clay_pot","陶罐","道具 · 陶土胎","res://assets/icons/craft3d/clay_pot.png","带 2 px 深色描边（暗底会糊成一团）；主体占 88%（超框，安全边仅 16 px）；暖色光位不统一（旧产线 34°/18° 单侧光）",59710,29869,0.789
