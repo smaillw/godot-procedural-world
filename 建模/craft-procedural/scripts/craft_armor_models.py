@@ -825,13 +825,81 @@ def _shoe_loft(b, x, rings, col, trim, n=10, caps=True):
                 r[1] * 2.04, (r[3] - r[2]) * 0.98, 0.008, trim)
 
 
+# 鞋口筒截面（t 沿 −Y 从鞋口顶量下去，rx/rz 为 X/Z 半宽）：鞋体与铆钉落点共用
+SHOE_CUFF_PROF = [(0.000, 0.058, 0.054), (0.013, 0.062, 0.058),
+                  (0.040, 0.061, 0.057), (0.058, 0.064, 0.060),
+                  (0.070, 0.057, 0.053)]
+SHOE_CUFF_Y = -0.444          # 鞋口顶（沿 −Y 向下 0.070 m）
+SHOE_CUFF_Z = -0.004          # 筒轴心的 z
+RIVET_INSET = 0.0024          # 铆钉落点沿法线压进壳面的深度（0.6r，留内嵌量）
+
+
 def _shoe_cuff(b, x, col, dark):
     """鞋口：上宽下窄的喇叭口，顶沿 −0.444 压住绑腿下缘（−0.476）32 mm。"""
-    tube(b, (x, -0.444, -0.004), (0.0, -1.0, 0.0),
-         [(0.000, 0.058, 0.054), (0.013, 0.062, 0.058),
-          (0.040, 0.061, 0.057), (0.058, 0.064, 0.060),
-          (0.070, 0.057, 0.053)], 10,
-         col, dark, thick=0.008)
+    tube(b, (x, SHOE_CUFF_Y, SHOE_CUFF_Z), (0.0, -1.0, 0.0),
+         SHOE_CUFF_PROF, 10, col, dark, thick=0.008)
+
+
+def _shoe_ring_at(rings, z):
+    """按 z 在 loft 环表上线性插值出截面 (rx, yb, yt)；z 超出环表返回 None。"""
+    if z < rings[0][0] or z > rings[-1][0]:
+        return None
+    for i in range(len(rings) - 1):
+        z0, z1 = rings[i][0], rings[i + 1][0]
+        if z0 <= z <= z1:
+            f = (z - z0) / (z1 - z0) if z1 > z0 else 0.0
+            a, b = rings[i], rings[i + 1]
+            return (a[1] + (b[1] - a[1]) * f,
+                    a[2] + (b[2] - a[2]) * f,
+                    a[3] + (b[3] - a[3]) * f)
+    return None
+
+
+def _shoe_loft_seat(rings, z, dx, y, inset=RIVET_INSET, n=64):
+    """铆钉在鞋壳 loft 上的落点：取 z 处截面上离 (dx, y) 最近的轮廓点，
+    再沿外向法线压入 inset（=0.6r，留内嵌量）。返回 (dx, y)，z 不在环内返回 None。
+
+    截面与 _shoe_loft 同一套「下扁上圆」超椭圆：下半指数 0.55、上半 0.82。
+    """
+    ring = _shoe_ring_at(rings, z)
+    if ring is None:
+        return None
+    rx, yb, yt = ring
+    yc, ry = (yb + yt) * 0.5, (yt - yb) * 0.5
+    pts = []
+    for j in range(n + 1):
+        a = -0.5 * math.pi + math.pi * j / n       # 下半 → 上半，只取 x ≥ 0 一侧
+        ca, sa = math.cos(a), math.sin(a)
+        p = 0.55 if sa < 0.0 else 0.82
+        pts.append((rx * math.copysign(abs(ca) ** p, ca),
+                    yc + ry * math.copysign(abs(sa) ** p, sa)))
+    i = min(range(len(pts)),
+            key=lambda k: (pts[k][0] - dx) ** 2 + (pts[k][1] - y) ** 2)
+    p0, p1 = pts[max(i - 1, 0)], pts[min(i + 1, len(pts) - 1)]
+    tl = math.hypot(p1[0] - p0[0], p1[1] - p0[1]) or 1.0
+    nx, ny = (p1[1] - p0[1]) / tl, -(p1[0] - p0[0]) / tl
+    if nx < 0.0:                                    # 法线统一朝外（+x 一侧）
+        nx, ny = -nx, -ny
+    return (pts[i][0] - nx * inset, pts[i][1] - ny * inset)
+
+
+def _shoe_cuff_half_width(z, y):
+    """鞋口筒在 (z, y) 处的 X 半宽；不在筒高或截面内返回 None。"""
+    t = SHOE_CUFF_Y - y
+    if t < 0.0 or t > SHOE_CUFF_PROF[-1][0]:
+        return None
+    rx, rz = SHOE_CUFF_PROF[-1][1], SHOE_CUFF_PROF[-1][2]
+    for i in range(len(SHOE_CUFF_PROF) - 1):
+        t0, t1 = SHOE_CUFF_PROF[i][0], SHOE_CUFF_PROF[i + 1][0]
+        if t0 <= t <= t1:
+            f = (t - t0) / (t1 - t0) if t1 > t0 else 0.0
+            rx = SHOE_CUFF_PROF[i][1] + (SHOE_CUFF_PROF[i + 1][1] - SHOE_CUFF_PROF[i][1]) * f
+            rz = SHOE_CUFF_PROF[i][2] + (SHOE_CUFF_PROF[i + 1][2] - SHOE_CUFF_PROF[i][2]) * f
+            break
+    dz = z - SHOE_CUFF_Z
+    if abs(dz) >= rz:
+        return None
+    return rx * math.sqrt(1.0 - (dz / rz) ** 2)
 
 
 def _shoe_sole(b, x, col, trim):
@@ -919,13 +987,14 @@ def shoe(b, tier, P, x, sx):
 
     if tier == "iron":
         # 铁靴：实心鞋头包壳 + 实心后跟片 + 踝箍 + 两道锻打倒角 + 8 颗铆钉。
-        _shoe_loft(b, x, [
+        cap = [
             (0.126, 0.062, -0.562, -0.514),
             (0.144, 0.061, -0.561, -0.517),
             (0.156, 0.056, -0.560, -0.521),
             (0.164, 0.040, -0.558, -0.525),
             (0.167, 0.012, -0.546, -0.536),
-        ], _lift(_mul(P["body"], 0.80)), P["trim"], n=8)
+        ]
+        _shoe_loft(b, x, cap, _lift(_mul(P["body"], 0.80)), P["trim"], n=8)
         _shoe_loft(b, x, [
             (-0.069, 0.014, -0.545, -0.525),
             (-0.064, 0.040, -0.575, -0.520),
@@ -940,10 +1009,23 @@ def shoe(b, tier, P, x, sx):
             tube_hoop(b, (x, cy, tz - 0.006), (0.0, 0.0, 1.0),
                       [(0.000, rx - 0.002, ry - 0.002), (0.006, rx + 0.002, ry + 0.002),
                        (0.012, rx - 0.002, ry - 0.002)], 8, P["trim"])
+        # 铆钉落点：dx 原来是常数，但鞋壳是向上收圆的 loft，靠鞋头的环半宽已经
+        # 小于 dx，铆钉会落到壳外（ty 有两档还高过鞋面，只改 x 仍会悬空）。
+        # 改按 tz 插值鞋体环 / 鞋头包壳 / 鞋口筒的截面，把每颗铆钉坐到最近的壳面
+        # 轮廓点上，再沿法线向内压 0.6r（2.4 mm）留内嵌量，始终咬在鞋面上。
         for tz, ty, dx in ((0.020, 0.505, 0.055), (0.060, 0.502, 0.056),
                            (0.104, 0.512, 0.057), (0.150, 0.522, 0.048)):
+            seats = []
+            for rings in (body, cap):
+                s = _shoe_loft_seat(rings, tz, dx, -ty)
+                if s is not None:
+                    seats.append(s)
+            hw = _shoe_cuff_half_width(tz, -ty)
+            if hw is not None:
+                seats.append((hw - RIVET_INSET, -ty))
+            seat_x, seat_y = min(seats, key=lambda s: (s[0] - dx) ** 2 + (s[1] + ty) ** 2)
             for side in (-1.0, 1.0):
-                rivet(b, (x + side * dx, -ty, tz), 0.004, P["accent"])
+                rivet(b, (x + side * seat_x, seat_y, tz), 0.004, P["accent"])
         return
 
     # 黑曜石：三道叠层甲片（前压后）+ 趾前包边 + 后跟片 + 棱面 + 紫嵌线。
