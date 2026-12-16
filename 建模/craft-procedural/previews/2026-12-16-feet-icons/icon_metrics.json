@@ -1,0 +1,118 @@
+[
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   27,
+   58,
+   229,
+   198
+  ],
+  "fill": 0.789,
+  "margin": [
+   27,
+   58,
+   27,
+   58
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "hide_shoes",
+  "bytes": 34158
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   27,
+   59,
+   229,
+   197
+  ],
+  "fill": 0.789,
+  "margin": [
+   27,
+   59,
+   27,
+   59
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 70,
+  "id": "iron_shoes",
+  "bytes": 38298
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   27,
+   59,
+   229,
+   197
+  ],
+  "fill": 0.789,
+  "margin": [
+   27,
+   59,
+   27,
+   59
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 11,
+  "id": "obsidian_shoes",
+  "bytes": 34698
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   27,
+   58,
+   229,
+   198
+  ],
+  "fill": 0.789,
+  "margin": [
+   27,
+   58,
+   27,
+   58
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "straw_shoes",
+  "bytes": 37418
+ }
+]

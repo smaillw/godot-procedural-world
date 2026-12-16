@@ -468,8 +468,33 @@ REL = {"backpack": 0.94, "big_backpack": 1.00, "clay_pot": 0.96,
 # 这只是画幅内旋转，3/4 视角（yaw 45 / pitch 22）没变。
 ROLL = {"spear": 35.0, "iron_spear": 35.0, "obsidian_spear": 35.0}
 
+# 外部 GLB 源（feet 4 件）：--glb-map <feet_map.json> 时按 item_id 导入 GLB 渲染。
+# 只有显式给 --glb-map 才生效，默认 55 件走建模分支，绝不被这批覆盖。
+# feet 比腿甲（0.97）再小一档：鞋是六部位里最贴地的件。
+FEET_REL = 0.96
+GLB_MAP = {}
+_gm = arg("--glb-map", "")
+if _gm:
+    _gd = arg("--glb-dir", os.path.dirname(os.path.abspath(_gm)))
+    for _it in json.load(open(_gm, encoding="utf-8"))["items"]:
+        GLB_MAP[_it["item_id"]] = os.path.join(_gd, _it["source_glb"])
+
+
+def build_glb_objs(path):
+    """导入外部 GLB 作为图标源：材质/顶点色原样带入，只借用本文件的相机与布光。"""
+    bpy.ops.import_scene.gltf(filepath=path)
+    objs = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+    if not objs:
+        raise RuntimeError("GLB 里没有网格: " + path)
+    # glTF 导入会给物体挂 +90°X 的轴向修正；取景/取景都按 matrix_world 算，无需另纠
+    bpy.context.view_layer.update()
+    return objs, FEET_REL
+
+
 
 def build_objs(key):
+    if key in GLB_MAP:
+        return build_glb_objs(GLB_MAP[key])
     if key in ARMOR_KEYS:
         return armor_objs(key)
     rel = REL.get(key, 1.0)
@@ -490,7 +515,12 @@ def build_objs(key):
 
 
 def main():
-    keys = ONLY if ONLY else (TOOLS + ITEMS_3D + ARMOR_KEYS)
+    if ONLY:
+        keys = ONLY
+    elif GLB_MAP:
+        keys = list(GLB_MAP.keys())
+    else:
+        keys = TOOLS + ITEMS_3D + ARMOR_KEYS
     log = []
     for k in keys:
         reset_scene()
