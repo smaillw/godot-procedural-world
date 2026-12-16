@@ -100,8 +100,8 @@
 
 **图标产线（2026-12-16 合并）**：55 张新图落在 `assets/icons/craft3d/<item_id>.png`（256×256），
 `icon_path()` 先按 id 命中 craft3d，再回落到旧的 `assets/icons/craft/craft_armor_<slot>_<tier>.png`。
-当前 28 件护甲 24/28 命中新图，4 件鞋（`straw_shoes` / `hide_shoes` / `iron_shoes` / `obsidian_shoes`）
-新图未产，运行时仍走旧 craft 兜底（同为 256×256），待图标任务按同产线补 4 张后自动切新。
+28 件护甲 **28/28 命中新图**（含 4 件鞋：`straw_shoes` / `hide_shoes` / `iron_shoes` / `obsidian_shoes`），
+运行时不再命中旧 craft 目录；旧的 `craft_armor_*` 只留作历史文件。
 
 ---
 

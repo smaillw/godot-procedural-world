@@ -332,7 +332,8 @@ func _seed_items() -> void:
 		tl = get_first_node_in_group(&"tools")
 	if tl != null and tl.has_method("add_tool"):
 		for id in ["straw_hood", "straw_vest", "hide_vest", "straw_wraps", "straw_pads",
-				"straw_bracers", "straw_belt", "stone_axe", "torch"]:
+				"straw_bracers", "straw_belt", "stone_axe", "torch",
+				"straw_shoes", "hide_shoes", "iron_shoes", "obsidian_shoes"]:
 			tl.call("add_tool", id)
 		if tl.has_method("equip"):
 			tl.call("equip", "stone_axe")
