@@ -1,0 +1,1597 @@
+[
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   53,
+   29,
+   203,
+   227
+  ],
+  "fill": 0.773,
+  "margin": [
+   53,
+   29,
+   53,
+   29
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "backpack",
+  "bytes": 25126
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   23,
+   25,
+   233,
+   231
+  ],
+  "fill": 0.82,
+  "margin": [
+   23,
+   25,
+   23,
+   25
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 2,
+  "id": "berries",
+  "bytes": 33350
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   49,
+   23,
+   207,
+   233
+  ],
+  "fill": 0.82,
+  "margin": [
+   49,
+   23,
+   49,
+   23
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "big_backpack",
+  "bytes": 29777
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   23,
+   51,
+   233,
+   205
+  ],
+  "fill": 0.82,
+  "margin": [
+   23,
+   51,
+   23,
+   51
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "clay",
+  "bytes": 24950
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   45,
+   27,
+   211,
+   229
+  ],
+  "fill": 0.789,
+  "margin": [
+   45,
+   27,
+   45,
+   27
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "clay_pot",
+  "bytes": 29869
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   23,
+   52,
+   233,
+   204
+  ],
+  "fill": 0.82,
+  "margin": [
+   23,
+   52,
+   23,
+   52
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 25,
+  "id": "coal",
+  "bytes": 24461
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   23,
+   77,
+   233,
+   179
+  ],
+  "fill": 0.82,
+  "margin": [
+   23,
+   77,
+   23,
+   77
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "cooked_meat",
+  "bytes": 18551
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   23,
+   76,
+   233,
+   180
+  ],
+  "fill": 0.82,
+  "margin": [
+   23,
+   76,
+   23,
+   76
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "cooked_mushroom",
+  "bytes": 18561
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   71,
+   23,
+   185,
+   233
+  ],
+  "fill": 0.82,
+  "margin": [
+   71,
+   23,
+   71,
+   23
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "fiber",
+  "bytes": 20646
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   23,
+   53,
+   233,
+   203
+  ],
+  "fill": 0.82,
+  "margin": [
+   23,
+   53,
+   23,
+   53
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "flint",
+  "bytes": 22193
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   66,
+   23,
+   190,
+   233
+  ],
+  "fill": 0.82,
+  "margin": [
+   66,
+   23,
+   66,
+   23
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "frost_resin",
+  "bytes": 23051
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   23,
+   58,
+   233,
+   198
+  ],
+  "fill": 0.82,
+  "margin": [
+   23,
+   58,
+   23,
+   58
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "heat_stone",
+  "bytes": 23485
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   23,
+   80,
+   233,
+   176
+  ],
+  "fill": 0.82,
+  "margin": [
+   23,
+   80,
+   23,
+   80
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "hide",
+  "bytes": 15070
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   29,
+   40,
+   227,
+   216
+  ],
+  "fill": 0.773,
+  "margin": [
+   29,
+   40,
+   29,
+   40
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 13,
+  "id": "hide_belt",
+  "bytes": 29299
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   37,
+   29,
+   219,
+   227
+  ],
+  "fill": 0.773,
+  "margin": [
+   37,
+   29,
+   37,
+   29
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "hide_bracers",
+  "bytes": 29739
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   30,
+   27,
+   226,
+   229
+  ],
+  "fill": 0.789,
+  "margin": [
+   30,
+   27,
+   30,
+   27
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "hide_hood",
+  "bytes": 33401
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   28,
+   51,
+   228,
+   205
+  ],
+  "fill": 0.781,
+  "margin": [
+   28,
+   51,
+   28,
+   51
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "hide_pads",
+  "bytes": 27491
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   31,
+   23,
+   224,
+   233
+  ],
+  "fill": 0.82,
+  "margin": [
+   31,
+   23,
+   32,
+   23
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 69,
+  "id": "hide_vest",
+  "bytes": 37996
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   46,
+   26,
+   210,
+   230
+  ],
+  "fill": 0.797,
+  "margin": [
+   46,
+   26,
+   46,
+   26
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "hide_wraps",
+  "bytes": 29851
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   93,
+   23,
+   163,
+   233
+  ],
+  "fill": 0.82,
+  "margin": [
+   93,
+   23,
+   93,
+   23
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "iron_axe",
+  "bytes": 9814
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   29,
+   47,
+   227,
+   209
+  ],
+  "fill": 0.773,
+  "margin": [
+   29,
+   47,
+   29,
+   47
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 4,
+  "id": "iron_belt",
+  "bytes": 26781
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   37,
+   29,
+   219,
+   227
+  ],
+  "fill": 0.773,
+  "margin": [
+   37,
+   29,
+   37,
+   29
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "iron_bracers",
+  "bytes": 31122
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   27,
+   28,
+   229,
+   228
+  ],
+  "fill": 0.789,
+  "margin": [
+   27,
+   28,
+   27,
+   28
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "iron_helm",
+  "bytes": 34009
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   23,
+   69,
+   233,
+   187
+  ],
+  "fill": 0.82,
+  "margin": [
+   23,
+   69,
+   23,
+   69
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "iron_ingot",
+  "bytes": 20005
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   30,
+   23,
+   226,
+   233
+  ],
+  "fill": 0.82,
+  "margin": [
+   30,
+   23,
+   30,
+   23
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "iron_ore",
+  "bytes": 33107
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   28,
+   51,
+   228,
+   205
+  ],
+  "fill": 0.781,
+  "margin": [
+   28,
+   51,
+   28,
+   51
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "iron_pads",
+  "bytes": 29303
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   58,
+   23,
+   198,
+   233
+  ],
+  "fill": 0.82,
+  "margin": [
+   58,
+   23,
+   58,
+   23
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 9,
+  "id": "iron_pickaxe",
+  "bytes": 14253
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   52,
+   23,
+   204,
+   233
+  ],
+  "fill": 0.82,
+  "margin": [
+   52,
+   23,
+   52,
+   23
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "iron_spear",
+  "bytes": 10973
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   24,
+   23,
+   232,
+   233
+  ],
+  "fill": 0.82,
+  "margin": [
+   24,
+   23,
+   24,
+   23
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 1116,
+  "id": "iron_vest",
+  "bytes": 43005
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   45,
+   26,
+   211,
+   230
+  ],
+  "fill": 0.797,
+  "margin": [
+   45,
+   26,
+   45,
+   26
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "iron_wraps",
+  "bytes": 35824
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   23,
+   58,
+   233,
+   198
+  ],
+  "fill": 0.82,
+  "margin": [
+   23,
+   58,
+   23,
+   58
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "meat",
+  "bytes": 22135
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   23,
+   46,
+   233,
+   210
+  ],
+  "fill": 0.82,
+  "margin": [
+   23,
+   46,
+   23,
+   46
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "mushrooms",
+  "bytes": 27795
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   23,
+   26,
+   233,
+   230
+  ],
+  "fill": 0.82,
+  "margin": [
+   23,
+   26,
+   23,
+   26
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "obsidian",
+  "bytes": 26995
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   29,
+   44,
+   227,
+   212
+  ],
+  "fill": 0.773,
+  "margin": [
+   29,
+   44,
+   29,
+   44
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 23,
+  "id": "obsidian_belt",
+  "bytes": 25719
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   39,
+   29,
+   217,
+   227
+  ],
+  "fill": 0.773,
+  "margin": [
+   39,
+   29,
+   39,
+   29
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "obsidian_bracers",
+  "bytes": 27398
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   27,
+   43,
+   229,
+   213
+  ],
+  "fill": 0.789,
+  "margin": [
+   27,
+   43,
+   27,
+   43
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 1,
+  "id": "obsidian_helm",
+  "bytes": 28405
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   28,
+   51,
+   228,
+   205
+  ],
+  "fill": 0.781,
+  "margin": [
+   28,
+   51,
+   28,
+   51
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "obsidian_pads",
+  "bytes": 23947
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   58,
+   23,
+   198,
+   233
+  ],
+  "fill": 0.82,
+  "margin": [
+   58,
+   23,
+   58,
+   23
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "obsidian_pickaxe",
+  "bytes": 11816
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   52,
+   23,
+   204,
+   233
+  ],
+  "fill": 0.82,
+  "margin": [
+   52,
+   23,
+   52,
+   23
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "obsidian_spear",
+  "bytes": 10051
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   23,
+   23,
+   233,
+   233
+  ],
+  "fill": 0.82,
+  "margin": [
+   23,
+   23,
+   23,
+   23
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 78,
+  "id": "obsidian_vest",
+  "bytes": 40177
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   47,
+   26,
+   208,
+   230
+  ],
+  "fill": 0.797,
+  "margin": [
+   47,
+   26,
+   48,
+   26
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 2,
+  "id": "obsidian_wraps",
+  "bytes": 26889
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   27,
+   77,
+   229,
+   179
+  ],
+  "fill": 0.789,
+  "margin": [
+   27,
+   77,
+   27,
+   77
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "rope",
+  "bytes": 25612
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   23,
+   31,
+   233,
+   225
+  ],
+  "fill": 0.82,
+  "margin": [
+   23,
+   31,
+   23,
+   31
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "snow",
+  "bytes": 33951
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   52,
+   23,
+   204,
+   233
+  ],
+  "fill": 0.82,
+  "margin": [
+   52,
+   23,
+   52,
+   23
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "spear",
+  "bytes": 11901
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   95,
+   23,
+   161,
+   233
+  ],
+  "fill": 0.82,
+  "margin": [
+   95,
+   23,
+   95,
+   23
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "stone_axe",
+  "bytes": 9593
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   72,
+   23,
+   184,
+   233
+  ],
+  "fill": 0.82,
+  "margin": [
+   72,
+   23,
+   72,
+   23
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "stone_pickaxe",
+  "bytes": 12465
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   29,
+   40,
+   227,
+   216
+  ],
+  "fill": 0.773,
+  "margin": [
+   29,
+   40,
+   29,
+   40
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 5,
+  "id": "straw_belt",
+  "bytes": 30412
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   39,
+   29,
+   217,
+   227
+  ],
+  "fill": 0.773,
+  "margin": [
+   39,
+   29,
+   39,
+   29
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "straw_bracers",
+  "bytes": 32536
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   27,
+   34,
+   229,
+   222
+  ],
+  "fill": 0.789,
+  "margin": [
+   27,
+   34,
+   27,
+   34
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "straw_hood",
+  "bytes": 36014
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   28,
+   51,
+   228,
+   205
+  ],
+  "fill": 0.781,
+  "margin": [
+   28,
+   51,
+   28,
+   51
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "straw_pads",
+  "bytes": 28789
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   24,
+   23,
+   232,
+   233
+  ],
+  "fill": 0.82,
+  "margin": [
+   24,
+   23,
+   24,
+   23
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 67,
+  "id": "straw_vest",
+  "bytes": 50871
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   46,
+   26,
+   210,
+   230
+  ],
+  "fill": 0.797,
+  "margin": [
+   46,
+   26,
+   46,
+   26
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "straw_wraps",
+  "bytes": 37640
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   108,
+   23,
+   148,
+   233
+  ],
+  "fill": 0.82,
+  "margin": [
+   108,
+   23,
+   108,
+   23
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 0,
+  "id": "torch",
+  "bytes": 9197
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   43,
+   27,
+   213,
+   229
+  ],
+  "fill": 0.789,
+  "margin": [
+   43,
+   27,
+   43,
+   27
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 34,
+  "id": "waterskin",
+  "bytes": 34658
+ },
+ {
+  "size": [
+   256,
+   256
+  ],
+  "mode": "RGBA",
+  "bbox": [
+   23,
+   51,
+   233,
+   205
+  ],
+  "fill": 0.82,
+  "margin": [
+   23,
+   51,
+   23,
+   51
+  ],
+  "corner_alpha": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "black_px": 253,
+  "id": "wood",
+  "bytes": 24546
+ }
+]

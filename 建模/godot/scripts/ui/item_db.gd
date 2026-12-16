@@ -521,14 +521,16 @@ static func icon_path(id: String) -> String:
 	var k := canonical(id)
 	if k == "":
 		return ""
+	# 2026-12-16：新图标产线（55 张）落在 craft3d/<item_id>.png，优先按 id 命中；
+	# 旧 craft 的 craft_armor_<slot>_<tier> 只做兜底（目前只有 4 件鞋还没有新图）。
+	var p3 := "%s/%s.png" % [ICON_DIR3D, k]
+	if ResourceLoader.exists(p3):
+		return p3
 	var pa := String(ARMOR_ICON.get(k, ""))
 	if pa != "":
 		var fa := "%s/%s.png" % [ICON_DIR, pa]
 		if ResourceLoader.exists(fa):
 			return fa
-	var p3 := "%s/%s.png" % [ICON_DIR3D, k]
-	if ResourceLoader.exists(p3):
-		return p3
 	var p := "%s/%s.png" % [ICON_DIR, k]
 	return p if ResourceLoader.exists(p) else ""
 
