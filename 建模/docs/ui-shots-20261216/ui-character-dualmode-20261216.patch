@@ -1,0 +1,2905 @@
+diff --git "a/\345\273\272\346\250\241/docs/UI_PAPER_SPEC_20261216.md" "b/\345\273\272\346\250\241/docs/UI_PAPER_SPEC_20261216.md"
+index b0719ad..35ddc46 100644
+--- "a/\345\273\272\346\250\241/docs/UI_PAPER_SPEC_20261216.md"
++++ "b/\345\273\272\346\250\241/docs/UI_PAPER_SPEC_20261216.md"
+@@ -97,32 +97,43 @@
+ 世界压 `VEIL`（墨 78%），上面铺 1240×720 `PAPER` 纸面 + 纸纹 + 顶部 2 px 铜线；
+ 纸面高度按视口补齐（1024×600 不留黑边）。页面全部懒建。
+ 
+-### 3.3 角色页 `character_page.gd`（2026-12-16 第四版，按手绘草图重排）
+-闭合态三段：顶部总览条 / 中间「人物居中偏左 + 左右各 4 槽 + 右侧竖排四状态」/ 底部九格快捷栏。
+-
+-- **8 槽 4/4 严格对称**：槽 80×80，同侧步距 96（80 + 16）；
+-  两列 x = 216 / 744，内沿到人物中轴 x=520 均为 224；四条基线 y = 148 / 244 / 340 / 436 左右一一对齐。
+-- **分组**：左列轴向 head / body / belt / bag；右列四肢 shoulders / arms / legs / feet。
+-- **槽外标签**：左 24–196 右对齐、右 844–1016 左对齐，名称 16 + 状态 13，
+-  两侧各 20 px 墨线连回槽位；用标签吃掉左右空白，不把槽推到屏幕边。
+-- **预览**：400×480 @ (320,92)，中轴 520（画布中心 620 偏左 100）；下沿 572。
+-- **顶部总览条**：0–56 通栏，护甲 / 减伤 / 套装 / 着装 / 键位 / 主手一行读完，**始终 1:1 不缩放**。
+-- **右侧四状态**：x 1024、宽 192、行高 80、步距 96（与八槽基线同节奏）；
+-  22 px 线性图标 + 13 标签 + 20 数值 + 192×6 条，体温为 192×24 温度计。
+-- **底部快捷栏**：608–720 通栏（112 高），96 px 格 + 20 缝、九格 1024 宽居中（108–1132）；
+-  顺序读 `tools.CYCLE_ORDER`（与 HUD 底栏同一份数据），未拥有压暗、手上那把黄铜框；格子只读，
+-  左端「快捷栏 / 1–9 切换」、右端「Tab 背包」补满两侧。
+-- **背包槽**：第 8 槽（左列第 4 位），读 `tools.equipped_backpack()`，显示「行囊 · 30 格 /
+-  大行囊 · 45 格 / 未装备」；点击或 `Tab` 开关抽屉。
+-- **抽屉**：320 高、顶沿 y=400；9×5 格 50 px（网格 482×266，格缝 4）；
+-  「网格 + 24 缝 + 详情栏」按 806 宽居中（网格 217–699，详情 723–1023）。
+-- **详情卡**：300×160，钉在网格右侧那条空栏（不压在格子上），随选中项刷新。
+-- **展开态重排（不是整页缩）**：人物 + 八槽 `scale 0.55`、轴心 `(520,92)`、`position (100,-28)`、
+-  0.22 s Cubic——内容 y 92–572 落成 64–328、x 以 620 居中；槽外标签整层收起（缩完只剩 7 px 字）；
+-  四状态重排成抽屉上方横排：289×56、x = 24 / 325 / 626 / 927、y 336–392、整宽 1192，
+-  13 标签 + 16 数值 + 细条 + 2 px 状态色卡沿。**展开态没有任何 13 px 以下的字**。
+-  关闭回 `scale 1.0`、`position (0,0)`。缩放参与命中测试，8 槽仍可点。
+-- 键位：`[I]` 收起、`[Tab]` 背包、`[J]` 图鉴、`[Esc]` 关闭（总览条内）。
++### 3.3 角色页 `character_page.gd`（2026-12-16 第五版「双模式」，按实际游玩操作重做）
++顶部装备带固定不动，下面分两态：**特写态**（I 默认，看人 / 看套装 / 看状态）与
++**管理态**（点任意装备槽 / 点背包槽 / Tab，换装 / 比较 / 整理背包）。
++
++- **顶部装备带（两态同一位置，不参与缩放）**：8 个 80×80 槽、缝 16、整带 752 宽居中
++  （x 244–996，y 6–86）；槽下 13 px 部位名（头 / 肩 / 胸 / 臂 / 腰 / 腿 / 脚 / 背包，y 88–104）；
++  带底一条墨线 y 107。顺序 = 七护甲 + 背包槽，读 `tools.armor_piece()` 与 `equipped_backpack()`。
++  穿着 = 浅纸 + 黄铜细边；空位 = 压暗纸 + 灰剪影；选中 = 2 px 铜框。
++- **特写态预览**：320×400 @ (460,132)，中轴 x=620，下沿 532。
++- **左右侧栏**：各 276×400 @ x 24 / 940、y 132–532。
++  左 = 行囊（图标 + 名称 + 已装/容量 + 4 px 分段条）+ 键位；右 = 护甲（36 px 大数）/
++  减伤 / 套装 / 套装加成 / 着装 n/7 / 主手（40 px 图标 + 名称 + 一句 + 20 px 伤害）。
++- **底部快捷栏**：64 px 格、缝 8、九格 640 宽居中（x 300–940，y 560–624）；
++  顺序读 `tools.CYCLE_ORDER`（与 HUD 同一份数据），未拥有压暗、手上那把黄铜框；
++  格子可点：已拥有 → `tools.equip(id)`，同件再点 → `tools.equip("")` 空手（真实 API，不新增数据）。
++- **状态细线**：y 656–684、四等分 298 宽（x 24 / 322 / 620 / 918）；
++  18 px 线性图标 + 13 标签 + 20 数值 + 2 px 状态色条（体温按 22–43℃ 归一）。两态都不缩放、不换字号。
++- **管理态纸娃娃**：同一个人物 SubViewport 只改 `position/scale`：`(24,132)`、`scale 0.9` → 288×360；
++  下方 264 宽行囊块（y 500）+「着装 n/7 位」+ 一句操作提示。
++- **背包网格**：5 列 × 9 行、56 px 格、缝 4，296×536 @ (360,116)；容量 20/30/45 之外的格压暗为
++  未解锁（中心淡「+」，点击提示还差几格）。
++- **筛选**：右栏顶部四片 chip（全部 / 护甲 / 材料 / 工具，128×28 @ x 680/816/952/1088、y 116）；
++  材料看 inventory，护甲 / 工具看 `tools.has_tool()` 的已拥有件（这两类本就不占背包格）。
++- **详情栏**：536×500 @ (680,152)，两种内容共用一块面板：
++  1. 选中物品 = 图标 72 + 名称 22 + 分类/持有 13 + 用途 16 + 背包用量（已装/容量 + 4 px 条）；
++     工具出真按钮「装备 / 卸下」→ `tools.equip(id)` / `equip("")`；
++     护甲写明「拥有即自动穿最高档、不能手动卸下」，不做假按钮。
++  2. 选中装备槽 = 「当前」那件（图标 + 名称 + 档位 + 护甲值 24）+「同类候选」逐行
++     （图标、名称、档位、换后套装、护甲值、与当前差）+ 当前套装/加成 +「七位一览」两列四行。
++- **模式切换**：0.22 s Cubic；人物 position/scale 缓动到纸娃娃，侧栏与快捷栏淡出，
++  背包/详情延迟 0.05 s 淡入。装备带与状态线不参与动画、不缩放。无抽屉、无整页缩放。
++- **空槽 / 未装备**：空位在带子里是部位剪影，详情写「空置 · 未装备」；
++  背包槽未装备时显示行囊剪影，左侧行囊块写「未装备」。
++- 键位：`[I]` 收起、`[Tab]` 特写 ⇄ 管理、`[J]` 图鉴、`[Esc]` 关闭。
++- 验收截图：`ui-shots-20261216/b5/1280` 与 `b5/1024`（02 特写、03 选中胸位候选对比、
++  04 全部背包选中木头、05 空脚位、05b 工具详情与卸下按钮、06 点背包槽回特写、
++  07 Tab 往返、08 Esc 恢复 HUD）。
+ 
+ ### 3.4 图鉴 `catalog_page.gd`
+ 左侧 112 px 分类文字页签（当前项铜色下划线）；网格 9 列 × 52 + 4 gap；
+diff --git "a/\345\273\272\346\250\241/godot/scripts/ui/character_page.gd" "b/\345\273\272\346\250\241/godot/scripts/ui/character_page.gd"
+index b807429..ae23e5e 100644
+--- "a/\345\273\272\346\250\241/godot/scripts/ui/character_page.gd"
++++ "b/\345\273\272\346\250\241/godot/scripts/ui/character_page.gd"
+@@ -1,194 +1,160 @@
+ # -*- coding: utf-8 -*-
+-## 角色特写（2026-12-16 第四版「按手绘草图重排」）：闭合态三段——
+-##   1. 顶部 56 高一条紧凑总览：护甲 / 减伤 / 套装 / 手持 / 键位；
+-##   2. 中间：人物预览居中偏左（中轴 x=520），左右各 4 个 80 px 槽对称夹住人，
+-##      左列外侧挂名称 + 状态标签，右侧 x1024 一排竖排四条状态（血 / 饥饿 / 口渴 / 体温）；
+-##   3. 底部 112 高通栏、9 格快捷栏（与 HUD 同一份 tools.CYCLE_ORDER，不新增数据）。
++## 角色页（2026-12-16 第五版「双模式」）——从操作出发：换装 / 比较 / 看套装 / 整理背包 / 看状态。
+ ##
+-## 背包展开走「展开态重排」而不是整页缩：人物 + 八槽缩到 0.55（内容 92–572 → 64–328），
+-## 四张状态卡改成抽屉上方一条 289×56 的横排（13 标签 / 16 数值 / 细条），抽屉重算成
+-## 320 高、9×5 格 50 px。展开态不出现 13 px 以下的字。
++## 顶部装备带固定在 y 6–104，两个模式都不动：
++##   8 个 80 px 槽（7 护甲 + 背包）缝 16、整带 752 宽居中（x 244–996），槽下 13 px 部位名。
+ ##
+-## 与旧版一致的部分：只读页面数据，不改数值与物品；护甲仍是「拥有即自动穿最高那件」
+-## 且同部位只算一件；行囊仍是永久升级、只读；容量 20/30/45 之外是压暗的未解锁格。
++## 特写态（I 默认）：角色大图 320×400 居中（x 460–780），左右各一块 276×400 侧栏：
++##   左 = 行囊（容量分段条）+ 键位；右 = 护甲 / 减伤 / 套装 / 着装 / 主手。
++##   底部九格快捷栏（64 px，点击或 1–9 换手，读 tools.CYCLE_ORDER，不新增数据），
++##   最下一条 28 px 状态细线（13 标签 + 20 数值 + 2 px 条），不再放大卡。
+ ##
+-## 七位着装含 feet（tools.gd 的 ARMOR_SLOTS 已是七位，四档鞋真实可穿），
+-## 页面只读 armor_piece(slot) 的结果，不伪造装备、不改数值。
++## 管理态（点任意装备槽 / 点背包槽 / Tab）：角色缩成左侧 288×360 纸娃娃（同一个人物
++##   SubViewport 只改 position/scale），中间 5 列 × 9 行背包格（56 px、缝 4，296×536），
++##   右侧 536 宽：筛选（全部/护甲/材料/工具）+ 详情栏。点物品看物品，点装备槽看
++##   「当前 vs 同类候选」的护甲值与套装差异。
++##
++## 约束：不用底部抽屉覆盖、不整页缩放、全页最小字 13 px；切换 0.22 s 缓动，
++##   装备带与状态线不参与缩放。8 槽数据 / 背包容量 / 存档一律不动。
++##   护甲仍是「拥有即自动穿最高那件」，没有卸下 API，所以护甲只做比较不做假按钮；
++##   工具走真实 tools.equip()，可装备/卸下。
+ extends Control
+ 
+ const SIMPLE := preload("res://scenes/cartoon_survivor.tscn")
++
+ ## 空位剪影用的程序图标模板（七位各有模板）
+ const ARMOR_TPL := {"head": "armor_head", "body": "armor_body", "shoulders": "armor_shoulders",
+ 	"arms": "armor_arms", "belt": "armor_belt", "legs": "armor_legs", "feet": "armor_feet"}
+-## 七位顺序：按「头 → 肩 → 胸 → 臂 → 腰 → 腿 → 脚」自上而下读
++## 七位顺序：头 → 肩 → 胸 → 臂 → 腰 → 腿 → 脚
+ const ARMOR_ORDER := ["head", "shoulders", "body", "arms", "belt", "legs", "feet"]
+-## 4/4 分组：左列是轴向（头 / 胸 / 腰 / 背包），右列是四肢（肩 / 臂 / 腿 / 脚）。
+-## 背包槽算「挂在躯干上的一件」，所以排左列末位，保证两列都是 4 个。
+-const SLOT_LEFT := ["head", "body", "belt", "bag"]
+-const SLOT_RIGHT := ["shoulders", "arms", "legs", "feet"]
+-const ARMOR_SLOT := 80.0
+-## 人物中轴 520（画布 620 偏左 100），两列内沿到中轴等距：520-296 = 744-520 = 224。
+-const CHAR_AXIS := 520.0
+-const SLOT_COL_LEFT_X := 216.0
+-const SLOT_COL_RIGHT_X := 744.0
+-const SLOT_Y0 := 148.0
+-const SLOT_STEP := 96.0
+-## 槽外侧标签：左 24–196 右对齐、右 844–1016 左对齐，各留 20 px 墨线连回槽位。
+-const SLOT_LABEL_W := 172.0
+-const SLOT_LABEL_LEFT_X := 24.0
+-const SLOT_LABEL_RIGHT_X := 844.0
+-const SLOT_LABELS := {"head": "头", "shoulders": "肩", "body": "胸", "arms": "臂",
++## 顶部装备带顺序：七护甲 + 背包槽（第 8 位）
++const BELT_ORDER := ["head", "shoulders", "body", "arms", "belt", "legs", "feet", "bag"]
++const SLOT_NAMES := {"head": "头", "shoulders": "肩", "body": "胸", "arms": "臂",
+ 	"belt": "腰", "legs": "腿", "feet": "脚", "bag": "背包"}
+ const ARMOR_SET_NAMES := {"straw": "草编", "hide": "兽皮", "iron": "铁鳞", "obsidian": "黑曜石"}
+-## 顶部总览条：护甲 / 减伤 / 套装 / 手持 / 键位，一条 56 高读完。
+-const TOPBAR_H := 56.0
+-
+-## 预览 400×480 @ (320,92)：中轴 520，纵向在 56–608 的中间带里居中。
+-const PREVIEW_POS := Vector2(320, 92)
+-const PREVIEW_SIZE := Vector2(400, 480)
+-
+-## 右侧竖排四条状态：x1024、宽 192、行高 80、步距 96（与八槽四条基线同一节奏）。
+-const STATS_X := 1024.0
+-const STATS_W := 192.0
+-const STAT_ROW_Y0 := 148.0
+-const STAT_ROW_H := 80.0
+-const STAT_ROW_STEP := 96.0
+-## 展开态重排：抽屉上方一条四等分横排（289×56、缝 12、外边距 24、整宽 1192）。
+-const STAT_COMPACT_Y := 336.0
+-const STAT_COMPACT_W := 289.0
+-const STAT_COMPACT_H := 56.0
+-const STAT_COMPACT_GAP := 12.0
+-const STAT_MAX := 100.0
+-const TempThermometer := preload("res://scripts/ui/temp_thermometer.gd")
+-## 低于 34℃ / 高于 39.5℃ 时读数转危险色，和生存系统的容错曲线一致。
+-const WARMTH_WARN_LO := 34.0
+-const WARMTH_WARN_HI := 39.5
+-const WARMTH_DANGER := Color(0.749, 0.310, 0.098)
+-const BASE_BAG_CAPACITY := 20
+ 
+-## 底部九格快捷栏：112 高通栏，96 px 格 + 20 缝，九格 1024 宽居中（108–1132）。
+-## 顺序与 HUD 底栏同源（tools.CYCLE_ORDER），取不到才用本地兜底。
+-const HOTBAR_Y := 608.0
+-const HOTBAR_H := 112.0
+-const HOTBAR_CELL := 96.0
+-const HOTBAR_GAP := 20.0
++## ---- 顶部装备带（固定，不参与任何缩放）----
++const BELT_SLOT := 80.0
++const BELT_GAP := 16.0
++const BELT_COUNT := 8
++const BELT_W := BELT_COUNT * BELT_SLOT + (BELT_COUNT - 1) * BELT_GAP
++const BELT_X := (1240.0 - BELT_W) * 0.5
++const BELT_Y := 6.0
++const BELT_NAME_Y := 88.0
++const BELT_H := 108.0
++
++## ---- 特写态 ----
++const BIG_POS := Vector2(460, 132)
++const BIG_SIZE := Vector2(320, 400)
++const SIDE_W := 276.0
++const SIDE_LEFT_X := 24.0
++const SIDE_RIGHT_X := 940.0
++const SIDE_Y := 132.0
++const SIDE_H := 400.0
++const HOTBAR_CELL := 64.0
++const HOTBAR_GAP := 8.0
++const HOTBAR_Y := 560.0
+ const HOTBAR_FALLBACK := ["stone_axe", "iron_axe", "stone_pickaxe", "iron_pickaxe",
+ 	"obsidian_pickaxe", "spear", "iron_spear", "obsidian_spear", "torch"]
+ 
+-## 背包：9×5 = 45 格，50 px。容量 20/30/45 时超出部分显示为未解锁位。
+-const BAG_SLOT := 50.0
+-const BAG_COLS := 9
+-const BAG_ROWS := 5
++## ---- 管理态 ----
++const DOLL_SCALE := 0.9
++const DOLL_POS := Vector2(24, 132)
++const BAG_SLOT := 56.0
++const BAG_COLS := 5
++const BAG_ROWS := 9
+ const BAG_GAP := 4.0
+ const BAG_CAP_MAX := BAG_COLS * BAG_ROWS
+-const BAG_CAP_SMALL := 30
+-const BAG_CAP_BIG := 45
+ const BAG_GRID_W := BAG_COLS * BAG_SLOT + (BAG_COLS - 1) * BAG_GAP
+ const BAG_GRID_H := BAG_ROWS * BAG_SLOT + (BAG_ROWS - 1) * BAG_GAP
++const BAG_GRID_POS := Vector2(360, 116)
++const RIGHT_X := 680.0
++const RIGHT_W := 536.0
++const FILTER_Y := 116.0
++const FILTER_H := 28.0
++const DETAIL_Y := 152.0
++const DETAIL_H := 500.0
++const BAG_CAP_SMALL := 30
++const BAG_CAP_BIG := 45
+ const BAG_CATS := [
+ 	{"id": "all", "name": "全部"},
++	{"id": "armor", "name": "护甲"},
+ 	{"id": "material", "name": "材料"},
+-	{"id": "food", "name": "食物"},
+-	{"id": "container", "name": "容器"},
++	{"id": "tool", "name": "工具"},
+ ]
+ 
+-## 抽屉：320 高、顶沿 y=400（9×5 格 50 px + 44 筛选行正好装下）；闭合时停在画布下沿外。
+-const DRAWER_H := 320.0
+-const DRAWER_HEAD := 44.0
+-
+-## 展开态重排：人物 + 八槽整体 scale 0.55，轴心 (520,92)、位移 (100,-28)：
+-## 内容 y 92–572 落成 64–328，x 以 620 为中心；状态卡重排到 336–392，抽屉顶沿 400。
+-## 只缩「人 + 槽」，状态卡与抽屉保持 1:1（展开态没有 13 px 以下的字）。
+-const UPPER_OPEN_SCALE := 0.55
+-const UPPER_PIVOT := Vector2(520, 92)
+-const UPPER_OPEN_POS := Vector2(100, -28)
++## ---- 状态细线（两个模式同一位置、同一字号）----
++const STAT_Y := 656.0
++const STAT_H := 28.0
++const STAT_W := 298.0
++const STAT_X0 := 24.0
++const STAT_MAX := 100.0
++const WARMTH_MIN := 22.0
++const WARMTH_MAX := 43.0
++const WARMTH_WARN_LO := 34.0
++const WARMTH_WARN_HI := 39.5
++const WARMTH_DANGER := Color(0.749, 0.310, 0.098)
+ 
+-## 详情卡：钉在网格右侧那条空栏里（不压在格子上）。
+-const DETAIL_W := 300.0
+-const DETAIL_H := 160.0
++const NOTE_Y := 688.0
++const BASE_BAG_CAPACITY := 20
+ 
+ var _menu: Node
+ var _inventory: Node
+ var _tools: Node
+ var _survival: Node
+ 
+-# ---- 角色 ----
+-var _preview_model: Node3D = null
++# ---- 装备带 ----
++var _belt: Control
+ var _armor_cells := {}
+ var _armor_icons := {}
+-## 槽位外侧标签：key → 状态文字（空置 / 具体装备名 / 行囊容量）
+-var _slot_state := {}
+-var _wear_line: Label
+-## 中段容器：预览 + 八槽 + 槽外标签。展开时只缩这一块（0.55），状态卡与抽屉不动。
+-var _upper: Control
+-var _upper_tween: Tween
+-## 槽外标签层：展开后 13 px 字缩成 7 px 没法看，所以展开时整层收起（只留槽本身）。
+-var _labels: Control
+-## 顶部 56 高总览条：始终 1:1，不参与任何缩放。
+-var _top: Control
+-## 展开/闭合两套排版的四条状态读数，同一批 label 换位置换字号（见 _layout_stats）。
+-var _stats: Control
+-var _stat_rows: Array = []
+-## 底部九格快捷栏通栏（闭合态显示，展开时被抽屉盖住）。
+-var _hotbar: Control
+-var _hotbar_cells: Array = []
+-## 第 8 槽：背包槽（显示当前行囊，点击开关抽屉）
++var _belt_names := {}
+ var _bag_cell: Button
+ var _bag_cell_icon: Control
+-var _bag_cell_label: Label
+-## 右下角键位提示：抽屉展开时收起，避免压在格子/详情上。
+-var _hints: HBoxContainer
++var _bag_name: Label
+ 
+-# ---- 状态 ----
+-var _hp_value: Label
+-var _hunger_value: Label
+-var _thirst_value: Label
+-var _warmth_value: Label
+-var _hp_fill: Panel
+-var _hunger_fill: Panel
+-var _thirst_fill: Panel
+-var _hp_track: Panel
+-var _hunger_track: Panel
+-var _thirst_track: Panel
+-var _warmth_thermo: Control
++# ---- 人物 ----
++var _portrait: Control
++var _preview_model: Node3D = null
++var _gear_tick := 0.0
++var _gear_sig := ""
++
++# ---- 特写态侧栏 ----
++var _side_left: Control
++var _side_right: Control
++var _pack_blocks: Array = []
+ var _armor_total: Label
+ var _armor_red: Label
+ var _armor_set: Label
+ var _armor_bonus: Label
++var _wear_line: Label
+ var _hand_icon: Control
+ var _hand_name: Label
+ var _hand_sub: Label
+ var _hand_value: Label
++var _hotbar: Control
++var _hotbar_cells: Array = []
+ 
+-# ---- 抽屉 ----
+-var _drawer: Panel
+-var _drawer_tween: Tween
+-var _bag_open := false
+-var _bag_grid: GridContainer
+-var _bag_count: Label
+-var _bag_tabs := {}
++# ---- 状态细线 ----
++var _stats: Control
++var _stat_rows: Array = []
++
++# ---- 管理态 ----
++var _manage: Control
++var _manage_mode := false
++var _mode_tween: Tween
++var _grid: GridContainer
++var _filter_chips := {}
+ var _bag_filter := "all"
+-var _bag_selected := ""
+-var _bag_picked_id := ""
+-var _bag_picked_ord := 0
+-var _pack_icon: Control
+-var _pack_name: Label
+-var _pack_total: Label
+-var _cap_base_fill: Panel
+-var _cap_bonus_fill: Panel
+-var _cap_split: ColorRect
++var _detail_body: Control
++var _selected_slot := ""
++var _selected_item := ""
++var _left_pack: Dictionary = {}
++var _manage_wear: Label
++var _manage_hint: Label
++
++# ---- 提示 ----
+ var _note: Label
+ var _note_timer: Timer
+-var _gear_tick := 0.0
+-var _gear_sig := ""
+-
+-# ---- 详情卡 ----
+-var _detail: Panel
+-var _det_icon: Control
+-var _det_name: Label
+-var _det_cat: Label
+-var _det_desc: Label
+-var _det_action: Label
+ 
+ static var _slot_glow_tex: GradientTexture2D = null
+ 
+@@ -203,177 +169,87 @@ func setup(menu: Node) -> void:
+ func _build() -> void:
+ 	size = Vector2(1240, 720)
+ 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+-
+-	# 中段容器：预览 + 八槽 + 槽外标签；背包抽屉打开时整块缩到 0.55（见 _apply_upper）。
+-	_upper = Control.new()
+-	_upper.name = "Mid"
+-	_upper.position = Vector2.ZERO
+-	_upper.size = Vector2(1240, 720)
+-	_upper.pivot_offset = UPPER_PIVOT
+-	_upper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-	add_child(_upper)
+-
+-	_labels = Control.new()
+-	_labels.name = "SlotLabels"
+-	_labels.size = Vector2(1240, 720)
+-	_labels.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-	_upper.add_child(_labels)
+-
+-	_top = Control.new()
+-	_top.name = "TopBar"
+-	_top.size = Vector2(1240, TOPBAR_H)
+-	_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-	add_child(_top)
+-
+-	_stats = Control.new()
+-	_stats.name = "Stats"
+-	_stats.size = Vector2(1240, 720)
+-	_stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-	add_child(_stats)
+-
+-	_hotbar = Control.new()
+-	_hotbar.name = "Hotbar"
+-	_hotbar.position = Vector2(0, HOTBAR_Y)
+-	_hotbar.size = Vector2(1240, HOTBAR_H)
+-	_hotbar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-	add_child(_hotbar)
+-
+-	_build_preview()
+-	_build_armor()
+-	_build_bag_slot()
+-	_build_stats()
+-	_build_topbar()
++	_build_belt()
++	_build_portrait()
++	_build_sides()
+ 	_build_hotbar()
+-	_build_drawer()
+-	_build_detail()
++	_build_stats()
++	_build_manage()
+ 	_build_note()
+-	_layout_stats(false)
+-
+-# ---------------------------------------------------------------- 角色区
+-func _build_preview() -> void:
+-	var frame := TextureRect.new()
+-	frame.position = PREVIEW_POS
+-	frame.size = PREVIEW_SIZE
+-	frame.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+-	frame.stretch_mode = TextureRect.STRETCH_SCALE
+-	frame.texture = _portrait_bg()
+-	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-	_upper.add_child(frame)
+-	var plate := Panel.new()
+-	plate.position = PREVIEW_POS
+-	plate.size = PREVIEW_SIZE
+-	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-	plate.add_theme_stylebox_override("panel",
+-			UITheme.flat(Color(0, 0, 0, 0), Color(UITheme.INK.r, UITheme.INK.g, UITheme.INK.b, 0.14), 0, 1))
+-	_upper.add_child(plate)
+-	# 预览不画「角色」两个字：没有栏头，靠画面自己是角色页。
+-	_add_character_view(_upper, PREVIEW_POS, PREVIEW_SIZE)
+-
+-## 八个槽 4/4：左列 head/body/belt/bag，右列 shoulders/arms/legs/feet。
+-## 同一侧 80 px 槽、96 px 步距，四条水平基线左右一一对齐。
+-func _build_armor() -> void:
+-	for slot in ARMOR_ORDER:
+-		var pos := _slot_position(slot)
++	_apply_mode(false, true)
++
++# ---------------------------------------------------------------- 顶部装备带
++func _build_belt() -> void:
++	_belt = Control.new()
++	_belt.name = "GearBelt"
++	_belt.position = Vector2.ZERO
++	_belt.size = Vector2(1240, BELT_H)
++	_belt.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	add_child(_belt)
++
++	var band := Panel.new()
++	band.name = "Band"
++	band.position = Vector2.ZERO
++	band.size = Vector2(1240, BELT_H)
++	band.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	band.add_theme_stylebox_override("panel",
++			UITheme.flat(UITheme.PAPER_2, Color(0, 0, 0, 0), 0, 0))
++	_belt.add_child(band)
++	UITheme.add_grain(band, Rect2(Vector2.ZERO, Vector2(1240, BELT_H)), UITheme.GRAIN_ALPHA * 0.7)
++	UITheme.make_rule(band, Vector2(0, BELT_H - 1), Vector2(1240, 1), UITheme.RULE_INK)
++
++	for i in BELT_ORDER.size():
++		var key := String(BELT_ORDER[i])
++		var pos := Vector2(BELT_X + float(i) * (BELT_SLOT + BELT_GAP), BELT_Y)
+ 		var b := Button.new()
++		b.name = "Slot_" + key
+ 		b.position = pos
+-		b.size = Vector2(ARMOR_SLOT, ARMOR_SLOT)
++		b.size = Vector2(BELT_SLOT, BELT_SLOT)
+ 		b.focus_mode = Control.FOCUS_NONE
+ 		b.mouse_filter = Control.MOUSE_FILTER_PASS
+-		_upper.add_child(b)
+-		_armor_cells[slot] = b
++		_belt.add_child(b)
+ 		var holder := Control.new()
+ 		holder.name = "Icon"
+ 		holder.position = Vector2.ZERO
+-		holder.size = Vector2(ARMOR_SLOT, ARMOR_SLOT)
++		holder.size = Vector2(BELT_SLOT, BELT_SLOT)
+ 		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ 		b.add_child(holder)
+-		_armor_icons[slot] = holder
+-		_make_slot_label(slot, pos)
+-
+-## 槽位坐标：同侧等距，左右两条内沿到中轴等距（264）。
+-func _slot_position(key: String) -> Vector2:
+-	var i := SLOT_LEFT.find(key)
+-	if i >= 0:
+-		return Vector2(SLOT_COL_LEFT_X, SLOT_Y0 + SLOT_STEP * float(i))
+-	return Vector2(SLOT_COL_RIGHT_X, SLOT_Y0 + SLOT_STEP * float(SLOT_RIGHT.find(key)))
+-
+-## 槽外标签：名称 16 + 状态 13，外侧对齐；中间一条 20 px 墨线连回槽位。
+-## 这层是「补齐页宽」的正解：不靠加更多槽，也不把槽推到屏幕边上。
+-func _make_slot_label(key: String, pos: Vector2) -> void:
+-	var is_left := SLOT_LEFT.has(key)
+-	var lx := SLOT_LABEL_LEFT_X if is_left else SLOT_LABEL_RIGHT_X
+-	var align := HORIZONTAL_ALIGNMENT_RIGHT if is_left else HORIZONTAL_ALIGNMENT_LEFT
+-	UITheme.place_label(_labels, String(SLOT_LABELS.get(key, key)),
+-			Vector2(lx, pos.y + 12), Vector2(SLOT_LABEL_W, 24), 16, UITheme.INK_SOFT, false, align)
+-	var st := UITheme.place_label(_labels, "", Vector2(lx, pos.y + 38),
+-			Vector2(SLOT_LABEL_W, 20), 13, UITheme.MUTED, false, align)
+-	_slot_state[key] = st
+-	var cy := pos.y + ARMOR_SLOT * 0.5
+-	if is_left:
+-		var x0 := SLOT_LABEL_LEFT_X + SLOT_LABEL_W
+-		UITheme.make_rule(_labels, Vector2(x0, cy), Vector2(SLOT_COL_LEFT_X - x0, 1),
+-				Color(UITheme.INK.r, UITheme.INK.g, UITheme.INK.b, 0.30))
+-	else:
+-		var x1 := SLOT_COL_RIGHT_X + ARMOR_SLOT
+-		UITheme.make_rule(_labels, Vector2(x1, cy),
+-				Vector2(SLOT_LABEL_RIGHT_X - x1, 1),
+-				Color(UITheme.INK.r, UITheme.INK.g, UITheme.INK.b, 0.30))
+-
+-
+-# ---------------------------------------------------------------- 角色区
+-func _build_bag_slot() -> void:
+-	_bag_cell = Button.new()
+-	_bag_cell.name = "BagSlot"
+-	_bag_cell.position = _slot_position("bag")
+-	_bag_cell.size = Vector2(ARMOR_SLOT, ARMOR_SLOT)
+-	_bag_cell.focus_mode = Control.FOCUS_NONE
+-	_bag_cell.mouse_filter = Control.MOUSE_FILTER_PASS
+-	_style_armor_slot(_bag_cell, false)
+-	_bag_cell.pressed.connect(toggle_bag)
+-	_upper.add_child(_bag_cell)
+-	_bag_cell_icon = Control.new()
+-	_bag_cell_icon.name = "Icon"
+-	_bag_cell_icon.position = Vector2.ZERO
+-	_bag_cell_icon.size = Vector2(ARMOR_SLOT, ARMOR_SLOT)
+-	_bag_cell_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-	_bag_cell.add_child(_bag_cell_icon)
+-	_make_slot_label("bag", _slot_position("bag"))
+-	_bag_cell_label = _slot_state.get("bag", null)
+-
+-## 当前行囊：大行囊优先 → 行囊 → 未装备；文字与图标都只读 tools 的真实状态。
+-func _refresh_bag_slot() -> void:
+-	if _bag_cell == null:
++		# 13 px 部位名：带子下面一行，八格等宽等距。
++		var nm := UITheme.place_label(_belt, String(SLOT_NAMES.get(key, key)),
++				Vector2(pos.x, BELT_NAME_Y), Vector2(BELT_SLOT, 16), 13, UITheme.INK_MUTED,
++				false, HORIZONTAL_ALIGNMENT_CENTER)
++		_belt_names[key] = nm
++		if key == "bag":
++			_bag_cell = b
++			_bag_cell_icon = holder
++			_bag_cell.pressed.connect(_on_bag_slot_pressed)
++		else:
++			_armor_cells[key] = b
++			_armor_icons[key] = holder
++			b.pressed.connect(_on_slot_pressed.bind(key))
++
++func _on_slot_pressed(slot: String) -> void:
++	select_slot(slot)
++	if not _manage_mode:
++		set_manage(true)
++
++func _on_bag_slot_pressed() -> void:
++	if _manage_mode:
++		set_manage(false)
+ 		return
+-	var id := ""
+-	if _tools != null and _tools.has_method("equipped_backpack"):
+-		id = String(_tools.call("equipped_backpack"))
+-	var cap := _bag_capacity()
+-	_style_armor_slot(_bag_cell, id != "")
+-	for c in _bag_cell_icon.get_children():
+-		_bag_cell_icon.remove_child(c)
+-		c.queue_free()
+-	if id == "":
+-		var ii := UIGlyph.new()
+-		ii.size = Vector2(32, 32)
+-		ii.position = Vector2((ARMOR_SLOT - 32.0) * 0.5, (ARMOR_SLOT - 32.0) * 0.5)
+-		ii.modulate = Color(1, 1, 1, 0.55)
+-		ii.setup(UIGlyph.KIND_BAG, UITheme.INK_FAINT)
+-		_bag_cell_icon.add_child(ii)
+-	else:
+-		_bag_cell_icon.add_child(_armor_icon("backpack", id, ARMOR_SLOT, 8.0))
+-	_bag_cell_label.text = "未装备" if id == "" else "%s · %d 格" % [ItemDB.item_name(id), cap]
+-	_bag_cell_label.add_theme_color_override("font_color", UITheme.NOTE if id == "" else UITheme.GOLD_DIM)
+-	_bag_cell.tooltip_text = ("背包位 · 未装备（容量 %d 格）\n点击打开背包" % cap) if id == "" \
+-			else ("背包位 · %s（容量 %d 格）\n点击打开背包" % [ItemDB.item_name(id), cap])
+-
+-## 槽位样式：穿着的槽是黄铜细边 + 浅纸底；空位只留压暗的纸格。
+-func _style_armor_slot(b: Button, filled: bool) -> void:
++	set_filter("all")
++	set_manage(true)
++
++## 槽位样式：穿着的槽 = 浅纸 + 黄铜细边；空位 = 压暗纸；选中 = 2 px 铜框 + 铜洗。
++func _style_belt_slot(b: Button, filled: bool, selected: bool) -> void:
+ 	var bg := UITheme.PAPER_2 if filled else UITheme.PAPER_DEEP
+ 	var edge := Color(UITheme.BRASS.r, UITheme.BRASS.g, UITheme.BRASS.b, 0.72) if filled \
+ 			else Color(UITheme.INK.r, UITheme.INK.g, UITheme.INK.b, 0.18)
+-	var normal := UITheme.flat(bg, edge, UITheme.RADIUS_SM)
+-	var hover := UITheme.flat(bg, UITheme.BRASS, UITheme.RADIUS_SM)
+-	hover.bg_color = bg.darkened(0.04)
++	if selected:
++		bg = UITheme.BRASS_WASH.lerp(UITheme.PAPER_2, 0.55) if filled else UITheme.PAPER_3
++		edge = UITheme.BRASS
++	var normal := UITheme.flat(bg, edge, UITheme.RADIUS_SM, 2 if selected else 1)
++	var hover := UITheme.flat(bg.darkened(0.04), UITheme.BRASS, UITheme.RADIUS_SM, 1)
+ 	for sb in [normal, hover]:
+ 		(sb as StyleBoxFlat).content_margin_left = 0.0
+ 		(sb as StyleBoxFlat).content_margin_right = 0.0
+@@ -382,203 +258,286 @@ func _style_armor_slot(b: Button, filled: bool) -> void:
+ 	b.add_theme_stylebox_override("normal", normal)
+ 	b.add_theme_stylebox_override("hover", hover)
+ 	b.add_theme_stylebox_override("pressed", hover)
+-	b.modulate = Color(1, 1, 1, 1)
+ 
+-# ---------------------------------------------------------------- 状态区
+-## 四条状态读数：闭合态竖排在右侧（x1024、宽 192、行高 80、步距 96，与八槽基线同节奏）；
+-## 展开态重排成抽屉上方一条四等分横排（289×56、13 标签 / 16 数值 / 细条）。
+-## 同一批控件换位置换字号，不做两套，也不靠缩放——展开态没有 13 px 以下的字。
+-func _build_stats() -> void:
+-	var rows := [
+-		{"title": "生命", "icon": "heart", "color": UITheme.HP},
+-		{"title": "饱食", "icon": "food", "color": UITheme.HUNGER},
+-		{"title": "水分", "icon": "water", "color": UITheme.THIRST},
+-		{"title": "体温", "icon": "thermo", "color": UITheme.WARMTH},
+-	]
+-	for i in rows.size():
+-		var r: Dictionary = rows[i]
+-		var tint := r["color"] as Color
+-		var row := Control.new()
+-		row.name = "Stat_" + String(r["title"])
+-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-		_stats.add_child(row)
+-		# 展开态才有卡底：竖排右栏靠纸面留白即可，横排要四块才读得出「四张卡」。
+-		var card := Panel.new()
+-		card.position = Vector2.ZERO
+-		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-		var sb := UITheme.flat(UITheme.PAPER_2, Color(0, 0, 0, 0), UITheme.RADIUS_SM, 0)
+-		sb.border_color = tint
+-		sb.border_width_top = 2
+-		card.add_theme_stylebox_override("panel", sb)
+-		row.add_child(card)
+-		var icon := UIGlyph.new()
+-		icon.setup(String(r["icon"]), tint)
+-		row.add_child(icon)
+-		var label := UITheme.place_label(row, String(r["title"]), Vector2.ZERO,
+-				Vector2(120, 20), 13, UITheme.INK_MUTED)
+-		var value := UITheme.place_label(row, "0", Vector2.ZERO, Vector2(112, 26),
+-				20, tint, false, HORIZONTAL_ALIGNMENT_RIGHT)
+-		var e := {"row": row, "card": card, "icon": icon, "label": label, "value": value}
+-		var key := String(r["title"])
+-		if key == "体温":
+-			var thermo := TempThermometer.new()
+-			thermo.name = "TempThermometer"
+-			thermo.vertical = false
+-			thermo.show_labels = false
+-			row.add_child(thermo)
+-			e["thermo"] = thermo
+-			_warmth_value = value
+-			_warmth_thermo = thermo
+-		else:
+-			var track := Panel.new()
+-			track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-			track.add_theme_stylebox_override("panel", UITheme.track_style())
+-			row.add_child(track)
+-			var fill := Panel.new()
+-			fill.position = Vector2.ZERO
+-			fill.size = Vector2(0, 6)
+-			fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-			fill.add_theme_stylebox_override("panel", _bar_style(tint, tint.lightened(0.35)))
+-			track.add_child(fill)
+-			e["track"] = track
+-			e["fill"] = fill
+-			match key:
+-				"生命":
+-					_hp_value = value
+-					_hp_fill = fill
+-					_hp_track = track
+-				"饱食":
+-					_hunger_value = value
+-					_hunger_fill = fill
+-					_hunger_track = track
+-				"水分":
+-					_thirst_value = value
+-					_thirst_fill = fill
+-					_thirst_track = track
+-		_stat_rows.append(e)
++## 八个槽只读 tools 的真实状态：护甲七位 + 背包一位。
++func _refresh_belt() -> void:
++	if _armor_cells.is_empty():
++		return
++	for slot in ARMOR_ORDER:
++		var id := ""
++		if _tools != null and _tools.has_method("armor_piece"):
++			id = String(_tools.call("armor_piece", slot))
++		var b: Button = _armor_cells.get(slot, null)
++		if b == null:
++			continue
++		_style_belt_slot(b, id != "", _selected_slot == slot)
++		var nm: Label = _belt_names.get(slot, null)
++		if nm != null:
++			nm.add_theme_color_override("font_color",
++					UITheme.INK_MUTED if id == "" else UITheme.INK)
++		b.tooltip_text = "%s位 · %s" % [String(SLOT_NAMES.get(slot, slot)),
++				"空置" if id == "" else ItemDB.item_name(id)]
++		var holder: Control = _armor_icons.get(slot, null)
++		if holder == null:
++			continue
++		for c in holder.get_children():
++			holder.remove_child(c)
++			c.queue_free()
++		holder.add_child(_armor_icon(String(ARMOR_TPL.get(slot, "generic")), id, BELT_SLOT, 9.0))
++	_refresh_bag_slot()
+ 
+-## 四条状态的两套排版：compact=false 竖排右栏，true 抽屉上方横排。
+-func _layout_stats(compact: bool) -> void:
+-	for i in _stat_rows.size():
+-		var e: Dictionary = _stat_rows[i]
+-		var row: Control = e["row"]
+-		var w := STAT_COMPACT_W if compact else STATS_W
+-		var h := STAT_COMPACT_H if compact else STAT_ROW_H
+-		var x := 24.0 + float(i) * (STAT_COMPACT_W + STAT_COMPACT_GAP) if compact else STATS_X
+-		var y := STAT_COMPACT_Y if compact else STAT_ROW_Y0 + STAT_ROW_STEP * float(i)
+-		row.position = Vector2(x, y)
+-		row.size = Vector2(w, h)
+-		var card: Panel = e["card"]
+-		card.size = Vector2(w, h)
+-		card.visible = compact
+-		var icon: Control = e["icon"]
+-		icon.size = Vector2(22, 22)
+-		icon.position = Vector2(0, 6 if compact else 14)
+-		var label: Label = e["label"]
+-		label.position = Vector2(30, 6 if compact else 15)
+-		label.size = Vector2(w - 150, 20)
+-		var value: Label = e["value"]
+-		value.add_theme_font_size_override("font_size", 16 if compact else 20)
+-		value.position = Vector2(w - 112, 2 if compact else 8)
+-		value.size = Vector2(112, 26)
+-		var track: Panel = e.get("track", null)
+-		if track != null:
+-			track.position = Vector2(0, 44 if compact else 52)
+-			track.size = Vector2(w, 6)
+-		var thermo: Control = e.get("thermo", null)
+-		if thermo != null:
+-			thermo.position = Vector2(0, 30 if compact else 46)
+-			thermo.size = Vector2(w, 24)
+-	_refresh_stats()
++## 第 8 槽：行囊（拥有即最档）。点击进/出管理态，不再拉抽屉。
++func _refresh_bag_slot() -> void:
++	if _bag_cell == null:
++		return
++	var id := ""
++	if _tools != null and _tools.has_method("equipped_backpack"):
++		id = String(_tools.call("equipped_backpack"))
++	var cap := _bag_capacity()
++	_style_belt_slot(_bag_cell, id != "", false)
++	for c in _bag_cell_icon.get_children():
++		_bag_cell_icon.remove_child(c)
++		c.queue_free()
++	if id == "":
++		var g := UIGlyph.new()
++		g.size = Vector2(34, 34)
++		g.position = Vector2((BELT_SLOT - 34.0) * 0.5, (BELT_SLOT - 34.0) * 0.5)
++		g.modulate = Color(1, 1, 1, 0.55)
++		g.setup(UIGlyph.KIND_BAG, UITheme.INK_FAINT)
++		_bag_cell_icon.add_child(g)
++	else:
++		_bag_cell_icon.add_child(_armor_icon("backpack", id, BELT_SLOT, 9.0))
++	var nm: Label = _belt_names.get("bag", null)
++	if nm != null:
++		nm.add_theme_color_override("font_color",
++				UITheme.INK_MUTED if id == "" else UITheme.INK)
++	_bag_cell.tooltip_text = ("背包位 · 未装备（容量 %d 格）\n点击整理背包" % cap) if id == "" \
++			else ("背包位 · %s（容量 %d 格）\n点击整理背包" % [ItemDB.item_name(id), cap])
++
++# ---------------------------------------------------------------- 人物
++## 同一个 SubViewport 只改 position / scale：特写态 320×400 居中，管理态 0.9 → 288×360。
++func _build_portrait() -> void:
++	_portrait = Control.new()
++	_portrait.name = "Portrait"
++	_portrait.position = BIG_POS
++	_portrait.size = BIG_SIZE
++	_portrait.pivot_offset = Vector2.ZERO
++	_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	add_child(_portrait)
+ 
+-# ---------------------------------------------------------------- 顶部总览条
+-## 护甲 / 减伤 / 套装 / 手持 / 键位收成一条 56 高的通栏；始终 1:1，不参与任何缩放。
+-func _build_topbar() -> void:
+-	var bar := Panel.new()
+-	bar.name = "SummaryBar"
+-	bar.position = Vector2.ZERO
+-	bar.size = Vector2(1240, TOPBAR_H)
+-	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-	bar.add_theme_stylebox_override("panel", UITheme.flat(UITheme.PAPER_2, Color(0, 0, 0, 0), 0, 0))
+-	_top.add_child(bar)
+-	UITheme.add_grain(bar, Rect2(Vector2.ZERO, Vector2(1240, TOPBAR_H)), UITheme.GRAIN_ALPHA * 0.7)
+-	UITheme.make_rule(bar, Vector2(0, TOPBAR_H - 1), Vector2(1240, 1), UITheme.RULE_INK)
+-
+-	UITheme.place_label(bar, "护甲", Vector2(24, 18), Vector2(40, 20), 13, UITheme.MUTED)
+-	_armor_total = UITheme.place_label(bar, "0.0", Vector2(60, 8), Vector2(80, 40),
+-			24, UITheme.MUTED)
+-	UITheme.make_rule(bar, Vector2(148, 14), Vector2(1, 28), UITheme.RULE_INK)
+-	UITheme.place_label(bar, "减伤", Vector2(160, 18), Vector2(40, 20), 13, UITheme.MUTED)
+-	_armor_red = UITheme.place_label(bar, "0%", Vector2(200, 8), Vector2(70, 40),
+-			24, UITheme.MUTED)
+-	UITheme.make_rule(bar, Vector2(276, 14), Vector2(1, 28), UITheme.RULE_INK)
+-	UITheme.place_label(bar, "套装", Vector2(288, 18), Vector2(40, 20), 13, UITheme.MUTED)
+-	_armor_set = UITheme.place_label(bar, "未成套", Vector2(328, 16), Vector2(148, 22),
+-			16, UITheme.MUTED)
+-	_wear_line = UITheme.place_label(bar, "着装 0 位", Vector2(482, 18), Vector2(90, 20),
+-			13, UITheme.MUTED)
+-	_armor_bonus = UITheme.place_label(bar, "", Vector2(328, 36), Vector2(360, 18),
+-			13, UITheme.GOLD_DIM)
+-	# 键位：总览条中段，方括号小片；不参与缩放。
+-	_hints = UIWidgets.key_hints([["I", "收起"], ["Tab", "背包"], ["J", "图鉴"], ["Esc", "关闭"]])
+-	bar.add_child(_hints)
+-	_hints.position = Vector2(600, 16)
+-
+-	UITheme.make_rule(bar, Vector2(1004, 14), Vector2(1, 28), UITheme.RULE_INK)
+-	UITheme.place_label(bar, "主手", Vector2(1018, 18), Vector2(40, 20), 13, UITheme.MUTED)
++	var frame := TextureRect.new()
++	frame.position = Vector2.ZERO
++	frame.size = BIG_SIZE
++	frame.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
++	frame.stretch_mode = TextureRect.STRETCH_SCALE
++	frame.texture = _portrait_bg()
++	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	_portrait.add_child(frame)
++	var plate := Panel.new()
++	plate.position = Vector2.ZERO
++	plate.size = BIG_SIZE
++	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	plate.add_theme_stylebox_override("panel",
++			UITheme.flat(Color(0, 0, 0, 0),
++					Color(UITheme.INK.r, UITheme.INK.g, UITheme.INK.b, 0.14), 0, 1))
++	_portrait.add_child(plate)
++	_add_character_view(_portrait, Vector2.ZERO, BIG_SIZE)
++
++# ---------------------------------------------------------------- 特写态侧栏
++func _build_sides() -> void:
++	_side_left = _make_side(SIDE_LEFT_X, "行囊")
++	_build_pack_block(_side_left, Vector2(16, 44), 244.0, true)
++
++	_side_right = _make_side(SIDE_RIGHT_X, "护甲总览")
++	UITheme.place_label(_side_right, "护甲", Vector2(16, 48), Vector2(60, 18), 13, UITheme.MUTED)
++	_armor_total = UITheme.place_label(_side_right, "0.0", Vector2(16, 64), Vector2(200, 44),
++			36, UITheme.MUTED)
++	UITheme.place_label(_side_right, "减伤", Vector2(16, 114), Vector2(60, 18), 13, UITheme.MUTED)
++	_armor_red = UITheme.place_label(_side_right, "0%", Vector2(16, 132), Vector2(200, 28),
++			20, UITheme.MUTED)
++	UITheme.make_rule(_side_right, Vector2(16, 170), Vector2(244, 1), UITheme.RULE_INK)
++	UITheme.place_label(_side_right, "套装", Vector2(16, 182), Vector2(60, 18), 13, UITheme.MUTED)
++	_armor_set = UITheme.place_label(_side_right, "未成套", Vector2(16, 200), Vector2(244, 24),
++			20, UITheme.MUTED)
++	_armor_bonus = UITheme.place_label(_side_right, "", Vector2(16, 226), Vector2(244, 18),
++			13, UITheme.NOTE)
++	_wear_line = UITheme.place_label(_side_right, "着装 0 / 7 位", Vector2(16, 252),
++			Vector2(244, 18), 13, UITheme.MUTED)
++	UITheme.make_rule(_side_right, Vector2(16, 278), Vector2(244, 1), UITheme.RULE_INK)
++	UITheme.place_label(_side_right, "主手", Vector2(16, 290), Vector2(60, 18), 13, UITheme.MUTED)
+ 	_hand_icon = Control.new()
+-	_hand_icon.position = Vector2(1052, 14)
+-	_hand_icon.size = Vector2(28, 28)
++	_hand_icon.position = Vector2(16, 312)
++	_hand_icon.size = Vector2(40, 40)
+ 	_hand_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-	bar.add_child(_hand_icon)
+-	_hand_name = UITheme.place_label(bar, "", Vector2(1086, 14), Vector2(92, 22), 16, UITheme.TEXT)
+-	_hand_sub = UITheme.place_label(bar, "", Vector2(1086, 36), Vector2(126, 18), 13, UITheme.NOTE)
+-	_hand_value = UITheme.place_label(bar, "", Vector2(1186, 12), Vector2(30, 24), 18,
+-			UITheme.TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT)
++	_side_right.add_child(_hand_icon)
++	_hand_name = UITheme.place_label(_side_right, "", Vector2(64, 310), Vector2(180, 22),
++			16, UITheme.TEXT)
++	_hand_sub = UITheme.place_label(_side_right, "", Vector2(64, 332), Vector2(180, 18),
++			13, UITheme.NOTE)
++	_hand_value = UITheme.place_label(_side_right, "", Vector2(16, 358), Vector2(244, 24),
++			20, UITheme.TEXT)
++
++## 一块 276×400 的侧栏：栏头 + 一道墨线。
++func _make_side(x: float, title: String) -> Control:
++	var c := Control.new()
++	c.name = "Side_" + title
++	c.position = Vector2(x, SIDE_Y)
++	c.size = Vector2(SIDE_W, SIDE_H)
++	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	add_child(c)
++	var card := Panel.new()
++	card.position = Vector2.ZERO
++	card.size = Vector2(SIDE_W, SIDE_H)
++	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	card.add_theme_stylebox_override("panel", UITheme.flat(UITheme.PAPER_2,
++			Color(UITheme.INK.r, UITheme.INK.g, UITheme.INK.b, 0.12), UITheme.RADIUS_SM, 1))
++	c.add_child(card)
++	UITheme.add_grain(card, Rect2(Vector2.ZERO, Vector2(SIDE_W, SIDE_H)), UITheme.GRAIN_ALPHA * 0.7)
++	UITheme.place_label(c, title, Vector2(16, 12), Vector2(180, 20), 13, UITheme.MUTED)
++	UITheme.make_rule(c, Vector2(16, 36), Vector2(244, 1), UITheme.RULE_INK)
++	return c
++
++## 行囊块：图标 + 名称 + 已装/容量 + 4 px 分段条（基础一段、行囊加成一段）。
++func _build_pack_block(parent: Control, pos: Vector2, w: float, hints: bool) -> void:
++	var d := {}
++	var icon := Control.new()
++	icon.position = pos + Vector2(0, 0)
++	icon.size = Vector2(22, 22)
++	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	parent.add_child(icon)
++	var name := UITheme.place_label(parent, "", pos + Vector2(30, -2), Vector2(w - 30, 22),
++			16, UITheme.TEXT)
++	var total := UITheme.place_label(parent, "", pos + Vector2(0, 26), Vector2(w, 22),
++			16, UITheme.TEXT)
++	var track := Panel.new()
++	track.position = pos + Vector2(0, 54)
++	track.size = Vector2(w, 4)
++	track.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	track.add_theme_stylebox_override("panel", UITheme.track_style())
++	parent.add_child(track)
++	var base := Panel.new()
++	base.position = Vector2.ZERO
++	base.size = Vector2(w, 4)
++	base.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	base.add_theme_stylebox_override("panel",
++			_bar_style(Color(0.435, 0.384, 0.294, 0.55), Color(0.145, 0.118, 0.082, 0.20)))
++	track.add_child(base)
++	var bonus := Panel.new()
++	bonus.position = Vector2.ZERO
++	bonus.size = Vector2(0, 4)
++	bonus.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	bonus.add_theme_stylebox_override("panel",
++			_bar_style(UITheme.BRASS, Color(0.706, 0.529, 0.220, 0.55)))
++	track.add_child(bonus)
++	var split := ColorRect.new()
++	split.position = Vector2.ZERO
++	split.size = Vector2(1, 4)
++	split.color = Color(0.145, 0.118, 0.082, 0.35)
++	split.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	track.add_child(split)
++	d = {"icon": icon, "name": name, "total": total, "base": base, "bonus": bonus,
++		"split": split, "w": w}
++	if hints:
++		UITheme.place_label(parent, "键位", pos + Vector2(0, 88), Vector2(80, 18), 13,
++				UITheme.MUTED)
++		UITheme.make_rule(parent, pos + Vector2(0, 108), Vector2(244, 1), UITheme.RULE_INK)
++		var ky := pos.y + 120.0
++		for pair in [["I", "收起角色页"], ["Tab", "整理背包"], ["J", "图鉴"], ["Esc", "关闭"]]:
++			var h := UIWidgets.key_hints([pair])
++			h.position = Vector2(pos.x, ky)
++			parent.add_child(h)
++			ky += 30.0
++	_pack_blocks.append(d)
++
++func _refresh_pack_blocks() -> void:
++	var used := _bag_total()
++	var cap := _bag_capacity()
++	var base := BASE_BAG_CAPACITY
++	if _tools != null and _tools.has_method("bag_capacity_base"):
++		base = int(_tools.call("bag_capacity_base"))
++	var pack := ""
++	if _tools != null and _tools.has_method("equipped_backpack"):
++		pack = String(_tools.call("equipped_backpack"))
++	var denom := maxf(1.0, float(maxi(cap, 1)))
++	for d_v in _pack_blocks:
++		var d: Dictionary = d_v
++		var icon: Control = d["icon"]
++		UIWidgets.set_icon(icon, "backpack", Vector2(22, 22))
++		icon.modulate = Color.WHITE if pack != "" else Color(1, 1, 1, 0.50)
++		var name: Label = d["name"]
++		name.text = "未装备" if pack == "" else ItemDB.item_name(pack)
++		name.add_theme_color_override("font_color",
++				UITheme.MUTED if pack == "" else UITheme.TEXT)
++		var total: Label = d["total"]
++		total.text = "已装 %d / %d 格" % [used, cap]
++		var w := float(d["w"])
++		var base_w := w * float(mini(base, cap)) / denom
++		var base_fill: Panel = d["base"]
++		base_fill.size = Vector2(base_w, 4)
++		var bonus_fill: Panel = d["bonus"]
++		bonus_fill.position = Vector2(base_w, 0)
++		bonus_fill.size = Vector2(maxf(0.0, w - base_w), 4)
++		bonus_fill.visible = cap > base
++		var split: ColorRect = d["split"]
++		split.position = Vector2(base_w, 0)
++		split.visible = cap > base
+ 
+ # ---------------------------------------------------------------- 快捷栏
+-## 底部九格快捷栏：顺序读 tools.CYCLE_ORDER（与 HUD 底栏同一份数据），
+-## 未拥有的压暗、手上那把换黄铜框。格子只读不点（装备入口仍在 HUD，页面不另开一套）。
++## 九格现有工具（tools.CYCLE_ORDER，与 HUD 底栏同源）；点击或 1–9 换手，不新增数据。
+ func _build_hotbar() -> void:
+-	var strip := Panel.new()
+-	strip.name = "HotbarStrip"
+-	strip.position = Vector2.ZERO
+-	strip.size = Vector2(1240, HOTBAR_H)
+-	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-	strip.add_theme_stylebox_override("panel", UITheme.flat(UITheme.PAPER_2, Color(0, 0, 0, 0), 0, 0))
+-	_hotbar.add_child(strip)
+-	UITheme.add_grain(strip, Rect2(Vector2.ZERO, Vector2(1240, HOTBAR_H)), UITheme.GRAIN_ALPHA * 0.7)
+-	UITheme.make_rule(strip, Vector2.ZERO, Vector2(1240, 1), UITheme.RULE_INK)
+-	UITheme.place_label(strip, "快捷栏", Vector2(24, 38), Vector2(80, 20), 13, UITheme.MUTED)
+-	UITheme.place_label(strip, "1–9 切换", Vector2(24, 58), Vector2(90, 18), 13, UITheme.FAINT)
+-	UITheme.place_label(strip, "Tab 背包", Vector2(1132, 46), Vector2(92, 20), 13,
+-			UITheme.MUTED, false, HORIZONTAL_ALIGNMENT_RIGHT)
++	_hotbar = Control.new()
++	_hotbar.name = "Hotbar"
++	_hotbar.position = Vector2.ZERO
++	_hotbar.size = Vector2(1240, 720)
++	_hotbar.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	add_child(_hotbar)
+ 
+-	var order := _belt_order()
+-	var n := order.size()
+-	var total := float(n) * HOTBAR_CELL + float(maxi(0, n - 1)) * HOTBAR_GAP
++	var n := HOTBAR_FALLBACK.size()
++	var total := float(n) * HOTBAR_CELL + float(n - 1) * HOTBAR_GAP
+ 	var x0 := (1240.0 - total) * 0.5
+-	for i in n:
++	UITheme.place_label(_hotbar, "快捷栏", Vector2(24, HOTBAR_Y + 6), Vector2(140, 18), 13,
++			UITheme.MUTED)
++	UITheme.place_label(_hotbar, "点击 / 1–9 换手", Vector2(24, HOTBAR_Y + 28),
++			Vector2(200, 18), 13, UITheme.FAINT)
++	UITheme.place_label(_hotbar, "Tab 整理背包", Vector2(SIDE_RIGHT_X, HOTBAR_Y + 6),
++			Vector2(276, 18), 13, UITheme.MUTED, false, HORIZONTAL_ALIGNMENT_RIGHT)
++	var order := _belt_order()
++	for i in order.size():
+ 		var id := String(order[i])
+ 		var b := Button.new()
+ 		b.name = "Quick_" + id
+-		b.position = Vector2(x0 + float(i) * (HOTBAR_CELL + HOTBAR_GAP), 10.0)
++		b.position = Vector2(x0 + float(i) * (HOTBAR_CELL + HOTBAR_GAP), HOTBAR_Y)
+ 		b.size = Vector2(HOTBAR_CELL, HOTBAR_CELL)
+ 		b.focus_mode = Control.FOCUS_NONE
+ 		b.mouse_filter = Control.MOUSE_FILTER_PASS
+-		b.tooltip_text = "%s  [%s]" % [ItemDB.item_name(id), String(UIWidgets.HOTKEY.get(id, "-"))]
+-		strip.add_child(b)
+-		var icon := UIWidgets.icon_node(id, Vector2(68, 68))
+-		icon.position = Vector2(14, 14)
++		b.tooltip_text = "%s  [%s]\n点击换到手上" % [ItemDB.item_name(id),
++				String(UIWidgets.HOTKEY.get(id, "-"))]
++		b.pressed.connect(_on_hotbar_pressed.bind(id))
++		_hotbar.add_child(b)
++		var icon := UIWidgets.icon_node(id, Vector2(46, 46))
++		icon.position = Vector2(9, 9)
+ 		b.add_child(icon)
+ 		var key := UITheme.make_label(String(UIWidgets.HOTKEY.get(id, "")), UITheme.FS_TINY,
+ 				UITheme.INK_MUTED)
+-		key.position = Vector2(8, 4)
+-		key.size = Vector2(20, 18)
++		key.position = Vector2(6, 2)
++		key.size = Vector2(20, 16)
+ 		b.add_child(key)
+ 		_hotbar_cells.append({"btn": b, "icon": icon, "id": id})
+ 
+-## 快捷栏顺序：与 HUD 同源（tools.gd 的 CYCLE_ORDER），取不到才用本地兜底。
++func _on_hotbar_pressed(id: String) -> void:
++	if _tools == null or not _tools.has_method("equip"):
++		return
++	var owned := bool(_tools.call("has_tool", id)) if _tools.has_method("has_tool") else false
++	if not owned:
++		_flash_note("还没做出%s" % ItemDB.item_name(id))
++		return
++	if String(_tools.get("equipped")) == id:
++		_tools.call("equip", "")
++		_flash_note("已空手")
++		return
++	_tools.call("equip", id)
++	_flash_note("换到手上：%s" % ItemDB.item_name(id))
++
+ func _belt_order() -> Array:
+ 	if _tools != null and is_instance_valid(_tools) and _tools.get_script() != null:
+ 		var m: Dictionary = _tools.get_script().get_script_constant_map()
+@@ -587,7 +546,6 @@ func _belt_order() -> Array:
+ 			return v
+ 	return HOTBAR_FALLBACK
+ 
+-## 九格状态：拥有 = 正常纸面，未制作 = 压暗 + 更淡的边，手上那把 = 黄铜框。
+ func _refresh_hotbar() -> void:
+ 	if _hotbar_cells.is_empty():
+ 		return
+@@ -612,300 +570,286 @@ func _refresh_hotbar() -> void:
+ 				UITheme.flat(bg.darkened(0.03), UITheme.BRASS, UITheme.RADIUS_SM, 1))
+ 		b.add_theme_stylebox_override("pressed", b.get_theme_stylebox("hover"))
+ 
+-# ---------------------------------------------------------------- 抽屉
+-func _build_drawer() -> void:
+-	_drawer = UITheme.make_panel(self, Vector2(0, 720), Vector2(1240, DRAWER_H),
+-			UITheme.CARD_BG, UITheme.CARD_EDGE, 0)
+-	_drawer.name = "BagDrawer"
+-	_drawer.mouse_filter = Control.MOUSE_FILTER_STOP
+-	# 抽屉顶沿一道黄铜线：它是「从下面抽出来的一层」，不是又一块卡片。
+-	UITheme.make_rule(_drawer, Vector2(0, 0), Vector2(1240, 2),
+-			Color(UITheme.GOLD.r, UITheme.GOLD.g, UITheme.GOLD.b, 0.55))
+-
+-	# --- 第一行：计数 + 筛选 chip + 容量 chip + 收起
+-	_bag_count = UITheme.place_label(_drawer, "", Vector2(24, 12), Vector2(230, 22), 15,
+-			UITheme.BODY)
+-
+-	var tx := 272.0
+-	for c in BAG_CATS:
+-		var b := UITheme.make_button(String(c["name"]), 12)
+-		b.position = Vector2(tx, 9)
+-		b.size = Vector2(66, 28)
+-		b.custom_minimum_size = Vector2(66, 28)
++# ---------------------------------------------------------------- 状态细线
++## 一条 28 px 高、四等分的细线：18 px 图标 + 13 标签 + 20 数值 + 2 px 状态色条。
++func _build_stats() -> void:
++	_stats = Control.new()
++	_stats.name = "StatLine"
++	_stats.position = Vector2.ZERO
++	_stats.size = Vector2(1240, 720)
++	_stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	add_child(_stats)
++	UITheme.make_rule(_stats, Vector2(24, STAT_Y - 4), Vector2(1192, 1), UITheme.RULE_INK)
++	var rows := [
++		{"title": "生命", "icon": "heart", "color": UITheme.HP},
++		{"title": "饱食", "icon": "food", "color": UITheme.HUNGER},
++		{"title": "水分", "icon": "water", "color": UITheme.THIRST},
++		{"title": "体温", "icon": "thermo", "color": UITheme.WARMTH},
++	]
++	for i in rows.size():
++		var r: Dictionary = rows[i]
++		var tint := r["color"] as Color
++		var col := Control.new()
++		col.name = "Stat_" + String(r["title"])
++		col.position = Vector2(STAT_X0 + float(i) * STAT_W, STAT_Y)
++		col.size = Vector2(STAT_W, STAT_H)
++		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
++		_stats.add_child(col)
++		if i > 0:
++			UITheme.make_rule(col, Vector2(-1, 3), Vector2(1, 20), UITheme.RULE_INK)
++		var icon := UIGlyph.new()
++		icon.setup(String(r["icon"]), tint)
++		icon.position = Vector2(0, 4)
++		icon.size = Vector2(18, 18)
++		col.add_child(icon)
++		UITheme.place_label(col, String(r["title"]), Vector2(24, 5), Vector2(70, 18), 13,
++				UITheme.INK_MUTED)
++		var value := UITheme.place_label(col, "0", Vector2(STAT_W - 108, 1),
++				Vector2(100, 24), 20, tint, false, HORIZONTAL_ALIGNMENT_RIGHT)
++		var track := Panel.new()
++		track.position = Vector2(0, STAT_H - 2)
++		track.size = Vector2(STAT_W, 2)
++		track.mouse_filter = Control.MOUSE_FILTER_IGNORE
++		track.add_theme_stylebox_override("panel", UITheme.track_style())
++		col.add_child(track)
++		var fill := Panel.new()
++		fill.position = Vector2.ZERO
++		fill.size = Vector2(0, 2)
++		fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
++		fill.add_theme_stylebox_override("panel", _bar_style(tint, tint.lightened(0.35)))
++		track.add_child(fill)
++		var e := {"title": String(r["title"]), "value": value, "track": track, "fill": fill,
++			"color": tint}
++		_stat_rows.append(e)
++		match String(r["title"]):
++			"生命":
++				_hp_value = value
++				_hp_fill = fill
++				_hp_track = track
++			"饱食":
++				_hunger_value = value
++				_hunger_fill = fill
++				_hunger_track = track
++			"水分":
++				_thirst_value = value
++				_thirst_fill = fill
++				_thirst_track = track
++			"体温":
++				_warmth_value = value
++
++# 四个读数控件（_build_stats 里按标题挂进来）
++var _hp_value: Label
++var _hunger_value: Label
++var _thirst_value: Label
++var _warmth_value: Label
++var _hp_fill: Panel
++var _hunger_fill: Panel
++var _thirst_fill: Panel
++var _hp_track: Panel
++var _hunger_track: Panel
++var _thirst_track: Panel
++
++# ---------------------------------------------------------------- 管理态
++func _build_manage() -> void:
++	_manage = Control.new()
++	_manage.name = "Manage"
++	_manage.position = Vector2.ZERO
++	_manage.size = Vector2(1240, 720)
++	_manage.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	add_child(_manage)
++
++	# 筛选：右栏顶部四片，与背包格同顶（y 116）。
++	var chip_w := (RIGHT_W - 3.0 * 8.0) / 4.0
++	for i in BAG_CATS.size():
++		var c: Dictionary = BAG_CATS[i]
++		var b := UITheme.make_button(String(c["name"]), 13)
++		b.position = Vector2(RIGHT_X + float(i) * (chip_w + 8.0), FILTER_Y)
++		b.size = Vector2(chip_w, FILTER_H)
++		b.custom_minimum_size = Vector2(chip_w, FILTER_H)
+ 		b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+-		b.pressed.connect(_on_bag_filter.bind(String(c["id"])))
+-		_drawer.add_child(b)
+-		_bag_tabs[String(c["id"])] = {"btn": b}
+-		tx += 70.0
+-
+-	# 容量 chip：图标 + 「基础 + 加成」+ 4 px 分段细条，替掉旧版 62 高的行囊卡与容量尺。
+-	var chip := Panel.new()
+-	chip.position = Vector2(590, 6)
+-	chip.size = Vector2(250, 34)
+-	chip.mouse_filter = Control.MOUSE_FILTER_PASS
+-	chip.tooltip_text = "行囊是永久升级：自动穿戴最高档，不可卸下"
+-	chip.add_theme_stylebox_override("panel",
+-			UITheme.flat(Color(UITheme.INK.r, UITheme.INK.g, UITheme.INK.b, 0.05),
+-					Color(UITheme.INK.r, UITheme.INK.g, UITheme.INK.b, 0.16), UITheme.RADIUS_SM))
+-	_drawer.add_child(chip)
+-	_pack_icon = Control.new()
+-	_pack_icon.position = Vector2(8, 7)
+-	_pack_icon.size = Vector2(20, 20)
+-	_pack_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-	chip.add_child(_pack_icon)
+-	_pack_name = UITheme.place_label(chip, "", Vector2(34, 6), Vector2(120, 16), 12, UITheme.NOTE)
+-	_pack_total = UITheme.place_label(chip, "0", Vector2(150, 2), Vector2(92, 20), 15,
+-			UITheme.TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT)
+-	var cap_track := Panel.new()
+-	cap_track.position = Vector2(34, 24)
+-	cap_track.size = Vector2(208, 4)
+-	cap_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-	cap_track.add_theme_stylebox_override("panel", UITheme.track_style())
+-	chip.add_child(cap_track)
+-	_cap_base_fill = Panel.new()
+-	_cap_base_fill.position = Vector2.ZERO
+-	_cap_base_fill.size = Vector2(208, 4)
+-	_cap_base_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-	_cap_base_fill.add_theme_stylebox_override("panel",
+-			_bar_style(Color(0.435, 0.384, 0.294, 0.55), Color(0.145, 0.118, 0.082, 0.20)))
+-	cap_track.add_child(_cap_base_fill)
+-	_cap_bonus_fill = Panel.new()
+-	_cap_bonus_fill.position = Vector2.ZERO
+-	_cap_bonus_fill.size = Vector2(0, 4)
+-	_cap_bonus_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-	_cap_bonus_fill.add_theme_stylebox_override("panel",
+-			_bar_style(UITheme.BRASS, Color(0.706, 0.529, 0.220, 0.55)))
+-	cap_track.add_child(_cap_bonus_fill)
+-	_cap_split = ColorRect.new()
+-	_cap_split.position = Vector2.ZERO
+-	_cap_split.size = Vector2(1, 4)
+-	_cap_split.color = Color(0.145, 0.118, 0.082, 0.35)
+-	_cap_split.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-	cap_track.add_child(_cap_split)
+-
+-	var shut := UITheme.make_button("收起  ▼", 13)
+-	shut.position = Vector2(1140, 9)
+-	shut.size = Vector2(76, 28)
+-	shut.custom_minimum_size = Vector2(76, 28)
+-	shut.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+-	shut.add_theme_color_override("font_color", UITheme.MUTED)
+-	shut.add_theme_color_override("font_hover_color", UITheme.TEXT)
+-	shut.pressed.connect(close_bag)
+-	_drawer.add_child(shut)
+-
+-	UITheme.make_rule(_drawer, Vector2(24, 44), Vector2(1192, 1), UITheme.HAIRLINE)
+-
+-	# --- 9×5 网格：56 px 格；「网格 + 24 缝 + 详情栏」当成一个 860 宽的块居中，
+-	# 左右各剩 190，抽屉里不再出现一边空一边挤。
+-	_bag_grid = GridContainer.new()
+-	_bag_grid.position = Vector2((1240.0 - BAG_GRID_W - 24.0 - DETAIL_W) * 0.5,
+-			DRAWER_HEAD + 4.0)
+-	_bag_grid.size = Vector2(BAG_GRID_W, BAG_GRID_H)
+-	_bag_grid.columns = BAG_COLS
+-	_bag_grid.add_theme_constant_override("h_separation", int(BAG_GAP))
+-	_bag_grid.add_theme_constant_override("v_separation", int(BAG_GAP))
+-	_bag_grid.mouse_filter = Control.MOUSE_FILTER_PASS
+-	_drawer.add_child(_bag_grid)
+-
+-func _build_detail() -> void:
+-	_detail = UITheme.make_panel(self, Vector2.ZERO, Vector2(DETAIL_W, DETAIL_H),
+-			UITheme.CARD_BG, Color(UITheme.BRASS.r, UITheme.BRASS.g, UITheme.BRASS.b, 0.55),
+-			UITheme.RADIUS_SM)
+-	_detail.name = "Detail"
+-	_detail.mouse_filter = Control.MOUSE_FILTER_STOP
+-	_detail.visible = false
+-	# 详情卡的浮出层要在抽屉之上
+-	move_child(_detail, get_child_count() - 1)
+-	_det_icon = Control.new()
+-	_det_icon.position = Vector2(14, 14)
+-	_det_icon.size = Vector2(56, 56)
+-	_det_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-	_detail.add_child(_det_icon)
+-	_det_name = UITheme.place_label(_detail, "", Vector2(84, 12), Vector2(200, 26), 19,
+-			UITheme.TEXT)
+-	_det_cat = UITheme.place_label(_detail, "", Vector2(84, 40), Vector2(200, 16), 12,
++		b.pressed.connect(_on_filter_pressed.bind(String(c["id"])))
++		_manage.add_child(b)
++		_filter_chips[String(c["id"])] = b
++
++	# 背包格：5 列 × 9 行、56 px、缝 4。
++	_grid = GridContainer.new()
++	_grid.name = "BagGrid"
++	_grid.position = BAG_GRID_POS
++	_grid.size = Vector2(BAG_GRID_W, BAG_GRID_H)
++	_grid.columns = BAG_COLS
++	_grid.add_theme_constant_override("h_separation", int(BAG_GAP))
++	_grid.add_theme_constant_override("v_separation", int(BAG_GAP))
++	_grid.mouse_filter = Control.MOUSE_FILTER_PASS
++	_manage.add_child(_grid)
++
++	# 详情栏：右下 536×500，选中物品 / 选中装备槽都画在这里。
++	var panel := UITheme.make_panel(_manage, Vector2(RIGHT_X, DETAIL_Y),
++			Vector2(RIGHT_W, DETAIL_H), UITheme.PAPER_2,
++			Color(UITheme.INK.r, UITheme.INK.g, UITheme.INK.b, 0.14), UITheme.RADIUS_SM)
++	panel.name = "DetailPanel"
++	panel.mouse_filter = Control.MOUSE_FILTER_PASS
++	_detail_body = Control.new()
++	_detail_body.name = "DetailBody"
++	_detail_body.position = Vector2.ZERO
++	_detail_body.size = Vector2(RIGHT_W, DETAIL_H)
++	_detail_body.mouse_filter = Control.MOUSE_FILTER_PASS
++	panel.add_child(_detail_body)
++
++	# 纸娃娃下方那块：行囊 + 着装 + 一句操作提示。
++	_build_pack_block(_manage, Vector2(24, 500), 264.0, false)
++	_manage_wear = UITheme.place_label(_manage, "", Vector2(24, 592), Vector2(264, 20), 13,
+ 			UITheme.MUTED)
+-	UITheme.make_rule(_detail, Vector2(14, 76), Vector2(272, 1), UITheme.RULE_INK)
+-	_det_desc = UITheme.place_label(_detail, "", Vector2(14, 86), Vector2(272, 44), 15,
+-			UITheme.NOTE)
+-	_det_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+-	_det_desc.clip_text = true
+-	_det_action = UITheme.place_label(_detail, "", Vector2(14, 132), Vector2(272, 22), 15,
+-			UITheme.GOLD)
++	_manage_hint = UITheme.place_label(_manage, "点护甲槽 → 同类候选对比", Vector2(24, 614),
++			Vector2(280, 20), 13, UITheme.NOTE)
+ 
+ func _build_note() -> void:
+-	_note = UITheme.place_label(self, "", Vector2(0, 584), Vector2(1240, 24), 15,
+-			UITheme.GOLD, false, HORIZONTAL_ALIGNMENT_CENTER)
++	_note = UITheme.place_label(self, "", Vector2(0, NOTE_Y), Vector2(1240, 24), 16,
++			UITheme.BRASS, false, HORIZONTAL_ALIGNMENT_CENTER)
+ 	_note_timer = Timer.new()
+ 	_note_timer.one_shot = true
+ 	_note_timer.wait_time = 2.2
+ 	_note_timer.timeout.connect(_clear_note)
+ 	add_child(_note_timer)
+ 
+-# ---------------------------------------------------------------- 抽屉开合
+-func is_bag_open() -> bool:
+-	return _bag_open
+-
+-func open_bag() -> void:
+-	set_bag_open(true)
++# ---------------------------------------------------------------- 模式切换
++func is_manage() -> bool:
++	return _manage_mode
+ 
+-func close_bag() -> void:
+-	set_bag_open(false)
++func toggle_manage() -> void:
++	set_manage(not _manage_mode)
+ 
+-func toggle_bag() -> void:
+-	set_bag_open(not _bag_open)
+-
+-func set_bag_open(open: bool, instant: bool = false) -> void:
+-	if _drawer == null:
++## 0.22 s 缓动：人物大图缩成纸娃娃，背包 / 详情淡入；装备带与状态线不动。
++func set_manage(on: bool, instant: bool = false) -> void:
++	if _manage == null:
+ 		return
+-	_bag_open = open
+-	var target := (720.0 - DRAWER_H) if open else 720.0
+-	if _drawer_tween != null and _drawer_tween.is_valid():
+-		_drawer_tween.kill()
+-	_apply_upper(open, instant)
+-	if instant:
+-		_drawer.position.y = target
++	# 已经在同一态：只对齐一次静止状态，不重播淡入（否则点第二个槽会闪一下）。
++	if _manage_mode == on:
++		_apply_mode(on, true)
+ 		return
+-	_drawer_tween = create_tween()
+-	_drawer_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+-	_drawer_tween.tween_property(_drawer, "position:y", target, 0.22)
+-	_refresh_bag_detail()
+-
+-## 展开态重排（不是整页缩）：人 + 八槽缩到 0.55，槽外标签整层收起（缩完只剩 7 px 字，
+-## 不如不显示），四条状态换到抽屉上方的横排；顶部总览条与抽屉保持 1:1。
+-## Control 的缩放参与命中测试，八个槽缩下去后仍可点击/悬停。
+-func _apply_upper(open: bool, instant: bool) -> void:
+-	if _upper == null:
++	_manage_mode = on
++	if _mode_tween != null and _mode_tween.is_valid():
++		_mode_tween.kill()
++	_render_detail()
++	if instant:
++		_apply_mode(on, true)
+ 		return
+-	var s := UPPER_OPEN_SCALE if open else 1.0
+-	# 带 pivot 的缩放映射：屏幕点 = position + pivot + (p - pivot) * s。
+-	var pos := UPPER_OPEN_POS if open else Vector2.ZERO
+-	if _labels != null:
+-		_labels.visible = not open
+-	_layout_stats(open)
+-	if _upper_tween != null and _upper_tween.is_valid():
+-		_upper_tween.kill()
++	if on:
++		_manage.visible = true
++		_manage.modulate.a = 0.0
++	_mode_tween = create_tween().set_parallel(true)
++	_mode_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
++	var pos := DOLL_POS if on else BIG_POS
++	var sc := Vector2(DOLL_SCALE, DOLL_SCALE) if on else Vector2.ONE
++	_mode_tween.tween_property(_portrait, "position", pos, 0.22)
++	_mode_tween.tween_property(_portrait, "scale", sc, 0.22)
++	_mode_tween.tween_property(_side_left, "modulate:a", 0.0 if on else 1.0, 0.16)
++	_mode_tween.tween_property(_side_right, "modulate:a", 0.0 if on else 1.0, 0.16)
++	_mode_tween.tween_property(_hotbar, "modulate:a", 0.0 if on else 1.0, 0.16)
++	if on:
++		_mode_tween.tween_property(_manage, "modulate:a", 1.0, 0.20).set_delay(0.05)
++	else:
++		_mode_tween.tween_property(_manage, "modulate:a", 0.0, 0.12)
++	_mode_tween.chain().tween_callback(_finish_mode_visuals)
++
++func _apply_mode(on: bool, instant: bool) -> void:
++	_portrait.position = DOLL_POS if on else BIG_POS
++	var sc := DOLL_SCALE if on else 1.0
++	_portrait.scale = Vector2(sc, sc)
++	_side_left.visible = not on
++	_side_right.visible = not on
++	_hotbar.visible = not on
++	_side_left.modulate.a = 1.0
++	_side_right.modulate.a = 1.0
++	_hotbar.modulate.a = 1.0
++	_manage.visible = on
++	_manage.modulate.a = 1.0
+ 	if instant:
+-		_upper.scale = Vector2(s, s)
+-		_upper.position = pos
++		_refresh_mode_dependent()
++
++func _finish_mode_visuals() -> void:
++	_side_left.visible = not _manage_mode
++	_side_right.visible = not _manage_mode
++	_hotbar.visible = not _manage_mode
++	_manage.visible = _manage_mode
++	_side_left.modulate.a = 1.0
++	_side_right.modulate.a = 1.0
++	_hotbar.modulate.a = 1.0
++	_manage.modulate.a = 1.0
++	_refresh_mode_dependent()
++
++func _refresh_mode_dependent() -> void:
++	_manage_wear.text = "着装 %d / 7 位" % _worn_count()
++	_refresh_filters()
++	_rebuild_grid()
++
++func _worn_count() -> int:
++	var n := 0
++	if _tools == null or not _tools.has_method("armor_piece"):
++		return n
++	for slot in ARMOR_ORDER:
++		if String(_tools.call("armor_piece", slot)) != "":
++			n += 1
++	return n
++
++# ---------------------------------------------------------------- 选择
++func select_slot(slot: String) -> void:
++	if slot == "bag":
++		set_filter("all")
++		_selected_item = ""
++		_selected_slot = ""
++		set_manage(true)
+ 		return
+-	_upper_tween = create_tween().set_parallel(true)
+-	_upper_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+-	_upper_tween.tween_property(_upper, "scale", Vector2(s, s), 0.22)
+-	_upper_tween.tween_property(_upper, "position", pos, 0.22)
+-
+-func _bag_total() -> int:
+-	if _inventory == null:
+-		return 0
+-	return int(_inventory.call("total"))
+-
+-# ---------------------------------------------------------------- 背包逻辑（沿用旧版）
+-func _bag_items() -> Array:
+-	var out: Array = []
+-	if _inventory == null:
+-		return out
+-	for id in ItemDB.ORDER:
+-		var cat := ItemDB.category(String(id))
+-		# 工具与护甲不进背包：护甲在图上的七个槽里，工具在手/快捷栏
+-		if cat == "tool" or cat == "armor":
+-			continue
+-		if _bag_filter != "all" and cat != _bag_filter:
+-			continue
+-		var k := int(_inventory.call("count_of", String(id)))
+-		for _i in k:
+-			out.append(String(id))
+-	return out
+-
+-func _bag_capacity() -> int:
+-	var cap := 0
+-	if _inventory != null:
+-		cap = int(_inventory.get("capacity"))
+-	if cap <= 0 and _tools != null and _tools.has_method("bag_capacity"):
+-		cap = int(_tools.call("bag_capacity"))
+-	return maxi(0, cap)
++	_selected_slot = slot
++	_selected_item = ""
++	_refresh_belt()
++	_render_detail()
+ 
+-func _rebuild_bag() -> void:
+-	if _bag_grid == null:
++func select_item(id: String) -> void:
++	if id == "":
+ 		return
+-	for c in _bag_grid.get_children():
+-		_bag_grid.remove_child(c)
+-		c.queue_free()
+-	var cap := mini(_bag_capacity(), BAG_CAP_MAX)
+-	var items := _bag_items()
+-	if _bag_picked_id != "":
+-		var still := false
+-		for id_v in items:
+-			if ItemDB.canonical(String(id_v)) == _bag_picked_id:
+-				still = true
+-				break
+-		if not still:
+-			_bag_selected = ""
+-			_bag_picked_id = ""
+-			_bag_picked_ord = 0
+-	var shown := mini(items.size(), cap)
+-	var same_ord := 0
+-	for i in shown:
+-		var id := String(items[i])
+-		var is_picked := _bag_picked_id != "" and \
+-				ItemDB.canonical(id) == _bag_picked_id and same_ord == _bag_picked_ord
+-		var b := _bag_slot(id, is_picked)
+-		b.pressed.connect(_select_bag_item.bind(id, i))
+-		_bag_grid.add_child(b)
+-		if ItemDB.canonical(id) == _bag_picked_id:
+-			same_ord += 1
+-	for _i in range(shown, cap):
+-		_bag_grid.add_child(_bag_slot("", false))
+-	for _i in range(cap, BAG_CAP_MAX):
+-		var locked := _bag_slot("", false, "locked", 0, BAG_SLOT, true)
+-		locked.pressed.connect(_on_locked_slot_pressed)
+-		_bag_grid.add_child(locked)
+-	var counts_v = _inventory.get("counts") if _inventory != null else null
+-	var kinds := 0
+-	if counts_v is Dictionary:
+-		kinds = (counts_v as Dictionary).size()
+-	_bag_count.text = "背包  %d / %d 件 · %d 种" % [_bag_total(), _bag_capacity(), kinds]
+-
+-func _locked_need_text() -> String:
+-	var cap := _bag_capacity()
+-	if cap < BAG_CAP_SMALL:
+-		return "需要行囊 +%d 格" % (BAG_CAP_SMALL - cap)
+-	if cap < BAG_CAP_BIG:
+-		return "需要大行囊 +%d 格" % (BAG_CAP_BIG - cap)
+-	return "容量已满"
+-
+-func _locked_tip() -> String:
+-	return "未解锁 · " + _locked_need_text()
+-
+-func _on_locked_slot_pressed() -> void:
+-	_flash_note("锁定格 · " + _locked_need_text())
+-
+-func _cat_counts() -> Dictionary:
+-	var out := {"all": 0, "material": 0, "food": 0, "container": 0}
+-	if _inventory == null:
+-		return out
+-	for id in ItemDB.ORDER:
+-		var cat := ItemDB.category(String(id))
+-		if cat == "tool" or cat == "armor":
++	var cid := ItemDB.canonical(id)
++	# 工具 / 护甲不在材料视图里：选中它们时把筛选切到对应那一栏，格子上才有落点。
++	var cat := ItemDB.category(cid)
++	var target := _bag_filter
++	if cat == "tool":
++		target = "tool"
++	elif cat == "armor":
++		target = "armor"
++	elif _bag_filter == "tool" or _bag_filter == "armor":
++		target = "all"
++	if target != _bag_filter:
++		_bag_filter = target
++		_refresh_filters()
++	if not _visible_items().has(cid):
++		_bag_filter = "all"
++		_refresh_filters()
++	_selected_item = cid
++	_selected_slot = ""
++	_refresh_belt()
++	_rebuild_grid()
++	_render_detail()
++
++func set_filter(cat: String) -> void:
++	_bag_filter = cat
++	_selected_item = ""
++	_selected_slot = ""
++	_refresh_belt()
++	_refresh_filters()
++	_rebuild_grid()
++	_render_detail()
++
++func _on_filter_pressed(cat: String) -> void:
++	set_filter(cat)
++
++func _refresh_filters() -> void:
++	var counts := _filter_counts()
++	for c in BAG_CATS:
++		var id := String(c["id"])
++		var b: Button = _filter_chips.get(id, null)
++		if b == null:
+ 			continue
+-		var k := int(_inventory.call("count_of", String(id)))
+-		out["all"] = int(out["all"]) + k
+-		if out.has(cat):
+-			out[cat] = int(out[cat]) + k
+-	return out
+-
+-func _rebuild_bag_tabs() -> void:
+-	var counts := _cat_counts()
+-	for id in _bag_tabs:
+-		var d: Dictionary = _bag_tabs[id]
+-		var on: bool = String(id) == _bag_filter
+-		var b: Button = d["btn"]
+-		var label := ""
+-		for c in BAG_CATS:
+-			if String(c["id"]) == String(id):
+-				label = String(c["name"])
+-				break
+-		b.text = "%s %d" % [label, int(counts.get(String(id), 0))]
+-		_style_filter(b, on)
++		b.text = "%s %d" % [String(c["name"]), int(counts.get(id, 0))]
++		_style_filter(b, id == _bag_filter)
+ 
+ func _style_filter(b: Button, on: bool) -> void:
+ 	var normal: StyleBoxFlat
+@@ -928,105 +872,129 @@ func _style_filter(b: Button, on: bool) -> void:
+ 	b.add_theme_stylebox_override("normal", normal)
+ 	b.add_theme_stylebox_override("hover", hover)
+ 	b.add_theme_stylebox_override("pressed", normal)
+-	b.add_theme_color_override("font_color", UITheme.GOLD if on else UITheme.MUTED)
++	b.add_theme_color_override("font_color", UITheme.BRASS if on else UITheme.MUTED)
+ 	b.add_theme_color_override("font_hover_color", UITheme.TEXT)
+-	b.add_theme_color_override("font_pressed_color", UITheme.GOLD)
++	b.add_theme_color_override("font_pressed_color", UITheme.BRASS)
+ 
+-func _on_bag_filter(cat: String) -> void:
+-	_bag_filter = cat
+-	_bag_selected = ""
+-	_bag_picked_id = ""
+-	_bag_picked_ord = 0
+-	_detail.visible = false
+-	_rebuild_bag_tabs()
+-	_rebuild_bag()
+-
+-func _select_bag_item(id: String, index: int = -1) -> void:
+-	var cid := ItemDB.canonical(id)
+-	_bag_selected = cid
+-	_bag_picked_id = cid
+-	_bag_picked_ord = 0
+-	if index > 0:
+-		var items := _bag_items()
+-		var upto := mini(index, items.size())
+-		for j in upto:
+-			if ItemDB.canonical(String(items[j])) == cid:
+-				_bag_picked_ord += 1
+-	_rebuild_bag()
+-	_refresh_bag_detail()
+-
+-## 详情：点谁就在谁的旁边浮出一张卡；没有选中就不占任何位置。
+-func _refresh_bag_detail() -> void:
+-	if _detail == null:
+-		return
+-	if _bag_selected == "" or not _bag_open:
+-		_detail.visible = false
++# ---------------------------------------------------------------- 背包数据（只读现有层）
++func _bag_total() -> int:
++	if _inventory == null:
++		return 0
++	return int(_inventory.call("total"))
++
++func _bag_capacity() -> int:
++	var cap := 0
++	if _inventory != null:
++		cap = int(_inventory.get("capacity"))
++	if cap <= 0 and _tools != null and _tools.has_method("bag_capacity"):
++		cap = int(_tools.call("bag_capacity"))
++	return maxi(0, cap)
++
++## 当前筛选下要摆进 45 格的 id 列表：材料/食物/容器看 inventory；
++## 护甲/工具看 tools 的已拥有（这两类本来就不占背包格，切到对应筛选才出现）。
++func _visible_items() -> Array:
++	var out: Array = []
++	for id_v in ItemDB.ORDER:
++		var id := String(id_v)
++		var cat := ItemDB.category(id)
++		if _bag_filter == "armor":
++			if cat == "armor" and _owned(id):
++				out.append(id)
++			continue
++		if _bag_filter == "tool":
++			if cat == "tool" and _owned(id):
++				out.append(id)
++			continue
++		if cat == "tool" or cat == "armor" or cat == "building":
++			continue
++		if _bag_filter != "all" and cat != _bag_filter:
++			continue
++		if _inventory == null:
++			continue
++		var k := int(_inventory.call("count_of", id))
++		for _i in k:
++			out.append(id)
++	return out
++
++func _filter_counts() -> Dictionary:
++	var out := {"all": 0, "armor": 0, "material": 0, "tool": 0}
++	for id_v in ItemDB.ORDER:
++		var id := String(id_v)
++		var cat := ItemDB.category(id)
++		if cat == "armor":
++			if _owned(id):
++				out["armor"] = int(out["armor"]) + 1
++			continue
++		if cat == "tool":
++			if _owned(id):
++				out["tool"] = int(out["tool"]) + 1
++			continue
++		if cat == "building":
++			continue
++		var k := 0
++		if _inventory != null:
++			k = int(_inventory.call("count_of", id))
++		out["all"] = int(out["all"]) + k
++		if cat == "material":
++			out["material"] = int(out["material"]) + k
++	return out
++
++func _owned(id: String) -> bool:
++	if _tools == null or not _tools.has_method("has_tool"):
++		return false
++	return bool(_tools.call("has_tool", id))
++
++func _rebuild_grid() -> void:
++	if _grid == null:
+ 		return
+-	var id := _bag_selected
+-	var d := ItemDB.get_item(id)
+-	var cat := ItemDB.category(id)
+-	var owned := ItemDB.is_owned(id, _inventory, _tools)
+-	UIWidgets.set_icon(_det_icon, id, Vector2(56, 56))
+-	_det_icon.modulate = Color.WHITE if owned else Color(1, 1, 1, 0.55)
+-	_det_name.text = String(d.get("name", id))
+-	var held := int(_inventory.call("count_of", id)) if _inventory != null else 0
+-	if cat == "tool" or cat == "armor":
+-		held = 1 if owned else 0
+-	if held > 0:
+-		_det_cat.text = "%s · 持有 %d 件" % [ItemDB.category_name(cat), held]
+-	else:
+-		_det_cat.text = "%s · 未获得" % ItemDB.category_name(cat)
+-	# 详情只回答「这东西能干嘛」；风味描述留给图鉴。
+-	_det_desc.text = String(d.get("use", d.get("desc", "")))
+-	if cat == "tool":
+-		var eq := String(_tools.get("equipped")) if _tools != null else ""
+-		if eq == id:
+-			_det_action.text = "已在手上"
+-		elif owned:
+-			_det_action.text = "2/3/4/5 切到手上"
+-		else:
+-			_det_action.text = "未制作 · 工作台可做"
+-	elif cat == "food":
+-		_det_action.text = "右键食用" if owned else "未获得"
+-	elif cat == "armor":
+-		_det_action.text = "自动穿着 · 取护甲最高" if owned else "未制作 · 工作台可做"
+-	elif cat == "container":
+-		_det_action.text = "随身道具 · 不占装备位" if owned else "未获得"
+-	else:
+-		_det_action.text = "用于合成" if owned else "未获得"
+-	_place_detail()
+-	_detail.visible = true
+-
+-## 详情位置：钉在网格右侧那条空栏里，纵向按抽屉顶沿～画布下沿夹住。
+-## 不跟着格子跑，是因为网格只有 536 宽、右边天然空出一栏，卡放这儿不挡任何格子。
+-func _place_detail() -> void:
+-	var x := _bag_grid.position.x + BAG_GRID_W + 24.0
+-	if x + DETAIL_W > 1240.0 - 16.0:
+-		x = 24.0
+-	var top := _drawer.position.y + _bag_grid.position.y
+-	var y := top + (BAG_GRID_H - DETAIL_H) * 0.5
+-	y = clampf(y, top, 720.0 - DETAIL_H - 16.0)
+-	_detail.position = Vector2(x, y)
++	for c in _grid.get_children():
++		_grid.remove_child(c)
++		c.queue_free()
++	var items := _visible_items()
++	var cap := mini(_bag_capacity(), BAG_CAP_MAX)
++	var limit := mini(items.size(), BAG_CAP_MAX)
++	for i in limit:
++		var id := String(items[i])
++		var sel := _selected_item != "" and ItemDB.canonical(id) == _selected_item
++		var b := _bag_slot(id, sel, "normal", BAG_SLOT)
++		b.pressed.connect(_on_cell_pressed.bind(id))
++		_grid.add_child(b)
++	for i in range(limit, BAG_CAP_MAX):
++		var locked := (_bag_filter == "all" or _bag_filter == "material") and i >= cap
++		var cell := _bag_slot("", false, "locked" if locked else "empty", BAG_SLOT)
++		if locked:
++			cell.pressed.connect(_on_locked_pressed)
++		_grid.add_child(cell)
++
++func _on_cell_pressed(id: String) -> void:
++	select_item(id)
++
++func _on_locked_pressed() -> void:
++	_flash_note("锁定格 · " + _locked_need_text())
++
++func _locked_need_text() -> String:
++	var cap := _bag_capacity()
++	if cap < BAG_CAP_SMALL:
++		return "需要行囊 +%d 格" % (BAG_CAP_SMALL - cap)
++	if cap < BAG_CAP_BIG:
++		return "需要大行囊 +%d 格" % (BAG_CAP_BIG - cap)
++	return "容量已满"
+ 
+ # ---------------------------------------------------------------- 格子
+-## 背包小格（68 px）：暖纸底 + 细边 + 图标柔光 + 数量角标 + 手上黄铜边。
+-func _bag_slot(id: String, selected: bool, state := "normal", count := 0,
+-		cell := BAG_SLOT, locked := false) -> Button:
++func _bag_slot(id: String, selected: bool, state := "normal", cell := BAG_SLOT) -> Button:
+ 	var b := Button.new()
+ 	b.custom_minimum_size = Vector2(cell, cell)
+-	b.size = b.custom_minimum_size
+-	b.mouse_filter = Control.MOUSE_FILTER_STOP
++	b.size = Vector2(cell, cell)
+ 	b.focus_mode = Control.FOCUS_NONE
+-	_style_slot(b, selected, state, id == "", locked)
+-	if id == "" and not locked:
+-		b.disabled = true
+-		b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-		b.set_meta(&"item_id", "")
+-		return b
+-	if locked:
+-		# 未解锁格保留鼠标：hover 给 tooltip，点击给一行“还差几格”的反馈。
+-		_add_lock_mark(b, cell)
+-		b.tooltip_text = _locked_tip()
++	_style_slot(b, selected, state, id == "")
++	if id == "":
++		if state == "locked":
++			_add_lock_mark(b, cell)
++			b.tooltip_text = "未解锁 · " + _locked_need_text()
++			b.mouse_filter = Control.MOUSE_FILTER_PASS
++		else:
++			b.disabled = true
++			b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ 		b.set_meta(&"item_id", "")
+ 		return b
+ 	var glow := TextureRect.new()
+@@ -1040,25 +1008,23 @@ func _bag_slot(id: String, selected: bool, state := "normal", count := 0,
+ 	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+ 	glow.material = mat
+ 	b.add_child(glow)
+-
+-	# 统一取图入口：有 PNG 用 PNG，没有就走 ItemIcon 兜底。
+ 	var ic := UIWidgets.icon_node(id, Vector2(cell - 14, cell - 14))
+ 	ic.position = Vector2(7, 7)
+-	ic.modulate = Color(1, 1, 1, 0.55) if state == "unmade" else Color.WHITE
+ 	b.add_child(ic)
+-	if count > 1:
+-		var cnt := UITheme.make_label(str(count), UITheme.FS_TINY, UITheme.GOLD, true)
+-		cnt.position = Vector2(cell - 28, cell - 22)
+-		cnt.size = Vector2(24, 18)
++	var k := 1
++	if _inventory != null and ItemDB.category(id) != "armor" and ItemDB.category(id) != "tool":
++		k = int(_inventory.call("count_of", id))
++	if k > 1:
++		var cnt := UITheme.make_label(str(k), UITheme.FS_TINY, UITheme.BRASS, true)
++		cnt.position = Vector2(cell - 26, cell - 20)
++		cnt.size = Vector2(22, 18)
+ 		cnt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+-		cnt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ 		b.add_child(cnt)
+ 	b.set_meta(&"item_id", ItemDB.canonical(id))
+ 	b.tooltip_text = ItemDB.item_name(id)
+ 	return b
+ 
+-## 未解锁位的记号：中心一个极淡的「+」，提示这里可以随行囊扩容长出来。
+-## parent 用 Node：背包锁定格贴在按钮上，feet 空槽贴在图标座上（每次刷新重建，不累积）。
++## 未解锁位的记号：中心一个极淡的「+」。
+ func _add_lock_mark(b: Node, cell: float) -> void:
+ 	var h := ColorRect.new()
+ 	h.position = Vector2(cell * 0.5 - 5.0, cell * 0.5)
+@@ -1073,28 +1039,23 @@ func _add_lock_mark(b: Node, cell: float) -> void:
+ 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ 	b.add_child(v)
+ 
+-## 格子四态：选中 = 金色全框 + 提亮底；在手 = 3 px 左侧铜条；
+-## 普通 = 暖底 + 1 px 细边；空 = 压暗 + 更淡的边；locked = 再压暗。
+-func _style_slot(b: Button, selected: bool, state: String, empty: bool,
+-		locked: bool = false) -> void:
+-	var base := UITheme.SLOT_BG_WARM
++func _style_slot(b: Button, selected: bool, state: String, empty: bool) -> void:
++	var base := UITheme.PAPER_2
+ 	var normal: StyleBoxFlat
+ 	var hover: StyleBoxFlat
+-	if locked:
++	if state == "locked":
+ 		normal = UITheme.flat(UITheme.PAPER_3, Color(0.145, 0.118, 0.082, 0.10), 0, 1)
+ 		hover = normal
+ 	elif empty:
+ 		normal = UITheme.flat(UITheme.PAPER_2, Color(0.145, 0.118, 0.082, 0.16), 0, 1)
+-		hover = normal
++		hover = UITheme.flat(UITheme.PAPER_3, Color(0.145, 0.118, 0.082, 0.16), 0, 1)
+ 	elif selected:
+-		normal = UITheme.flat(base, Color(UITheme.BRASS.r, UITheme.BRASS.g, UITheme.BRASS.b, 0.92), 0, 2)
++		normal = UITheme.flat(base, UITheme.BRASS, 0, 2)
+ 		hover = UITheme.flat(base.darkened(0.03), UITheme.BRASS, 0, 2)
+-	elif state == "equipped":
+-		normal = UITheme.edged(base, UITheme.BRASS, "left", 3)
+-		hover = UITheme.flat(base.darkened(0.03), Color(UITheme.BRASS.r, UITheme.BRASS.g, UITheme.BRASS.b, 0.45), 0, 1)
+ 	else:
+ 		normal = UITheme.flat(base, Color(0.145, 0.118, 0.082, 0.16), 0, 1)
+-		hover = UITheme.flat(base.darkened(0.03), Color(UITheme.BRASS.r, UITheme.BRASS.g, UITheme.BRASS.b, 0.45), 0, 1)
++		hover = UITheme.flat(base.darkened(0.03),
++				Color(UITheme.BRASS.r, UITheme.BRASS.g, UITheme.BRASS.b, 0.45), 0, 1)
+ 	for sb in [normal, hover]:
+ 		(sb as StyleBoxFlat).content_margin_left = 0.0
+ 		(sb as StyleBoxFlat).content_margin_right = 0.0
+@@ -1105,252 +1066,464 @@ func _style_slot(b: Button, selected: bool, state: String, empty: bool,
+ 	b.add_theme_stylebox_override("pressed", hover)
+ 	b.add_theme_stylebox_override("disabled", normal)
+ 
+-## 图标柔光：一张径向暖白渐变，ADD 叠在格子底上，把深色木头/燧石从纸面里托出来。
+-static func _slot_glow() -> GradientTexture2D:
+-	if _slot_glow_tex != null:
+-		return _slot_glow_tex
+-	var g := Gradient.new()
+-	g.set_color(0, Color(1.0, 0.94, 0.82, 0.22))
+-	g.set_color(1, Color(1.0, 0.94, 0.82, 0.0))
+-	var t := GradientTexture2D.new()
+-	t.gradient = g
+-	t.fill = GradientTexture2D.FILL_RADIAL
+-	t.fill_from = Vector2(0.5, 0.5)
+-	t.fill_to = Vector2(1.0, 1.0)
+-	t.width = 64
+-	t.height = 64
+-	_slot_glow_tex = t
+-	return t
+-
+-func _bar_style(bg: Color, edge: Color) -> StyleBoxFlat:
+-	var sb := UITheme.flat(bg, Color(0, 0, 0, 0), 0, 0)
+-	sb.border_color = edge
+-	sb.border_width_top = 2
+-	sb.content_margin_left = 0.0
+-	sb.content_margin_right = 0.0
+-	sb.content_margin_top = 0.0
+-	sb.content_margin_bottom = 0.0
+-	return sb
+-
+-# ---------------------------------------------------------------- 提示
+-func _flash_note(text: String) -> void:
+-	if _note == null:
++# ---------------------------------------------------------------- 详情栏
++## 一块面板两种内容：选中物品 = 物品详情（工具带真实装备/卸下按钮）；
++## 选中装备槽 = 当前 vs 同类候选（护甲值 + 套装档差异）。
++func _render_detail() -> void:
++	if _detail_body == null:
+ 		return
+-	# 闭合态贴在快捷栏上沿（584），展开态落在缩下去的人与横排状态卡之间（300）。
+-	_note.position.y = 300.0 if _bag_open else 584.0
+-	_note.text = text
+-	if _note_timer != null:
+-		_note_timer.start()
++	for c in _detail_body.get_children():
++		_detail_body.remove_child(c)
++		c.queue_free()
++	if _selected_slot != "":
++		_render_slot_detail(_selected_slot)
++	elif _selected_item != "":
++		_render_item_detail(_selected_item)
++	else:
++		_render_placeholder()
+ 
+-func _clear_note() -> void:
+-	if _note != null:
+-		_note.text = ""
++func _render_placeholder() -> void:
++	UITheme.place_label(_detail_body, "背包", Vector2(20, 16), Vector2(240, 24), 20,
++			UITheme.TEXT)
++	UITheme.place_label(_detail_body, "点格子看物品 · 点上面装备槽看同类候选",
++			Vector2(20, 46), Vector2(496, 20), 13, UITheme.MUTED)
++	UITheme.make_rule(_detail_body, Vector2(20, 80), Vector2(496, 1), UITheme.RULE_INK)
++	UITheme.place_label(_detail_body, "护甲按护甲值自动穿着最高那一件；",
++			Vector2(20, 96), Vector2(496, 20), 13, UITheme.NOTE)
++	UITheme.place_label(_detail_body, "同档七位齐全才吃套装加成。",
++			Vector2(20, 118), Vector2(496, 20), 13, UITheme.NOTE)
++
++func _render_item_detail(id: String) -> void:
++	var d := ItemDB.get_item(id)
++	var cat := ItemDB.category(id)
++	UIWidgets.set_icon(_add_box(Vector2(20, 18), Vector2(72, 72)), id, Vector2(72, 72))
++	UITheme.place_label(_detail_body, String(d.get("name", id)), Vector2(104, 14),
++			Vector2(410, 28), 22, UITheme.TEXT)
++	var held := 0
++	if cat == "tool" or cat == "armor":
++		held = 1 if _owned(id) else 0
++	elif _inventory != null:
++		held = int(_inventory.call("count_of", id))
++	UITheme.place_label(_detail_body, "%s · 持有 %d 件" % [ItemDB.category_name(cat), held],
++			Vector2(104, 44), Vector2(410, 20), 13, UITheme.MUTED)
++	UITheme.make_rule(_detail_body, Vector2(20, 100), Vector2(496, 1), UITheme.RULE_INK)
++	UITheme.place_label(_detail_body, "用途", Vector2(20, 112), Vector2(60, 18), 13,
++			UITheme.MUTED)
++	var use := String(d.get("use", d.get("desc", "")))
++	var desc := UITheme.place_label(_detail_body, use, Vector2(20, 134),
++			Vector2(496, 74), 16, UITheme.INK_SOFT)
++	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+ 
+-func _wire_tool_notice() -> void:
+-	if _tools == null or not _tools.has_signal(&"notice"):
+-		return
+-	if not _tools.is_connected(&"notice", _on_tool_notice):
+-		_tools.connect(&"notice", _on_tool_notice)
++	var y := 224.0
++	if cat == "tool":
++		var td: Dictionary = _tools.call("tool_def", id) if _tools != null else {}
++		var eq := String(_tools.get("equipped")) if _tools != null else ""
++		var stats := "伤害 %.1f" % float(td.get("damage", 1.0))
++		if td.has("mine"):
++			stats += " · 采矿 %.1f×" % float(td.get("mine", 0.0))
++		if td.has("chop"):
++			stats += " · 砍树 %.1f×" % float(td.get("chop", 0.0))
++		UITheme.place_label(_detail_body, stats, Vector2(20, y), Vector2(496, 20), 13,
++				UITheme.NOTE)
++		y += 28.0
++		if eq == id:
++			_action_button("卸下", Vector2(20, y), _on_tool_action.bind(id, false))
++			UITheme.place_label(_detail_body, "当前在手上 · 点击换回空手", Vector2(196, y + 8),
++					Vector2(320, 20), 13, UITheme.MUTED)
++		else:
++			_action_button("装备", Vector2(20, y), _on_tool_action.bind(id, true))
++			UITheme.place_label(_detail_body, "点击换到手上（真实 equip）", Vector2(196, y + 8),
++					Vector2(320, 20), 13, UITheme.MUTED)
++	elif cat == "armor":
++		var slot := String(_slot_of(id))
++		UITheme.place_label(_detail_body, "护甲值 %.1f · %s" % [_armor_value(id), _tier_name(id)],
++				Vector2(20, y), Vector2(496, 20), 16, UITheme.INK_SOFT)
++		UITheme.place_label(_detail_body, "拥有即自动穿着最高档，不能手动卸下；",
++				Vector2(20, y + 28), Vector2(496, 20), 13, UITheme.NOTE)
++		UITheme.place_label(_detail_body, "点上面「%s」位可看同类候选对比。" % String(SLOT_NAMES.get(slot, slot)),
++				Vector2(20, y + 50), Vector2(496, 20), 13, UITheme.NOTE)
++	else:
++		var line := "用于合成" if cat == "material" else "随身道具 · 不占装备位"
++		if cat == "food":
++			line = "可食用 · 恢复饱食"
++		UITheme.place_label(_detail_body, line, Vector2(20, y), Vector2(496, 20), 16,
++				UITheme.INK_SOFT)
++	UITheme.make_rule(_detail_body, Vector2(20, 330), Vector2(496, 1), UITheme.HAIRLINE)
++	UITheme.place_label(_detail_body, "背包用量", Vector2(20, 342), Vector2(160, 18), 13,
++			UITheme.MUTED)
++	UITheme.place_label(_detail_body, "%d / %d 格" % [_bag_total(), _bag_capacity()],
++			Vector2(20, 362), Vector2(240, 22), 16, UITheme.TEXT)
++	var used := maxf(0.0, float(_bag_total()))
++	var cap := maxf(1.0, float(_bag_capacity()))
++	var used_w := 496.0 * clampf(used / cap, 0.0, 1.0)
++	var track := Panel.new()
++	track.position = Vector2(20, 392)
++	track.size = Vector2(496, 4)
++	track.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	track.add_theme_stylebox_override("panel", UITheme.track_style())
++	_detail_body.add_child(track)
++	var fill := Panel.new()
++	fill.position = Vector2.ZERO
++	fill.size = Vector2(used_w, 4)
++	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	fill.add_theme_stylebox_override("panel",
++			_bar_style(UITheme.BRASS, Color(0.706, 0.529, 0.220, 0.55)))
++	track.add_child(fill)
++	UITheme.make_rule(_detail_body, Vector2(20, 430), Vector2(496, 1), UITheme.HAIRLINE)
++	UITheme.place_label(_detail_body, "工具可在本页直接装备 / 卸下；护甲按护甲值自动穿最高档。",
++			Vector2(20, 442), Vector2(496, 20), 13, UITheme.NOTE)
++
++func _render_slot_detail(slot: String) -> void:
++	var cur := ""
++	if _tools != null and _tools.has_method("armor_piece"):
++		cur = String(_tools.call("armor_piece", slot))
++	var slot_name := String(SLOT_NAMES.get(slot, slot))
++	UITheme.place_label(_detail_body, "%s部位" % slot_name, Vector2(20, 14),
++			Vector2(240, 26), 20, UITheme.TEXT)
++	UITheme.place_label(_detail_body, "七位护甲之一 · 自动穿最高档", Vector2(20, 44),
++			Vector2(420, 20), 13, UITheme.MUTED)
++	UITheme.make_rule(_detail_body, Vector2(20, 76), Vector2(496, 1), UITheme.RULE_INK)
++
++	# 当前
++	UITheme.place_label(_detail_body, "当前", Vector2(20, 88), Vector2(60, 18), 13,
++			UITheme.MUTED)
++	if cur == "":
++		# 空位用该部位自己的程序剪影，跟装备带里那格是同一个符号。
++		var box := _armor_icon(String(ARMOR_TPL.get(slot, "generic")), "", 44.0, 2.0)
++		box.position = Vector2(20, 106)
++		_detail_body.add_child(box)
++		UITheme.place_label(_detail_body, "空置 · 未装备", Vector2(74, 108),
++				Vector2(300, 26), 18, UITheme.MUTED)
++		UITheme.place_label(_detail_body, "做一件%s位护甲就会自动穿上" % slot_name,
++				Vector2(74, 136), Vector2(420, 20), 13, UITheme.NOTE)
++	else:
++		UIWidgets.set_icon(_add_box(Vector2(20, 106), Vector2(44, 44)), cur, Vector2(44, 44))
++		UITheme.place_label(_detail_body, ItemDB.item_name(cur), Vector2(74, 104),
++				Vector2(300, 26), 18, UITheme.TEXT)
++		UITheme.place_label(_detail_body, "%s · 护甲 %.1f" % [_tier_name(cur), _armor_value(cur)],
++				Vector2(74, 132), Vector2(300, 20), 13, UITheme.NOTE)
++		UITheme.place_label(_detail_body, "%.1f" % _armor_value(cur), Vector2(452, 104),
++				Vector2(64, 30), 24, UITheme.BRASS, false, HORIZONTAL_ALIGNMENT_RIGHT)
++
++	UITheme.make_rule(_detail_body, Vector2(20, 166), Vector2(496, 1), UITheme.RULE_INK)
++	var cands := _armor_candidates(slot, cur)
++	UITheme.place_label(_detail_body, "同类候选", Vector2(20, 178), Vector2(160, 18), 13,
++			UITheme.MUTED)
++	UITheme.place_label(_detail_body, "已拥有 %d 件" % (cands.size() + (0 if cur == "" else 1)),
++			Vector2(396, 178), Vector2(120, 18), 13, UITheme.NOTE, false,
++			HORIZONTAL_ALIGNMENT_RIGHT)
++	var y := 206.0
++	if cands.is_empty():
++		UITheme.place_label(_detail_body, "这一位还没有可比较的备件。", Vector2(20, 206),
++				Vector2(496, 20), 13, UITheme.NOTE)
++		y = 232.0
++	else:
++		for id_v in cands:
++			_row_candidate(String(id_v), cur, slot, y)
++			y += 46.0
++	# 套装差异说明
++	var set_name := _current_set_name()
++	var bonus := _current_set_bonus()
++	var line := "当前套装：%s" % set_name
++	if bonus > 0.0:
++		line += "（+%.1f 护甲）" % bonus
++	else:
++		line += "（未成套 · 无加成）"
++	UITheme.place_label(_detail_body, line, Vector2(20, y + 8), Vector2(496, 20), 13,
++			UITheme.NOTE)
++	UITheme.place_label(_detail_body, "候选档位不同 → 换后套装变混搭，加成归零。",
++			Vector2(20, y + 30), Vector2(496, 20), 13, UITheme.NOTE)
++	var oy := y + 64.0
++	if oy + 148.0 <= 492.0:
++		_slot_overview(oy, slot)
++
++## 七位一览：两列四行，每行「部位 / 当前那件 / 护甲值」，选中位用黄铜。
++func _slot_overview(y0: float, active: String) -> void:
++	UITheme.place_label(_detail_body, "七位一览", Vector2(20, y0), Vector2(160, 18), 13,
++			UITheme.MUTED)
++	UITheme.make_rule(_detail_body, Vector2(20, y0 + 18), Vector2(496, 1), UITheme.HAIRLINE)
++	for i in ARMOR_ORDER.size():
++		var slot := String(ARMOR_ORDER[i])
++		var col := i % 2
++		var row := i / 2
++		var x := 20.0 + float(col) * 250.0
++		var y := y0 + 28.0 + float(row) * 30.0
++		var id := ""
++		if _tools != null and _tools.has_method("armor_piece"):
++			id = String(_tools.call("armor_piece", slot))
++		var on := slot == active
++		UITheme.place_label(_detail_body, String(SLOT_NAMES.get(slot, slot)), Vector2(x, y),
++				Vector2(24, 18), 13, UITheme.BRASS if on else UITheme.MUTED)
++		UITheme.place_label(_detail_body, "空置" if id == "" else ItemDB.item_name(id),
++				Vector2(x + 28, y), Vector2(180, 18), 13,
++				UITheme.BRASS if on else (UITheme.NOTE if id == "" else UITheme.INK_SOFT))
++		UITheme.place_label(_detail_body, "%.1f" % _armor_value(id), Vector2(x + 180, y),
++				Vector2(56, 18), 13, UITheme.INK_SOFT, false, HORIZONTAL_ALIGNMENT_RIGHT)
++
++## 一行候选：图标 + 名称 + 档位/换后套装 + 护甲值 + 与当前的差。
++func _row_candidate(id: String, cur: String, slot: String, y: float) -> void:
++	UITheme.make_rule(_detail_body, Vector2(20, y - 6), Vector2(496, 1), UITheme.HAIRLINE)
++	UIWidgets.set_icon(_add_box(Vector2(20, y), Vector2(36, 36)), id, Vector2(36, 36))
++	UITheme.place_label(_detail_body, ItemDB.item_name(id), Vector2(66, y + 1),
++			Vector2(200, 20), 16, UITheme.TEXT)
++	var after := _set_after(slot, id)
++	UITheme.place_label(_detail_body, "%s · 换后 %s" % [_tier_name(id), after],
++			Vector2(66, y + 22), Vector2(280, 18), 13, UITheme.MUTED)
++	var av := _armor_value(id)
++	UITheme.place_label(_detail_body, "%.1f" % av, Vector2(360, y + 2), Vector2(60, 24),
++			18, UITheme.INK_SOFT, false, HORIZONTAL_ALIGNMENT_RIGHT)
++	var delta := ""
++	if cur != "":
++		var diff := av - _armor_value(cur)
++		if absf(diff) < 0.05:
++			delta = "与当前同值"
++		else:
++			delta = "%s%.1f" % ["−" if diff < 0.0 else "+", absf(diff)]
++	UITheme.place_label(_detail_body, delta, Vector2(424, y + 6), Vector2(92, 18), 13,
++			UITheme.NOTE, false, HORIZONTAL_ALIGNMENT_RIGHT)
+ 
+-func _on_tool_notice(text: String) -> void:
+-	if not visible:
++## 假设把 slot 换成 id 之后的套装名：七位同档 → 「草编套」，否则「混搭」。
++func _set_after(slot: String, id: String) -> String:
++	var tiers := {}
++	var worn := 0
++	for s in ARMOR_ORDER:
++		var pid := ""
++		if s == slot:
++			pid = id
++		elif _tools != null and _tools.has_method("armor_piece"):
++			pid = String(_tools.call("armor_piece", s))
++		if pid != "":
++			worn += 1
++			tiers[String(pid).split("_")[0]] = true
++	if worn == 0:
++		return "未成套"
++	if tiers.size() == 1:
++		return "%s套" % String(ARMOR_SET_NAMES.get(String(tiers.keys()[0]), ""))
++	return "混搭"
++
++func _add_box(pos: Vector2, size: Vector2) -> Control:
++	var c := Control.new()
++	c.position = pos
++	c.size = size
++	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	_detail_body.add_child(c)
++	return c
++
++func _action_button(text: String, pos: Vector2, cb: Callable) -> void:
++	var b := UITheme.make_button(text, 16)
++	b.position = pos
++	b.size = Vector2(160, 34)
++	b.custom_minimum_size = Vector2(160, 34)
++	b.alignment = HORIZONTAL_ALIGNMENT_CENTER
++	b.add_theme_stylebox_override("normal",
++			UITheme.flat(UITheme.PAPER_2, UITheme.BRASS, UITheme.RADIUS_SM, 2))
++	b.add_theme_stylebox_override("hover",
++			UITheme.flat(UITheme.PRESS_BG, UITheme.BRASS, UITheme.RADIUS_SM, 2))
++	b.add_theme_color_override("font_color", UITheme.BRASS)
++	b.pressed.connect(cb)
++	_detail_body.add_child(b)
++
++func _on_tool_action(id: String, equip_it: bool) -> void:
++	if _tools == null or not _tools.has_method("equip"):
+ 		return
+-	_flash_note(text)
++	_tools.call("equip", id if equip_it else "")
++	if equip_it:
++		_flash_note("换到手上：%s" % ItemDB.item_name(id))
++	else:
++		_flash_note("已空手")
++	refresh()
++
++# ---------------------------------------------------------------- 护甲数据
++func _slot_of(id: String) -> String:
++	if _tools != null and _tools.has_method("tool_def"):
++		var d: Dictionary = _tools.call("tool_def", id)
++		return String(d.get("slot", ""))
++	return ""
++
++func _armor_value(id: String) -> float:
++	if id == "" or _tools == null or not _tools.has_method("tool_def"):
++		return 0.0
++	var d: Dictionary = _tools.call("tool_def", id)
++	return float(d.get("armor", 0.0))
++
++func _tier_name(id: String) -> String:
++	var t := String(id).split("_")[0]
++	return String(ARMOR_SET_NAMES.get(t, t))
++
++## 同一部位已拥有、且不是当前这件：按护甲值从高到低。
++func _armor_candidates(slot: String, current: String) -> Array:
++	var out: Array = []
++	for id_v in ItemDB.ORDER:
++		var id := String(id_v)
++		if ItemDB.category(id) != "armor":
++			continue
++		if id == current or not _owned(id):
++			continue
++		if _slot_of(id) != slot:
++			continue
++		out.append(id)
++	out.sort_custom(func(a, b): return _armor_value(String(a)) > _armor_value(String(b)))
++	return out
++
++func _current_set_name() -> String:
++	var tiers := {}
++	var worn := 0
++	for slot in ARMOR_ORDER:
++		var id := ""
++		if _tools != null and _tools.has_method("armor_piece"):
++			id = String(_tools.call("armor_piece", slot))
++		if id != "":
++			worn += 1
++			tiers[String(id).split("_")[0]] = true
++	if worn == 0:
++		return "未成套"
++	if tiers.size() == 1:
++		return "%s套" % String(ARMOR_SET_NAMES.get(String(tiers.keys()[0]), ""))
++	return "混搭"
++
++func _current_set_bonus() -> float:
++	if not _is_full_set():
++		return 0.0
++	if _tools != null and _tools.has_method("armor_set_bonus"):
++		return float(_tools.call("armor_set_bonus"))
++	return 0.0
++
++## 七位同档（含旧档六位 + 缺鞋的兼容）才算整套；「未成套 / 混搭」都不是。
++func _is_full_set() -> bool:
++	var name := _current_set_name()
++	return name != "未成套" and name != "混搭" and name.ends_with("套")
+ 
+ # ---------------------------------------------------------------- 刷新
+ func refresh_stats() -> void:
+ 	_refresh_stats()
+ 
+ func refresh() -> void:
+-	if _hp_value == null or _bag_grid == null:
++	if _armor_total == null or _grid == null:
+ 		return
+ 	_tools = _menu.get_tools()
+ 	_inventory = _menu.get_inventory()
+ 	_survival = _menu.get_survival()
+ 	_wire_tool_notice()
+-	_refresh_equipment()
++	_refresh_armor()
+ 	_refresh_hotbar()
+-	_refresh_bag_capacity()
+-	_refresh_bag_slot()
+-	_rebuild_bag_tabs()
+-	_rebuild_bag()
+-	_refresh_bag_detail()
++	_refresh_pack_blocks()
++	_refresh_filters()
++	_rebuild_grid()
+ 	_refresh_stats()
++	_render_detail()
+ 
+-## 状态栏刷新（0.12s 轮询与外部手动刷新共用）
+ func _refresh_stats() -> void:
+ 	if _hp_value == null or _survival == null:
+ 		return
+ 	var hp := clampf(float(_survival.get("hp")), 0.0, STAT_MAX)
+ 	var hu := clampf(float(_survival.get("hunger")), 0.0, STAT_MAX)
+ 	var th := clampf(float(_survival.get("thirst")), 0.0, STAT_MAX)
+-	# 体温：真实摄氏度。低于 34 / 高于 39.5 时读数转危险色。
+-	var wa := clampf(float(_survival.get("warmth")), 22.0, 43.0)
++	var wa := clampf(float(_survival.get("warmth")), WARMTH_MIN, WARMTH_MAX)
+ 	_hp_value.text = "%d" % int(round(hp))
+ 	_hunger_value.text = "%d" % int(round(hu))
+ 	_thirst_value.text = "%d" % int(round(th))
+ 	_warmth_value.text = "%.1f℃" % wa
+ 	var danger := wa < WARMTH_WARN_LO or wa > WARMTH_WARN_HI
+ 	_warmth_value.add_theme_color_override("font_color",
+-		WARMTH_DANGER if danger else UITheme.WARMTH)
++			WARMTH_DANGER if danger else UITheme.WARMTH)
+ 	_hp_fill.size.x = _hp_track.size.x * hp / STAT_MAX
+ 	_hunger_fill.size.x = _hunger_track.size.x * hu / STAT_MAX
+ 	_thirst_fill.size.x = _thirst_track.size.x * th / STAT_MAX
+-	if _warmth_thermo != null:
+-		_warmth_thermo.call("set_temperature", wa)
+-
+-## 手持 + 护甲汇总 + 预览身上的几何
+-func _refresh_equipment() -> void:
+-	if _hand_name == null:
+-		return
+-	var equipped := ""
+-	if _tools != null:
+-		equipped = String(_tools.get("equipped"))
+-	if equipped == "":
+-		UIWidgets.set_icon(_hand_icon, "", Vector2(36, 36))
+-		_hand_icon.modulate = Color(1, 1, 1, 0.55)
+-		_hand_name.text = "空手"
+-		_hand_sub.text = "基础伤害"
+-		_hand_value.text = "1.0"
+-		_hand_value.add_theme_color_override("font_color", UITheme.MUTED)
+-	else:
+-		var d := ItemDB.get_item(equipped)
+-		var td := _tools.call("tool_def", equipped) as Dictionary
+-		UIWidgets.set_icon(_hand_icon, equipped, Vector2(36, 36))
+-		_hand_icon.modulate = Color.WHITE
+-		_hand_name.text = String(d.get("name", equipped))
+-		_hand_value.text = "%.1f" % float(td.get("damage", 0.0))
+-		_hand_value.add_theme_color_override("font_color", UITheme.TEXT)
+-		var sub := "手持工具"
+-		if equipped == "torch":
+-			sub = "照明 · 夜间视野"
+-		elif td.has("mine"):
+-			sub = "采矿 %.1f×" % float(td.get("mine", 0.0))
+-		elif td.has("reach"):
+-			sub = "近战 · 距离 %.1f m" % float(td.get("reach", 3.2))
+-		elif td.has("chop"):
+-			sub = "砍树 %.1f×" % float(td.get("chop", 1.0))
+-		_hand_sub.text = sub
+-	_refresh_armor()
+-	_rebuild_preview_gear()
++	for e in _stat_rows:
++		if String(e["title"]) == "体温":
++			var t := (wa - WARMTH_MIN) / (WARMTH_MAX - WARMTH_MIN)
++			var f: Panel = e["fill"]
++			var track: Panel = e["track"]
++			f.size.x = track.size.x * clampf(t, 0.0, 1.0)
+ 
+-## 容量 chip：基础 20 常驻，行囊/大行囊提供差额。
+-func _refresh_bag_capacity() -> void:
+-	if _pack_name == null:
+-		return
+-	var total := _bag_capacity()
+-	var base := BASE_BAG_CAPACITY
+-	if _tools != null and _tools.has_method("bag_capacity_base"):
+-		base = int(_tools.call("bag_capacity_base"))
+-	var pack := ""
+-	if _tools != null and _tools.has_method("equipped_backpack"):
+-		pack = String(_tools.call("equipped_backpack"))
+-	var bonus := maxi(0, total - base)
+-	if pack == "":
+-		UIWidgets.set_icon(_pack_icon, "backpack", Vector2(20, 20))
+-		_fit_icon_holder(_pack_icon, 20)
+-		_pack_icon.modulate = Color(1, 1, 1, 0.50)
+-		_pack_name.text = "无行囊"
+-		_pack_name.add_theme_color_override("font_color", UITheme.MUTED)
+-	else:
+-		UIWidgets.set_icon(_pack_icon, pack, Vector2(20, 20))
+-		_fit_icon_holder(_pack_icon, 20)
+-		_pack_icon.modulate = Color.WHITE
+-		_pack_name.text = "%s +%d" % [ItemDB.item_name(pack), bonus]
+-		_pack_name.add_theme_color_override("font_color", UITheme.NOTE)
+-	_pack_total.text = str(total)
+-	_pack_total.add_theme_color_override("font_color", UITheme.TEXT if pack != "" else UITheme.MUTED)
+-
+-	# 分段容量尺：左段基础、右段行囊加成
+-	var track_w := 208.0
+-	var denom := maxf(1.0, float(total))
+-	var base_w := track_w * float(mini(base, total)) / denom
+-	_cap_base_fill.position = Vector2.ZERO
+-	_cap_base_fill.size = Vector2(base_w, 4)
+-	_cap_bonus_fill.position = Vector2(base_w, 0)
+-	_cap_bonus_fill.size = Vector2(maxf(0.0, track_w - base_w), 4)
+-	_cap_bonus_fill.visible = bonus > 0
+-	_cap_split.position = Vector2(base_w, 0)
+-	_cap_split.visible = bonus > 0
+-
+-func _fit_icon_holder(holder: Control, sz: float) -> void:
+-	for c in holder.get_children():
+-		if c is Control:
+-			(c as Control).custom_minimum_size = Vector2.ZERO
+-			(c as Control).size = Vector2(sz, sz)
+-
+-## 七个着装槽：有甲贴图、无甲留剪影（七位都有真实装备数据）。
+ func _refresh_armor() -> void:
+-	if _armor_cells.is_empty():
++	_refresh_belt()
++	if _armor_total == null:
+ 		return
+ 	var total := 0.0
+ 	var red := 0.0
+ 	if _tools != null and _tools.has_method("armor_total"):
+ 		total = float(_tools.call("armor_total"))
+ 		red = float(_tools.call("armor_reduction"))
+-	var worn := 0
+-	var tiers := {}
+-	for slot in ARMOR_ORDER:
+-		var id := ""
+-		if _tools != null and _tools.has_method("armor_piece"):
+-			id = String(_tools.call("armor_piece", slot))
+-		if id != "":
+-			worn += 1
+-			tiers[String(id).split("_")[0]] = true
+-		var b: Button = _armor_cells.get(slot, null)
+-		var holder: Control = _armor_icons.get(slot, null)
+-		if b != null:
+-			_style_armor_slot(b, id != "")
+-			var slot_name := String(SLOT_LABELS.get(slot, slot))
+-			if id == "":
+-				b.tooltip_text = "%s位 · 空置" % slot_name
+-			else:
+-				b.tooltip_text = "%s位 · %s" % [slot_name, ItemDB.item_name(id)]
+-		var st: Label = _slot_state.get(slot, null)
+-		if st != null:
+-			st.text = "空置" if id == "" else String(ItemDB.item_name(id))
+-			st.add_theme_color_override("font_color",
+-					UITheme.FAINT if id == "" else UITheme.BRASS)
+-		if holder == null:
+-			continue
+-		for c in holder.get_children():
+-			holder.remove_child(c)
+-			c.queue_free()
+-		var cell := _armor_icon(String(ARMOR_TPL.get(slot, "generic")), id, ARMOR_SLOT, 8.0)
+-		holder.add_child(cell)
+-
++	var worn := _worn_count()
+ 	_armor_total.text = "%.1f" % total
+ 	_armor_red.text = "%d%%" % int(round(red * 100.0))
+-	_armor_total.add_theme_color_override("font_color", UITheme.TEXT if total > 0.0 else UITheme.MUTED)
+-	_armor_red.add_theme_color_override("font_color", UITheme.GOLD if total > 0.0 else UITheme.MUTED)
+-	_wear_line.text = "着装 %d 位" % worn
+-
+-	var set_name := ""
+-	var keys := tiers.keys()
+-	if keys.size() == 1:
+-		set_name = String(ARMOR_SET_NAMES.get(String(keys[0]), ""))
+-	if set_name != "":
+-		_armor_set.text = "%s套" % set_name
+-	else:
+-		_armor_set.text = "混搭" if worn > 0 else "未成套"
++	_armor_total.add_theme_color_override("font_color",
++			UITheme.TEXT if total > 0.0 else UITheme.MUTED)
++	_armor_red.add_theme_color_override("font_color",
++			UITheme.BRASS if total > 0.0 else UITheme.MUTED)
++	_wear_line.text = "着装 %d / 7 位" % worn
++	var set_name := _current_set_name()
++	_armor_set.text = set_name
+ 	_armor_set.add_theme_color_override("font_color",
+-			UITheme.GOLD_DIM if set_name != "" else UITheme.MUTED)
+-
+-	var bonus := 0.0
+-	if set_name != "" and _tools != null and _tools.has_method("armor_set_bonus"):
+-		bonus = float(_tools.call("armor_set_bonus"))
++			UITheme.BRASS if _is_full_set() else UITheme.MUTED)
++	var bonus := _current_set_bonus()
+ 	var legacy := false
+-	if set_name != "" and _tools != null and _tools.has_method("armor_set_legacy"):
++	if _tools != null and _tools.has_method("armor_set_legacy"):
+ 		legacy = bool(_tools.call("armor_set_legacy"))
+ 	if bonus > 0.0:
+ 		_armor_bonus.text = "套装加成 +%.1f 护甲%s" % [bonus, "（旧档整套）" if legacy else ""]
+-		_armor_bonus.add_theme_color_override("font_color", UITheme.GOLD_DIM)
++		_armor_bonus.add_theme_color_override("font_color", UITheme.BRASS)
+ 	else:
+ 		_armor_bonus.text = "七位同档 → 套装加成"
+ 		_armor_bonus.add_theme_color_override("font_color", UITheme.NOTE)
++	_refresh_hand()
++
++## 主手：图标 + 名称 + 一句话 + 伤害。
++func _refresh_hand() -> void:
++	if _hand_name == null:
++		return
++	var equipped := String(_tools.get("equipped")) if _tools != null else ""
++	if equipped == "":
++		UIWidgets.set_icon(_hand_icon, "", Vector2(40, 40))
++		_hand_icon.modulate = Color(1, 1, 1, 0.55)
++		_hand_name.text = "空手"
++		_hand_sub.text = "基础伤害"
++		_hand_value.text = "1.0"
++		_hand_value.add_theme_color_override("font_color", UITheme.MUTED)
++		return
++	var d := ItemDB.get_item(equipped)
++	var td: Dictionary = _tools.call("tool_def", equipped) if _tools != null else {}
++	UIWidgets.set_icon(_hand_icon, equipped, Vector2(40, 40))
++	_hand_icon.modulate = Color.WHITE
++	_hand_name.text = String(d.get("name", equipped))
++	_hand_value.text = "%.1f" % float(td.get("damage", 0.0))
++	_hand_value.add_theme_color_override("font_color", UITheme.TEXT)
++	var sub := "手持工具"
++	if equipped == "torch":
++		sub = "照明 · 夜间视野"
++	elif td.has("mine"):
++		sub = "采矿 %.1f×" % float(td.get("mine", 0.0))
++	elif td.has("reach"):
++		sub = "近战 · 距离 %.1f m" % float(td.get("reach", 3.2))
++	elif td.has("chop"):
++		sub = "砍树 %.1f×" % float(td.get("chop", 1.0))
++	_hand_sub.text = sub
++
++# ---------------------------------------------------------------- 提示
++func _flash_note(text: String) -> void:
++	if _note == null:
++		return
++	_note.text = text
++	if _note_timer != null:
++		_note_timer.start()
++
++func _clear_note() -> void:
++	if _note != null:
++		_note.text = ""
++
++func _wire_tool_notice() -> void:
++	if _tools == null or not _tools.has_signal(&"notice"):
++		return
++	if not _tools.is_connected(&"notice", _on_tool_notice):
++		_tools.connect(&"notice", _on_tool_notice)
+ 
++func _on_tool_notice(text: String) -> void:
++	if not visible:
++		return
++	_flash_note(text)
+ 
+-## 护甲小图标：有实物且资源存在就贴图，否则用程序剪影（id 空 = 灰剪影）。
++# ---------------------------------------------------------------- 通用画法
+ func _armor_icon(tpl: String, id: String, cell := 72.0, pad := 8.0) -> Control:
+ 	var box := Control.new()
+ 	box.size = Vector2(cell, cell)
+@@ -1379,19 +1552,34 @@ func _armor_icon(tpl: String, id: String, cell := 72.0, pad := 8.0) -> Control:
+ 		ii.modulate = Color(1, 1, 1, 0.55)
+ 	return box
+ 
+-## 状态行图标：与底栏/状态栏同源（同一套剪影画的彩色抠图）。
+-## 状态行图标：和 HUD 共用 UIGlyph 的 2 px 线性装置符号，不再混用立体小图。
+-func _section_icon(parent: Control, pos: Vector2, sz: float, file: String) -> Control:
+-	var ic := UIGlyph.new()
+-	ic.kind = file
+-	ic.size = Vector2(sz, sz)
+-	ic.position = pos
+-	ic.setup(file, UITheme.INK_SOFT)
+-	parent.add_child(ic)
+-	return ic
++func _bar_style(bg: Color, edge: Color) -> StyleBoxFlat:
++	var sb := UITheme.flat(bg, Color(0, 0, 0, 0), 0, 0)
++	sb.border_color = edge
++	sb.border_width_top = 2
++	sb.content_margin_left = 0.0
++	sb.content_margin_right = 0.0
++	sb.content_margin_top = 0.0
++	sb.content_margin_bottom = 0.0
++	return sb
++
++## 图标柔光：一张径向暖白渐变，ADD 叠在格子底上。
++static func _slot_glow() -> GradientTexture2D:
++	if _slot_glow_tex != null:
++		return _slot_glow_tex
++	var g := Gradient.new()
++	g.set_color(0, Color(1.0, 0.94, 0.82, 0.22))
++	g.set_color(1, Color(1.0, 0.94, 0.82, 0.0))
++	var t := GradientTexture2D.new()
++	t.gradient = g
++	t.fill = GradientTexture2D.FILL_RADIAL
++	t.fill_from = Vector2(0.5, 0.5)
++	t.fill_to = Vector2(1.0, 1.0)
++	t.width = 64
++	t.height = 64
++	_slot_glow_tex = t
++	return t
+ 
+ # ---------------------------------------------------------------- 3D 预览
+-## 预览背景：径向渐变，中心 (0.148,0.155,0.172) → 边缘 (0.050,0.053,0.060)
+ func _portrait_bg() -> GradientTexture2D:
+ 	var g := Gradient.new()
+ 	g.set_color(0, Color(0.976, 0.957, 0.906, 1.0))
+@@ -1410,6 +1598,7 @@ func _add_character_view(parent: Control, pos: Vector2, box: Vector2) -> void:
+ 	if DisplayServer.get_name() == "headless":
+ 		return
+ 	var svc := SubViewportContainer.new()
++	svc.name = "CharacterView"
+ 	svc.position = pos
+ 	svc.size = box
+ 	svc.stretch = true
+@@ -1472,7 +1661,6 @@ func _add_character_view(parent: Control, pos: Vector2, box: Vector2) -> void:
+ 	_preview_model = model
+ 	_rebuild_preview_gear()
+ 
+-## 当前穿戴的指纹：换了甲/主手/行囊就重建，不用每帧重挂。
+ func _gear_signature() -> String:
+ 	var s := ""
+ 	if _tools != null:
+@@ -1486,7 +1674,6 @@ func _gear_signature() -> String:
+ 					s += "|" + id
+ 	return s
+ 
+-## 装备变了就重建预览身上的几何：护甲 + 行囊 + 主手工具，全部按当前实际穿戴。
+ func _rebuild_preview_gear() -> void:
+ 	if _preview_model == null or _tools == null:
+ 		return
+@@ -1505,5 +1692,9 @@ func _process(delta: float) -> void:
+ 	_gear_tick = 0.0
+ 	_refresh_stats()
+ 	if _gear_signature() != _gear_sig:
+-		_refresh_equipment()
++		_refresh_armor()
+ 		_refresh_hotbar()
++		_refresh_pack_blocks()
++		if _manage_mode:
++			_rebuild_grid()
++			_render_detail()
+diff --git "a/\345\273\272\346\250\241/godot/scripts/ui/menu_ui.gd" "b/\345\273\272\346\250\241/godot/scripts/ui/menu_ui.gd"
+index a733754..957d017 100644
+--- "a/\345\273\272\346\250\241/godot/scripts/ui/menu_ui.gd"
++++ "b/\345\273\272\346\250\241/godot/scripts/ui/menu_ui.gd"
+@@ -213,11 +213,11 @@ func open_page(id: String) -> void:
+ 	_show_tab(id)
+ 	if _pages.has(id):
+ 		(_pages[id] as Control).call("refresh")
+-	# 每次打开角色页都从「特写」这一态开始：抽屉不跨会话记忆。
++	# 每次打开角色页都从「特写」这一态开始：管理态不跨会话记忆。
+ 	if id == "character" and _pages.has("character"):
+ 		var page := _pages["character"] as Control
+-		if page.has_method("set_bag_open"):
+-			page.call("set_bag_open", false, true)
++		if page.has_method("set_manage"):
++			page.call("set_manage", false, true)
+ 
+ func _store_and_lock() -> void:
+ 	if _player != null:
+@@ -342,10 +342,10 @@ func _input(event: InputEvent) -> void:
+ 		get_viewport().set_input_as_handled()
+ 		return
+ 	if _is_open and key == KEY_TAB and _tab == "character" and _pages.has("character"):
+-		# Tab 与第 8 槽同义：开关底部背包抽屉（键位原本空闲，无冲突）。
++		# Tab = 特写态 ⇄ 管理态（点装备槽/背包槽是同一件事，键位原本空闲）。
+ 		var pg := _pages["character"] as Control
+-		if pg.has_method("toggle_bag"):
+-			pg.call("toggle_bag")
++		if pg.has_method("toggle_manage"):
++			pg.call("toggle_manage")
+ 		get_viewport().set_input_as_handled()
+ 		return
+ 	if _is_open and (key == KEY_G or key == KEY_B):
+diff --git "a/\345\273\272\346\250\241/godot/tools/ui_shot.gd" "b/\345\273\272\346\250\241/godot/tools/ui_shot.gd"
+index 050c353..2d4a970 100644
+--- "a/\345\273\272\346\250\241/godot/tools/ui_shot.gd"
++++ "b/\345\273\272\346\250\241/godot/tools/ui_shot.gd"
+@@ -10,10 +10,16 @@
+ #       --resolution 1280x720 -- --out=/abs/shots --ui-nogen
+ #
+ # 产出：
+-#   01_character.png  角色特写（抽屉收起，I）
+-#   02_bag.png        底部背包抽屉展开
+-#   03_catalog.png    图鉴（J）
+-#   04_closed.png     Esc 关闭后（HUD 恢复）
++#   01_home.png          首页
++#   02_focus.png         角色页特写态（默认，按 I）
++#   03_manage_armor.png  管理态：选中「胸」装备槽 + 同类候选对比
++#   04_manage_bag.png    管理态：全部背包 45 格 + 选中物品详情
++#   05_empty.png         管理态：空槽 / 未装备（脚位 + 背包槽）
++#   05b_tool.png         管理态：工具筛选 + 选中石斧（装备 / 卸下按钮）
++#   06_focus_back.png    真鼠标点背包槽回到特写态
++#   07_focus_tab.png     Tab 进管理态再 Tab 回特写（键盘路径）
++#   08_hud.png           Esc 关闭后（HUD 恢复）
++#   09_catalog.png       图鉴（J）
+ extends SceneTree
+ 
+ const TAG := "[ui_shot]"
+@@ -80,28 +86,38 @@ func _initialize() -> void:
+ 		{"at": 8, "shot": "01_home.png"},
+ 		{"at": 10, "free_home": true},
+ 		{"at": 12, "key": KEY_I},
+-		{"at": 18, "shot": "02_character.png"},
+-		{"at": 20, "bag": true},
+-		{"at": 23, "pick": "wood"},
+-		{"at": 26, "shot": "03_bag.png"},
+-		{"at": 28, "key": KEY_TAB},
+-		{"at": 43, "shot": "02b_restore.png"},
+-		{"at": 45, "key": KEY_J},
+-		{"at": 51, "shot": "04_catalog.png"},
+-		{"at": 53, "key": KEY_ESCAPE},
+-		{"at": 56, "shot": "05_hud.png"},
+-		{"at": 58, "craft": true},
+-		{"at": 63, "shot": "06_craft.png"},
+-		{"at": 65, "craft_close": true},
+-		{"at": 67, "chest": true},
+-		{"at": 72, "shot": "07_chest.png"},
+-		{"at": 74, "chest_close": true},
+-		{"at": 76, "loading": true},
+-		{"at": 81, "shot": "08_loading.png"},
+-		{"at": 83, "free_loading": true},
+-		{"at": 85, "death": true},
+-		{"at": 90, "shot": "09_death.png"},
+-		{"at": 94, "quit": true},
++		{"at": 18, "shot": "02_focus.png"},
++		{"at": 20, "click_slot": "body"},
++		{"at": 34, "shot": "03_manage_armor.png"},
++		{"at": 36, "filter": "all"},
++		{"at": 38, "pick": "wood"},
++		{"at": 44, "shot": "04_manage_bag.png"},
++		{"at": 46, "slot": "feet"},
++		{"at": 52, "shot": "05_empty.png"},
++		{"at": 54, "pick": "stone_axe"},
++		{"at": 60, "shot": "05b_tool.png"},
++		{"at": 64, "click_belt": true},
++		{"at": 80, "shot": "06_focus_back.png"},
++		{"at": 84, "key": KEY_TAB},
++		{"at": 100, "key": KEY_TAB},
++		{"at": 112, "shot": "07_focus_tab.png"},
++		{"at": 116, "key": KEY_ESCAPE},
++		{"at": 122, "shot": "08_hud.png"},
++		{"at": 124, "key": KEY_J},
++		{"at": 132, "shot": "09_catalog.png"},
++		{"at": 134, "key": KEY_ESCAPE},
++		{"at": 136, "craft": true},
++		{"at": 142, "shot": "10_craft.png"},
++		{"at": 144, "craft_close": true},
++		{"at": 146, "chest": true},
++		{"at": 152, "shot": "11_chest.png"},
++		{"at": 154, "chest_close": true},
++		{"at": 156, "loading": true},
++		{"at": 162, "shot": "12_loading.png"},
++		{"at": 164, "free_loading": true},
++		{"at": 166, "death": true},
++		{"at": 172, "shot": "13_death.png"},
++		{"at": 176, "quit": true},
+ 	]
+ 
+ func _process(_delta: float) -> bool:
+@@ -158,23 +174,29 @@ func _process(_delta: float) -> bool:
+ 				var d = hud.get("_death")
+ 				if d is Control:
+ 					(d as Control).visible = true
+-		if s.has("bag"):
+-			# 走第 8 槽自己的 pressed 信号：验证「点背包槽 → 抽屉滑出 + 上半区缩小」。
+-			var page = (_menu.get("_pages") as Dictionary).get("character", null)
+-			if page != null:
+-				var cell = page.get("_bag_cell")
+-				if cell != null and cell is Button:
+-					(cell as Button).emit_signal("pressed")
+-				elif page.has_method("open_bag"):
+-					page.call("open_bag")
++		if s.has("slot"):
++			# 点某个装备槽：进管理态 + 选中该槽（详情栏出「当前 vs 同类候选」）。
++			var pg0 = (_menu.get("_pages") as Dictionary).get("character", null)
++			if pg0 != null and pg0.has_method("select_slot"):
++				pg0.call("select_slot", String(s["slot"]))
++				pg0.call("set_manage", true)
++				print("%s SLOT %s manage=%s" % [TAG, String(s["slot"]),
++						str(pg0.call("is_manage"))])
++		if s.has("filter"):
++			var pg1 = (_menu.get("_pages") as Dictionary).get("character", null)
++			if pg1 != null and pg1.has_method("set_filter"):
++				pg1.call("set_filter", String(s["filter"]))
+ 		if s.has("pick"):
+-			# 点一格 = 让详情卡浮在格子旁边（走页面自己的选中逻辑）
+-			var pg = (_menu.get("_pages") as Dictionary).get("character", null)
+-			if pg != null and pg.has_method("_select_bag_item"):
+-				pg.call("_select_bag_item", String(s["pick"]), 0)
+-		if s.has("click_bag"):
+-			# 真鼠标点背包槽：上半区缩到 0.50 后，验证命中测试仍落在第 8 槽上。
+-			_click_bag_slot()
++			# 选一件背包物品：详情栏切成物品详情（工具会出真装备按钮）。
++			var pg2 = (_menu.get("_pages") as Dictionary).get("character", null)
++			if pg2 != null and pg2.has_method("select_item"):
++				pg2.call("select_item", String(s["pick"]))
++		if s.has("click_belt"):
++			# 真鼠标点第 8 槽（背包槽）：装备带固定不动，验证命中测试与开合。
++			_click_belt("bag", "")
++		if s.has("click_slot"):
++			# 真鼠标点某个护甲槽：命中 → 选中该位 + 进管理态（详情出候选对比）。
++			_click_belt("slot", String(s["click_slot"]))
+ 		if s.has("shot"):
+ 			_grab(String(s["shot"]))
+ 		if s.has("quit"):
+@@ -227,15 +249,19 @@ func _hide_overlay() -> void:
+ 	if overlay is CanvasLayer:
+ 		(overlay as CanvasLayer).visible = false
+ 
+-## 真鼠标点第 8 槽（缩放 0.50 之后）：画布坐标 → 窗口坐标要乘 content_scale 系数。
+-## 窗口 1280×720、画布 1600×900 → 0.8；命中成功时抽屉应关闭，日志里能对上。
+-func _click_bag_slot() -> void:
++## 真鼠标点顶部装备带里的某一格（bag / 某护甲位）：画布坐标 → 窗口坐标乘 content_scale。
++## 装备带固定在顶部、两个模式都不缩放，所以这个坐标在特写/管理态都成立。
++func _click_belt(kind: String, slot: String) -> void:
+ 	var page = (_menu.get("_pages") as Dictionary).get("character", null)
+ 	if page == null:
+ 		return
+-	var cell = page.get("_bag_cell")
++	var cell = page.get("_bag_cell") if kind == "bag" else null
++	if kind == "slot":
++		var cells = page.get("_armor_cells")
++		if cells is Dictionary:
++			cell = (cells as Dictionary).get(slot, null)
+ 	if not (cell is Control):
+-		printerr("%s BAG_SLOT_MISSING" % TAG)
++		printerr("%s BELT_%s_MISSING" % [TAG, kind])
+ 		return
+ 	var canvas_p: Vector2 = (cell as Control).get_global_rect().get_center()
+ 	var win := root.size
+@@ -248,11 +274,15 @@ func _click_bag_slot() -> void:
+ 		ev.position = p
+ 		ev.global_position = p
+ 		Input.parse_input_event(ev)
+-	print("%s CLICK bag_slot canvas=%s win=%s open=%s" % [TAG, canvas_p, p,
+-			str(page.call("is_bag_open"))])
++	Input.flush_buffered_events()
++	print("%s CLICK belt_%s%s canvas=%s win=%s manage=%s sel=%s" % [TAG, kind,
++			("" if slot == "" else "(" + slot + ")"), canvas_p, p,
++			str(page.call("is_manage")), str(page.get("_selected_slot"))])
+ 
+-## 只给截图播种：往运行时背包/工具里发一点真实物品，让 9×5 网格与七个着装槽
+-## 不是空的。跑完不存档，磁盘上的工程与存档都不受影响。
++## 只给截图播种：往运行时背包/工具里发一点真实物品，让 5×9 网格与七个着装槽
++## 不是空的。故意不发鞋与行囊：留出「空槽 / 未装备」这两种状态给截图。
++## 身体发两档（草 / 兽皮），兽皮自动穿在身上，草甲成为同类候选。
++## 跑完不存档，磁盘上的工程与存档都不受影响。
+ func _seed_items() -> void:
+ 	var inv := _world.get_node_or_null("Inventory")
+ 	if inv == null:
+@@ -272,8 +302,8 @@ func _seed_items() -> void:
+ 	if tl == null:
+ 		tl = get_first_node_in_group(&"tools")
+ 	if tl != null and tl.has_method("add_tool"):
+-		for id in ["straw_hood", "straw_vest", "straw_wraps", "straw_pads",
+-				"straw_bracers", "straw_belt", "straw_shoes", "backpack", "stone_axe"]:
++		for id in ["straw_hood", "straw_vest", "hide_vest", "straw_wraps", "straw_pads",
++				"straw_bracers", "straw_belt", "stone_axe", "torch"]:
+ 			tl.call("add_tool", id)
+ 		if tl.has_method("equip"):
+ 			tl.call("equip", "stone_axe")
