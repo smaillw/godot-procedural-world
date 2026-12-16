@@ -19,31 +19,37 @@ const ARMOR_TPL := {"head": "armor_head", "body": "armor_body", "shoulders": "ar
 	"arms": "armor_arms", "belt": "armor_belt", "legs": "armor_legs", "feet": "armor_feet"}
 ## 七位顺序：按「头 → 肩 → 胸 → 臂 → 腰 → 腿 → 脚」自上而下读
 const ARMOR_ORDER := ["head", "shoulders", "body", "arms", "belt", "legs", "feet"]
-## 每个槽贴着预览里的对应部位（预览 496×544 @ 372,16；槽位 72，中心对齐部位）
-const ARMOR_SLOT_POS := {
-	"head": Vector2(272, 60),
-	"shoulders": Vector2(272, 154),
-	"arms": Vector2(272, 330),
-	"body": Vector2(888, 208),
-	"belt": Vector2(888, 295),
-	"legs": Vector2(888, 408),
-	"feet": Vector2(888, 501),
-}
-const ARMOR_SLOT := 72.0
-const ARMOR_SET_NAMES := {"straw": "草编", "hide": "兽皮", "iron": "铁鳞", "obsidian": "黑曜石"}
+## 4/4 分组：左列是轴向（头 / 胸 / 腰 / 背包），右列是四肢（肩 / 臂 / 腿 / 脚）。
+## 背包槽算「挂在躯干上的一件」，所以排左列末位，保证两列都是 4 个。
+const SLOT_LEFT := ["head", "body", "belt", "bag"]
+const SLOT_RIGHT := ["shoulders", "arms", "legs", "feet"]
+const ARMOR_SLOT := 80.0
+## 两列内沿到人物中轴等距：620-356 = 884-620 = 264。
+const SLOT_COL_LEFT_X := 276.0
+const SLOT_COL_RIGHT_X := 884.0
+const SLOT_Y0 := 152.0
+const SLOT_STEP := 96.0
+## 槽位外侧标签：左列右对齐到 x264，右列左对齐到 x976，用来吃掉两侧空白。
+const SLOT_LABEL_W := 240.0
+const SLOT_LABEL_LEFT_X := 24.0
+const SLOT_LABEL_RIGHT_X := 976.0
 const SLOT_LABELS := {"head": "头", "shoulders": "肩", "body": "胸", "arms": "臂",
-	"belt": "腰", "legs": "腿", "feet": "脚"}
+	"belt": "腰", "legs": "腿", "feet": "脚", "bag": "背包"}
+const ARMOR_SET_NAMES := {"straw": "草编", "hide": "兽皮", "iron": "铁鳞", "obsidian": "黑曜石"}
+## 顶部总览条：护甲 / 减伤 / 套装 / 键位 / 主手，一条读完，不再右上角吊着。
+const TOPBAR_H := 64.0
 
-## 预览框：旧版 260×392，这一版 496×544（面积 +164%）
-const PREVIEW_POS := Vector2(372, 16)
+## 预览：496×544，水平居中（x372 时中轴 620），y64 起，下沿 608。
+const PREVIEW_POS := Vector2(372, 64)
 const PREVIEW_SIZE := Vector2(496, 544)
 
-## 左下角状态读数（宽 228：右沿 260，给左侧装备槽留出 12 px 通道）
-const STAT_X := 32.0
-const STAT_Y := 388.0
-const STAT_W := 228.0
-const STAT_ROW := 52.0
-const STAT_BAR_W := 196.0
+## 底部四张等分状态卡：1240 - 2×24，四张 289 + 三条 12 缝。
+const CARD_Y := 616.0
+const CARD_H := 88.0
+const CARD_W := 289.0
+const CARD_GAP := 12.0
+const CARD_MARGIN := 24.0
+const CARD_BAR_W := 261.0
 const STAT_MAX := 100.0
 const TempThermometer := preload("res://scripts/ui/temp_thermometer.gd")
 ## 低于 34℃ / 高于 39.5℃ 时读数转危险色，和生存系统的容错曲线一致。
@@ -73,18 +79,13 @@ const BAG_CATS := [
 const DRAWER_H := 424.0
 const DRAWER_HEAD := 44.0
 
-## 第 8 槽 = 背包槽：放在右列最上（与左列「头」同位高），避开左下角状态读数。
-const BAG_SLOT_POS := Vector2(888, 40)
 ## 上半区（预览 + 七位护甲 + 背包槽 + 状态 + 右侧汇总）整体缩放。
-## 内容实际占 y 16～598、x 32～1200（宽 1168 / 高 582）；
-## 1280×720 下抽屉顶沿在设计坐标 y=296，可用高度只有 296 px：
-##   s=0.60 → 350 px（越界 54）、s=0.56 → 327（越界 31）、s=0.52 → 303（越界 7）都不行，
-##   s=0.50 → 291 px，实测既不遮人物也不裁预览，故取 0.50。
+## 上半区内容占 y 0～608、x 24～1216；抽屉顶沿 y=296。
+## 0.50 缩放后内容高 304，上移 8 px 后正好落在 -8～296：
+## 只切掉总览条最上面 8 px 的空白，文字与人物都不裁，抽屉不压人。
 const UPPER_OPEN_SCALE := 0.50
-## 缩放轴心取内容中心 (620,300)；打开时把轴心平移到可用区（0～296）中央 y=144，
-## 内容（y 16～598）落成 y 2～293，离抽屉顶沿留 3 px。
-const UPPER_PIVOT := Vector2(620, 300)
-const UPPER_OPEN_CENTER_Y := 144.0
+const UPPER_PIVOT := Vector2(620, 304)
+const UPPER_OPEN_POS := Vector2(0, -160)
 
 ## 浮出的详情卡
 const DETAIL_W := 360.0
@@ -99,6 +100,8 @@ var _survival: Node
 var _preview_model: Node3D = null
 var _armor_cells := {}
 var _armor_icons := {}
+## 槽位外侧标签：key → 状态文字（空置 / 具体装备名 / 行囊容量）
+var _slot_state := {}
 var _wear_line: Label
 ## 上半区容器：预览 / 七位护甲 / 背包槽 / 状态 / 右侧汇总都挂在这里，
 ## 打开抽屉时整块缩放上移，关闭时复原。
@@ -122,7 +125,6 @@ var _thirst_fill: Panel
 var _warmth_thermo: Control
 var _armor_total: Label
 var _armor_red: Label
-var _armor_pips: HBoxContainer
 var _armor_set: Label
 var _armor_bonus: Label
 var _hand_icon: Control
@@ -134,7 +136,6 @@ var _hand_value: Label
 var _drawer: Panel
 var _drawer_tween: Tween
 var _bag_open := false
-var _peek: Button
 var _bag_grid: GridContainer
 var _bag_count: Label
 var _bag_tabs := {}
@@ -189,11 +190,9 @@ func _build() -> void:
 	_build_bag_slot()
 	_build_status()
 	_build_summary()
-	_build_peek()
 	_build_drawer()
 	_build_detail()
 	_build_note()
-	_build_footer_hint()
 
 # ---------------------------------------------------------------- 角色区
 func _build_preview() -> void:
@@ -215,10 +214,13 @@ func _build_preview() -> void:
 	# 预览不画「角色」两个字：没有栏头，靠画面自己是角色页。
 	_add_character_view(_upper, PREVIEW_POS, PREVIEW_SIZE)
 
+## 八个槽 4/4：左列 head/body/belt/bag，右列 shoulders/arms/legs/feet。
+## 同一侧 80 px 槽、96 px 步距，四条水平基线左右一一对齐。
 func _build_armor() -> void:
 	for slot in ARMOR_ORDER:
+		var pos := _slot_position(slot)
 		var b := Button.new()
-		b.position = ARMOR_SLOT_POS.get(slot, Vector2.ZERO)
+		b.position = pos
 		b.size = Vector2(ARMOR_SLOT, ARMOR_SLOT)
 		b.focus_mode = Control.FOCUS_NONE
 		b.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -231,13 +233,43 @@ func _build_armor() -> void:
 		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(holder)
 		_armor_icons[slot] = holder
+		_make_slot_label(slot, pos)
 
-## 第 8 槽：背包槽。显示 tools.equipped_backpack() 的真实结果（行囊 / 大行囊 / 未装备），
-## 点击开关底部抽屉；不提供「装/卸」逻辑，容量与物品仍归 tools。
+## 槽位坐标：同侧等距，左右两条内沿到中轴等距（264）。
+func _slot_position(key: String) -> Vector2:
+	var i := SLOT_LEFT.find(key)
+	if i >= 0:
+		return Vector2(SLOT_COL_LEFT_X, SLOT_Y0 + SLOT_STEP * float(i))
+	return Vector2(SLOT_COL_RIGHT_X, SLOT_Y0 + SLOT_STEP * float(SLOT_RIGHT.find(key)))
+
+## 槽外标签：名称 16 + 状态 13，外侧对齐；中间一条 12 px 墨线连回槽位。
+## 这层是「补齐页宽」的正解：不靠加更多槽，也不把槽推到屏幕边上。
+func _make_slot_label(key: String, pos: Vector2) -> void:
+	var is_left := SLOT_LEFT.has(key)
+	var lx := SLOT_LABEL_LEFT_X if is_left else SLOT_LABEL_RIGHT_X
+	var align := HORIZONTAL_ALIGNMENT_RIGHT if is_left else HORIZONTAL_ALIGNMENT_LEFT
+	UITheme.place_label(_upper, String(SLOT_LABELS.get(key, key)),
+			Vector2(lx, pos.y + 12), Vector2(SLOT_LABEL_W, 24), 16, UITheme.INK_SOFT, false, align)
+	var st := UITheme.place_label(_upper, "", Vector2(lx, pos.y + 38),
+			Vector2(SLOT_LABEL_W, 20), 13, UITheme.MUTED, false, align)
+	_slot_state[key] = st
+	var cy := pos.y + ARMOR_SLOT * 0.5
+	if is_left:
+		var x0 := SLOT_LABEL_LEFT_X + SLOT_LABEL_W
+		UITheme.make_rule(_upper, Vector2(x0, cy), Vector2(SLOT_COL_LEFT_X - x0, 1),
+				Color(UITheme.INK.r, UITheme.INK.g, UITheme.INK.b, 0.30))
+	else:
+		var x1 := SLOT_COL_RIGHT_X + ARMOR_SLOT
+		UITheme.make_rule(_upper, Vector2(x1, cy),
+				Vector2(SLOT_LABEL_RIGHT_X - x1, 1),
+				Color(UITheme.INK.r, UITheme.INK.g, UITheme.INK.b, 0.30))
+
+
+# ---------------------------------------------------------------- 角色区
 func _build_bag_slot() -> void:
 	_bag_cell = Button.new()
 	_bag_cell.name = "BagSlot"
-	_bag_cell.position = BAG_SLOT_POS
+	_bag_cell.position = _slot_position("bag")
 	_bag_cell.size = Vector2(ARMOR_SLOT, ARMOR_SLOT)
 	_bag_cell.focus_mode = Control.FOCUS_NONE
 	_bag_cell.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -250,8 +282,8 @@ func _build_bag_slot() -> void:
 	_bag_cell_icon.size = Vector2(ARMOR_SLOT, ARMOR_SLOT)
 	_bag_cell_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bag_cell.add_child(_bag_cell_icon)
-	_bag_cell_label = UITheme.place_label(_upper, "背包", Vector2(BAG_SLOT_POS.x - 4, BAG_SLOT_POS.y + 76),
-			Vector2(ARMOR_SLOT + 8, 18), 12, UITheme.NOTE, false, HORIZONTAL_ALIGNMENT_CENTER)
+	_make_slot_label("bag", _slot_position("bag"))
+	_bag_cell_label = _slot_state.get("bag", null)
 
 ## 当前行囊：大行囊优先 → 行囊 → 未装备；文字与图标都只读 tools 的真实状态。
 func _refresh_bag_slot() -> void:
@@ -298,6 +330,7 @@ func _style_armor_slot(b: Button, filled: bool) -> void:
 	b.modulate = Color(1, 1, 1, 1)
 
 # ---------------------------------------------------------------- 状态区
+## 底部四张等分状态卡：整宽 1192，一张 289，数值与条都收在卡内。
 func _build_status() -> void:
 	var rows := [
 		{"title": "生命", "icon": "heart", "color": UITheme.HP},
@@ -307,123 +340,102 @@ func _build_status() -> void:
 	]
 	for i in rows.size():
 		var r: Dictionary = rows[i]
-		var cell := _status_row(STAT_Y + STAT_ROW * float(i), String(r["title"]),
-				String(r["icon"]), r["color"] as Color)
-		match String(r["title"]):
+		var x := CARD_MARGIN + float(i) * (CARD_W + CARD_GAP)
+		var card := UITheme.make_panel(self, Vector2(x, CARD_Y), Vector2(CARD_W, CARD_H),
+				UITheme.PAPER_2, UITheme.CARD_EDGE, UITheme.RADIUS_SM)
+		var tint := r["color"] as Color
+		# 卡片顶沿一条状态色：四张卡横向排开，颜色比标题更快定位。
+		UITheme.make_rule(card, Vector2.ZERO, Vector2(CARD_W, 3), tint)
+		var icon := UIGlyph.new()
+		icon.size = Vector2(28, 28)
+		icon.position = Vector2(14, 14)
+		icon.setup(String(r["icon"]), tint)
+		card.add_child(icon)
+		UITheme.place_label(card, String(r["title"]), Vector2(52, 13), Vector2(120, 20),
+				13, UITheme.INK_MUTED)
+		var value := UITheme.place_label(card, "0", Vector2(CARD_W - 128, 4), Vector2(114, 40),
+				30, tint, false, HORIZONTAL_ALIGNMENT_RIGHT)
+		var key := String(r["title"])
+		if key == "体温":
+			var thermo := TempThermometer.new()
+			thermo.name = "TempThermometer"
+			thermo.vertical = false
+			thermo.show_labels = false
+			thermo.position = Vector2(14, 54)
+			thermo.size = Vector2(CARD_BAR_W, 24)
+			card.add_child(thermo)
+			_warmth_value = value
+			_warmth_thermo = thermo
+			continue
+		var track := Panel.new()
+		track.position = Vector2(14, 64)
+		track.size = Vector2(CARD_BAR_W, 6)
+		track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		track.add_theme_stylebox_override("panel", UITheme.track_style())
+		card.add_child(track)
+		var fill := Panel.new()
+		fill.position = Vector2.ZERO
+		fill.size = Vector2(0, 6)
+		fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		fill.add_theme_stylebox_override("panel", _bar_style(tint, tint.lightened(0.35)))
+		track.add_child(fill)
+		match key:
 			"生命":
-				_hp_value = cell["value"]
-				_hp_fill = cell["fill"]
+				_hp_value = value
+				_hp_fill = fill
 			"饱食":
-				_hunger_value = cell["value"]
-				_hunger_fill = cell["fill"]
+				_hunger_value = value
+				_hunger_fill = fill
 			"水分":
-				_thirst_value = cell["value"]
-				_thirst_fill = cell["fill"]
-			"体温":
-				_warmth_value = cell["value"]
-				_warmth_thermo = cell["thermo"]
+				_thirst_value = value
+				_thirst_fill = fill
 
-## 一行状态：左侧色条 + 22 px 图标 + 13 px 标题 + 30 px 读数 + 228 px 条。
-func _status_row(y: float, title: String, icon_file: String, color: Color) -> Dictionary:
-	var row := Control.new()
-	row.position = Vector2(STAT_X, y)
-	row.size = Vector2(STAT_W, STAT_ROW)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_upper.add_child(row)
-
-	UITheme.make_rule(row, Vector2(0, 6), Vector2(2, 38), Color(color.r, color.g, color.b, 0.55))
-	_section_icon(row, Vector2(10, 8), 26, icon_file)
-	UITheme.place_label(row, title, Vector2(42, 8), Vector2(58, 18), 13, UITheme.NOTE)
-	var value := UITheme.place_label(row, "0", Vector2(100, 0), Vector2(128, 40), 30, color,
-			false, HORIZONTAL_ALIGNMENT_RIGHT)
-
-	# 体温不做进度条：横向温度计 + 读数在右上角。
-	if title == "体温":
-		var thermo := TempThermometer.new()
-		thermo.name = "TempThermometer"
-		thermo.vertical = false
-		thermo.show_labels = false
-		thermo.position = Vector2(12, 32)
-		thermo.size = Vector2(STAT_BAR_W, 22)
-		row.add_child(thermo)
-		return {"value": value, "fill": null, "thermo": thermo}
-
-	var track := Panel.new()
-	track.position = Vector2(12, 40)
-	track.size = Vector2(STAT_BAR_W, 6)
-	track.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	track.add_theme_stylebox_override("panel", UITheme.track_style())
-	row.add_child(track)
-	var fill := Panel.new()
-	fill.position = Vector2.ZERO
-	fill.size = Vector2(0, 6)
-	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fill.add_theme_stylebox_override("panel", _bar_style(color, color.lightened(0.42)))
-	track.add_child(fill)
-	return {"value": value, "fill": fill}
-
-# ---------------------------------------------------------------- 护甲 / 手持汇总（右上）
+# ---------------------------------------------------------------- 顶部总览条
+## 护甲 / 减伤 / 套装 / 键位 / 主手收成一条 64 高的通栏，不再单独挂在右上角。
 func _build_summary() -> void:
-	var x := 984.0
-	UITheme.place_label(_upper, "护甲", Vector2(x, 40), Vector2(100, 18), 13, UITheme.NOTE)
-	UITheme.place_label(_upper, "战斗减伤", Vector2(x + 116, 40), Vector2(100, 18), 13, UITheme.MUTED)
-	_armor_total = UITheme.place_label(_upper, "0.0", Vector2(x, 56), Vector2(108, 44),
-			UITheme.FS_DISPLAY, UITheme.MUTED)
-	_armor_red = UITheme.place_label(_upper, "0%", Vector2(x + 116, 56), Vector2(100, 44),
-			UITheme.FS_DISPLAY, UITheme.MUTED)
+	var bar := Panel.new()
+	bar.name = "SummaryBar"
+	bar.position = Vector2.ZERO
+	bar.size = Vector2(1240, TOPBAR_H)
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_theme_stylebox_override("panel", UITheme.flat(UITheme.PAPER_2, Color(0, 0, 0, 0), 0, 0))
+	_upper.add_child(bar)
+	UITheme.add_grain(bar, Rect2(Vector2.ZERO, Vector2(1240, TOPBAR_H)), UITheme.GRAIN_ALPHA * 0.7)
+	UITheme.make_rule(bar, Vector2(0, TOPBAR_H - 1), Vector2(1240, 1), UITheme.RULE_INK)
 
-	_armor_pips = HBoxContainer.new()
-	_armor_pips.position = Vector2(x, 108)
-	_armor_pips.size = Vector2(120, 10)
-	_armor_pips.add_theme_constant_override("separation", 4)
-	_armor_pips.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_upper.add_child(_armor_pips)
-
-	_wear_line = UITheme.place_label(_upper, "着装 0 位", Vector2(x, 126), Vector2(160, 22), 15,
-			UITheme.MUTED)
-	_armor_set = UITheme.place_label(_upper, "未成套", Vector2(x + 116, 126), Vector2(100, 22), 15,
-			UITheme.MUTED, false, HORIZONTAL_ALIGNMENT_RIGHT)
-	_armor_bonus = UITheme.place_label(_upper, "", Vector2(x, 150), Vector2(216, 18), 13,
-			UITheme.GOLD_DIM)
-
-	UITheme.make_rule(_upper, Vector2(x, 180), Vector2(216, 1), UITheme.RULE_INK)
-	_hand_icon = Control.new()
-	_hand_icon.position = Vector2(x, 192)
-	_hand_icon.size = Vector2(36, 36)
-	_hand_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_upper.add_child(_hand_icon)
-	_hand_name = UITheme.place_label(_upper, "", Vector2(x + 44, 190), Vector2(120, 22), 15,
-			UITheme.TEXT)
-	_hand_value = UITheme.place_label(_upper, "", Vector2(x + 160, 186), Vector2(56, 28), 22,
-			UITheme.TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT)
-	_hand_sub = UITheme.place_label(_upper, "", Vector2(x + 44, 212), Vector2(172, 18), 12,
-			UITheme.NOTE)
-
-func _build_footer_hint() -> void:
-	# 贴右下角：抽屉展开时被它盖住，收起时回到屏幕角落，不占常驻版面。
-	# 键位用方括号小片，和页内其它提示同一种写法。
+	UITheme.place_label(bar, "护甲", Vector2(24, 24), Vector2(40, 20), 13, UITheme.MUTED)
+	_armor_total = UITheme.place_label(bar, "0.0", Vector2(64, 12), Vector2(72, 42),
+			24, UITheme.MUTED)
+	UITheme.make_rule(bar, Vector2(140, 18), Vector2(1, 28), UITheme.RULE_INK)
+	UITheme.place_label(bar, "减伤", Vector2(152, 24), Vector2(40, 20), 13, UITheme.MUTED)
+	_armor_red = UITheme.place_label(bar, "0%", Vector2(192, 12), Vector2(70, 42),
+			24, UITheme.MUTED)
+	UITheme.make_rule(bar, Vector2(268, 18), Vector2(1, 28), UITheme.RULE_INK)
+	UITheme.place_label(bar, "套装", Vector2(280, 24), Vector2(40, 20), 13, UITheme.MUTED)
+	_armor_set = UITheme.place_label(bar, "未成套", Vector2(320, 21), Vector2(150, 24),
+			16, UITheme.MUTED)
+	_wear_line = UITheme.place_label(bar, "着装 0 位", Vector2(478, 24), Vector2(90, 20),
+			13, UITheme.MUTED)
+	_armor_bonus = UITheme.place_label(bar, "", Vector2(320, 42), Vector2(360, 18),
+			13, UITheme.GOLD_DIM)
+	# 键位：总览条中段，方括号小片；抽屉展开时跟整块一起缩。
 	_hints = UIWidgets.key_hints([["I", "收起"], ["Tab", "背包"], ["J", "图鉴"], ["Esc", "关闭"]])
-	add_child(_hints)
-	# 右对齐到纸面内沿：先算出整行最小宽度，再摆位置，避免被纸边裁掉。
-	_hints.position = Vector2(1240.0 - 24.0 - _hints.get_combined_minimum_size().x, 674)
+	bar.add_child(_hints)
+	_hints.position = Vector2(600, 21)
+
+	UITheme.make_rule(bar, Vector2(1004, 18), Vector2(1, 28), UITheme.RULE_INK)
+	UITheme.place_label(bar, "主手", Vector2(1018, 24), Vector2(40, 20), 13, UITheme.MUTED)
+	_hand_icon = Control.new()
+	_hand_icon.position = Vector2(1052, 18)
+	_hand_icon.size = Vector2(28, 28)
+	_hand_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_child(_hand_icon)
+	_hand_name = UITheme.place_label(bar, "", Vector2(1086, 22), Vector2(92, 22), 16, UITheme.TEXT)
+	_hand_sub = UITheme.place_label(bar, "", Vector2(1086, 42), Vector2(126, 18), 13, UITheme.NOTE)
+	_hand_value = UITheme.place_label(bar, "", Vector2(1186, 20), Vector2(30, 24), 18,
+			UITheme.TEXT, false, HORIZONTAL_ALIGNMENT_RIGHT)
 
 # ---------------------------------------------------------------- 抽屉
-## 闭合态的拉手：一块压在屏幕下沿的窄条，点一下抽屉滑出。
-func _build_peek() -> void:
-	_peek = UITheme.make_button("", 15)
-	_peek.position = Vector2(470, 656)
-	_peek.size = Vector2(300, 42)
-	_peek.custom_minimum_size = Vector2(300, 42)
-	_peek.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_peek.add_theme_color_override("font_color", UITheme.BODY)
-	_peek.add_theme_color_override("font_hover_color", UITheme.TEXT)
-	_peek.add_theme_stylebox_override("normal",
-			UITheme.flat(UITheme.PAPER_2, UITheme.CARD_EDGE, UITheme.RADIUS_SM))
-	_peek.add_theme_stylebox_override("hover",
-			UITheme.flat(UITheme.HOVER_BG, UITheme.BRASS, UITheme.RADIUS_SM))
-	_peek.pressed.connect(open_bag)
-	add_child(_peek)
-
 func _build_drawer() -> void:
 	_drawer = UITheme.make_panel(self, Vector2(0, 720), Vector2(1240, DRAWER_H),
 			UITheme.CARD_BG, UITheme.CARD_EDGE, 0)
@@ -572,20 +584,12 @@ func set_bag_open(open: bool, instant: bool = false) -> void:
 	if _drawer_tween != null and _drawer_tween.is_valid():
 		_drawer_tween.kill()
 	_apply_upper(open, instant)
-	if _hints != null:
-		_hints.visible = not open
 	if instant:
 		_drawer.position.y = target
-		_peek.visible = not open
 		return
-	# 抽屉往上时拉手先藏：向下收时拉手等抽屉滑走再出现（它在抽屉下面一层）。
-	if open:
-		_peek.visible = false
 	_drawer_tween = create_tween()
 	_drawer_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	_drawer_tween.tween_property(_drawer, "position:y", target, 0.22)
-	if not open:
-		_drawer_tween.tween_callback(func() -> void: _peek.visible = true)
 	_refresh_bag_detail()
 
 ## 上半区缩放：打开时 scale→0.50、轴心上移到可用区（0～296）中央；关闭时复原。
@@ -596,8 +600,7 @@ func _apply_upper(open: bool, instant: bool) -> void:
 		return
 	var s := UPPER_OPEN_SCALE if open else 1.0
 	# 带 pivot 的缩放映射：屏幕点 = position + pivot + (p - pivot) * s。
-	# 内容中心就是 pivot，所以打开时 position = (0, 目标中心y - pivot.y)。
-	var pos := Vector2(0.0, UPPER_OPEN_CENTER_Y - UPPER_PIVOT.y) if open else Vector2.ZERO
+	var pos := UPPER_OPEN_POS if open else Vector2.ZERO
 	if _upper_tween != null and _upper_tween.is_valid():
 		_upper_tween.kill()
 	if instant:
@@ -608,11 +611,6 @@ func _apply_upper(open: bool, instant: bool) -> void:
 	_upper_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	_upper_tween.tween_property(_upper, "scale", Vector2(s, s), 0.22)
 	_upper_tween.tween_property(_upper, "position", pos, 0.22)
-
-func _refresh_peek() -> void:
-	if _peek == null:
-		return
-	_peek.text = "背包  %d / %d 件  ▲" % [_bag_total(), _bag_capacity()]
 
 func _bag_total() -> int:
 	if _inventory == null:
@@ -684,7 +682,6 @@ func _rebuild_bag() -> void:
 	if counts_v is Dictionary:
 		kinds = (counts_v as Dictionary).size()
 	_bag_count.text = "背包  %d / %d 件 · %d 种" % [_bag_total(), _bag_capacity(), kinds]
-	_refresh_peek()
 
 func _locked_need_text() -> String:
 	var cap := _bag_capacity()
@@ -1033,9 +1030,9 @@ func _refresh_stats() -> void:
 	var danger := wa < WARMTH_WARN_LO or wa > WARMTH_WARN_HI
 	_warmth_value.add_theme_color_override("font_color",
 		WARMTH_DANGER if danger else UITheme.WARMTH)
-	_hp_fill.size.x = STAT_BAR_W * hp / STAT_MAX
-	_hunger_fill.size.x = STAT_BAR_W * hu / STAT_MAX
-	_thirst_fill.size.x = STAT_BAR_W * th / STAT_MAX
+	_hp_fill.size.x = CARD_BAR_W * hp / STAT_MAX
+	_hunger_fill.size.x = CARD_BAR_W * hu / STAT_MAX
+	_thirst_fill.size.x = CARD_BAR_W * th / STAT_MAX
 	if _warmth_thermo != null:
 		_warmth_thermo.call("set_temperature", wa)
 
@@ -1146,6 +1143,11 @@ func _refresh_armor() -> void:
 				b.tooltip_text = "%s位 · 空置" % slot_name
 			else:
 				b.tooltip_text = "%s位 · %s" % [slot_name, ItemDB.item_name(id)]
+		var st: Label = _slot_state.get(slot, null)
+		if st != null:
+			st.text = "空置" if id == "" else String(ItemDB.item_name(id))
+			st.add_theme_color_override("font_color",
+					UITheme.FAINT if id == "" else UITheme.BRASS)
 		if holder == null:
 			continue
 		for c in holder.get_children():
@@ -1184,26 +1186,6 @@ func _refresh_armor() -> void:
 		_armor_bonus.text = "七位同档 → 套装加成"
 		_armor_bonus.add_theme_color_override("font_color", UITheme.NOTE)
 
-	for c in _armor_pips.get_children():
-		_armor_pips.remove_child(c)
-		c.queue_free()
-	for i in ARMOR_ORDER.size():
-		var slot := String(ARMOR_ORDER[i])
-		var id := ""
-		if _tools != null and _tools.has_method("armor_piece"):
-			id = String(_tools.call("armor_piece", slot))
-		var p := Panel.new()
-		p.custom_minimum_size = Vector2(10, 10)
-		p.size = Vector2(10, 10)
-		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = UITheme.BRASS if id != "" else Color(0.145, 0.118, 0.082, 0.14)
-		sb.border_color = Color(UITheme.BRASS.r, UITheme.BRASS.g, UITheme.BRASS.b, 0.55) \
-				if id != "" else Color(0.145, 0.118, 0.082, 0.22)
-		sb.set_border_width_all(1)
-		sb.set_corner_radius_all(0)
-		p.add_theme_stylebox_override("panel", sb)
-		_armor_pips.add_child(p)
 
 ## 护甲小图标：有实物且资源存在就贴图，否则用程序剪影（id 空 = 灰剪影）。
 func _armor_icon(tpl: String, id: String, cell := 72.0, pad := 8.0) -> Control:
