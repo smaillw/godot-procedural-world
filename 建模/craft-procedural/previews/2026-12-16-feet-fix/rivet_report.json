@@ -1,0 +1,102 @@
+{
+ "src": "/trae/shared/agv2_3a064cdd68e6585524957c2399678d38541643ab/feet-icons/craft_armor_feet_iron.glb",
+ "dst": "建模/craft-procedural/exports/craft_armor_feet_iron.glb",
+ "touch": 0.0005,
+ "rivet_max": 0.013,
+ "inset": 0.3,
+ "before": {
+  "islands": 46,
+  "components": 10,
+  "body_components": 2,
+  "isolated_rivets": 8,
+  "rivet_sizes": [
+   0.008,
+   0.008,
+   0.008,
+   0.008,
+   0.008,
+   0.008,
+   0.008,
+   0.008
+  ]
+ },
+ "after": {
+  "islands": 46,
+  "components": 2,
+  "isolated_small": 0
+ },
+ "moves": [
+  {
+   "size": 0.008,
+   "gap_before": 0.01759,
+   "move": [
+    0.0088,
+    0.0009,
+    -0.0179
+   ]
+  },
+  {
+   "size": 0.008,
+   "gap_before": 0.01759,
+   "move": [
+    -0.0101,
+    0.0007,
+    -0.0167
+   ]
+  },
+  {
+   "size": 0.008,
+   "gap_before": 0.0117,
+   "move": [
+    0.0073,
+    0.0019,
+    -0.0118
+   ]
+  },
+  {
+   "size": 0.008,
+   "gap_before": 0.0117,
+   "move": [
+    -0.0087,
+    0.0018,
+    -0.0107
+   ]
+  },
+  {
+   "size": 0.008,
+   "gap_before": 0.01759,
+   "move": [
+    0.0101,
+    0.0008,
+    -0.0169
+   ]
+  },
+  {
+   "size": 0.008,
+   "gap_before": 0.01759,
+   "move": [
+    -0.0101,
+    0.0007,
+    -0.0167
+   ]
+  },
+  {
+   "size": 0.008,
+   "gap_before": 0.0117,
+   "move": [
+    0.0087,
+    0.0018,
+    -0.0108
+   ]
+  },
+  {
+   "size": 0.008,
+   "gap_before": 0.0117,
+   "move": [
+    -0.0073,
+    0.0019,
+    -0.0118
+   ]
+  }
+ ]
+}
