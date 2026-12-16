@@ -73,6 +73,15 @@ const THIRST := Color(0.122, 0.361, 0.600, 1.0)
 const WARMTH := Color(0.749, 0.310, 0.098, 1.0)
 const TRACK := Color(0.145, 0.118, 0.082, 0.16)
 const TRACK_EDGE := Color(0.145, 0.118, 0.082, 0.22)
+## 低值警示：血≤25、饿/渴≤12 时数值与条换成这一档深红（不加新色相）。
+const ALERT := Color(0.612, 0.114, 0.098, 1.0)
+
+## 四档护甲色：草编暖黄 / 兽皮褐 / 铁鳞蓝灰 / 黑曜石紫墨。
+## 只用于「档位细环、角标、套装进度 pip、候选对比条」，不做大面积底色。
+const ARMOR_STRAW := Color(0.706, 0.529, 0.220, 1.0)
+const ARMOR_HIDE := Color(0.549, 0.353, 0.235, 1.0)
+const ARMOR_IRON := Color(0.369, 0.416, 0.467, 1.0)
+const ARMOR_OBSIDIAN := Color(0.290, 0.259, 0.345, 1.0)
 
 ## 纸纹与压边：浅纸上用极淡的墨噪点，纯平色块才不像塑料。
 const GRAIN_ALPHA := 0.035
