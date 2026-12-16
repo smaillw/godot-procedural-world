@@ -10,10 +10,16 @@
 #       --resolution 1280x720 -- --out=/abs/shots --ui-nogen
 #
 # 产出：
-#   01_character.png  角色特写（抽屉收起，I）
-#   02_bag.png        底部背包抽屉展开
-#   03_catalog.png    图鉴（J）
-#   04_closed.png     Esc 关闭后（HUD 恢复）
+#   01_home.png          首页
+#   02_focus.png         角色页特写态（默认，按 I）
+#   03_manage_armor.png  管理态：选中「胸」装备槽 + 同类候选对比
+#   04_manage_bag.png    管理态：全部背包 45 格 + 选中物品详情
+#   05_empty.png         管理态：空槽 / 未装备（脚位 + 背包槽）
+#   05b_tool.png         管理态：工具筛选 + 选中石斧（装备 / 卸下按钮）
+#   06_focus_back.png    真鼠标点背包槽回到特写态
+#   07_focus_tab.png     Tab 进管理态再 Tab 回特写（键盘路径）
+#   08_hud.png           Esc 关闭后（HUD 恢复）
+#   09_catalog.png       图鉴（J）
 extends SceneTree
 
 const TAG := "[ui_shot]"
@@ -80,28 +86,38 @@ func _initialize() -> void:
 		{"at": 8, "shot": "01_home.png"},
 		{"at": 10, "free_home": true},
 		{"at": 12, "key": KEY_I},
-		{"at": 18, "shot": "02_character.png"},
-		{"at": 20, "bag": true},
-		{"at": 23, "pick": "wood"},
-		{"at": 26, "shot": "03_bag.png"},
-		{"at": 28, "key": KEY_TAB},
-		{"at": 43, "shot": "02b_restore.png"},
-		{"at": 45, "key": KEY_J},
-		{"at": 51, "shot": "04_catalog.png"},
-		{"at": 53, "key": KEY_ESCAPE},
-		{"at": 56, "shot": "05_hud.png"},
-		{"at": 58, "craft": true},
-		{"at": 63, "shot": "06_craft.png"},
-		{"at": 65, "craft_close": true},
-		{"at": 67, "chest": true},
-		{"at": 72, "shot": "07_chest.png"},
-		{"at": 74, "chest_close": true},
-		{"at": 76, "loading": true},
-		{"at": 81, "shot": "08_loading.png"},
-		{"at": 83, "free_loading": true},
-		{"at": 85, "death": true},
-		{"at": 90, "shot": "09_death.png"},
-		{"at": 94, "quit": true},
+		{"at": 18, "shot": "02_focus.png"},
+		{"at": 20, "click_slot": "body"},
+		{"at": 34, "shot": "03_manage_armor.png"},
+		{"at": 36, "filter": "all"},
+		{"at": 38, "pick": "wood"},
+		{"at": 44, "shot": "04_manage_bag.png"},
+		{"at": 46, "slot": "feet"},
+		{"at": 52, "shot": "05_empty.png"},
+		{"at": 54, "pick": "stone_axe"},
+		{"at": 60, "shot": "05b_tool.png"},
+		{"at": 64, "click_belt": true},
+		{"at": 80, "shot": "06_focus_back.png"},
+		{"at": 84, "key": KEY_TAB},
+		{"at": 100, "key": KEY_TAB},
+		{"at": 112, "shot": "07_focus_tab.png"},
+		{"at": 116, "key": KEY_ESCAPE},
+		{"at": 122, "shot": "08_hud.png"},
+		{"at": 124, "key": KEY_J},
+		{"at": 132, "shot": "09_catalog.png"},
+		{"at": 134, "key": KEY_ESCAPE},
+		{"at": 136, "craft": true},
+		{"at": 142, "shot": "10_craft.png"},
+		{"at": 144, "craft_close": true},
+		{"at": 146, "chest": true},
+		{"at": 152, "shot": "11_chest.png"},
+		{"at": 154, "chest_close": true},
+		{"at": 156, "loading": true},
+		{"at": 162, "shot": "12_loading.png"},
+		{"at": 164, "free_loading": true},
+		{"at": 166, "death": true},
+		{"at": 172, "shot": "13_death.png"},
+		{"at": 176, "quit": true},
 	]
 
 func _process(_delta: float) -> bool:
@@ -158,23 +174,29 @@ func _process(_delta: float) -> bool:
 				var d = hud.get("_death")
 				if d is Control:
 					(d as Control).visible = true
-		if s.has("bag"):
-			# 走第 8 槽自己的 pressed 信号：验证「点背包槽 → 抽屉滑出 + 上半区缩小」。
-			var page = (_menu.get("_pages") as Dictionary).get("character", null)
-			if page != null:
-				var cell = page.get("_bag_cell")
-				if cell != null and cell is Button:
-					(cell as Button).emit_signal("pressed")
-				elif page.has_method("open_bag"):
-					page.call("open_bag")
+		if s.has("slot"):
+			# 点某个装备槽：进管理态 + 选中该槽（详情栏出「当前 vs 同类候选」）。
+			var pg0 = (_menu.get("_pages") as Dictionary).get("character", null)
+			if pg0 != null and pg0.has_method("select_slot"):
+				pg0.call("select_slot", String(s["slot"]))
+				pg0.call("set_manage", true)
+				print("%s SLOT %s manage=%s" % [TAG, String(s["slot"]),
+						str(pg0.call("is_manage"))])
+		if s.has("filter"):
+			var pg1 = (_menu.get("_pages") as Dictionary).get("character", null)
+			if pg1 != null and pg1.has_method("set_filter"):
+				pg1.call("set_filter", String(s["filter"]))
 		if s.has("pick"):
-			# 点一格 = 让详情卡浮在格子旁边（走页面自己的选中逻辑）
-			var pg = (_menu.get("_pages") as Dictionary).get("character", null)
-			if pg != null and pg.has_method("_select_bag_item"):
-				pg.call("_select_bag_item", String(s["pick"]), 0)
-		if s.has("click_bag"):
-			# 真鼠标点背包槽：上半区缩到 0.50 后，验证命中测试仍落在第 8 槽上。
-			_click_bag_slot()
+			# 选一件背包物品：详情栏切成物品详情（工具会出真装备按钮）。
+			var pg2 = (_menu.get("_pages") as Dictionary).get("character", null)
+			if pg2 != null and pg2.has_method("select_item"):
+				pg2.call("select_item", String(s["pick"]))
+		if s.has("click_belt"):
+			# 真鼠标点第 8 槽（背包槽）：装备带固定不动，验证命中测试与开合。
+			_click_belt("bag", "")
+		if s.has("click_slot"):
+			# 真鼠标点某个护甲槽：命中 → 选中该位 + 进管理态（详情出候选对比）。
+			_click_belt("slot", String(s["click_slot"]))
 		if s.has("shot"):
 			_grab(String(s["shot"]))
 		if s.has("quit"):
@@ -227,15 +249,19 @@ func _hide_overlay() -> void:
 	if overlay is CanvasLayer:
 		(overlay as CanvasLayer).visible = false
 
-## 真鼠标点第 8 槽（缩放 0.50 之后）：画布坐标 → 窗口坐标要乘 content_scale 系数。
-## 窗口 1280×720、画布 1600×900 → 0.8；命中成功时抽屉应关闭，日志里能对上。
-func _click_bag_slot() -> void:
+## 真鼠标点顶部装备带里的某一格（bag / 某护甲位）：画布坐标 → 窗口坐标乘 content_scale。
+## 装备带固定在顶部、两个模式都不缩放，所以这个坐标在特写/管理态都成立。
+func _click_belt(kind: String, slot: String) -> void:
 	var page = (_menu.get("_pages") as Dictionary).get("character", null)
 	if page == null:
 		return
-	var cell = page.get("_bag_cell")
+	var cell = page.get("_bag_cell") if kind == "bag" else null
+	if kind == "slot":
+		var cells = page.get("_armor_cells")
+		if cells is Dictionary:
+			cell = (cells as Dictionary).get(slot, null)
 	if not (cell is Control):
-		printerr("%s BAG_SLOT_MISSING" % TAG)
+		printerr("%s BELT_%s_MISSING" % [TAG, kind])
 		return
 	var canvas_p: Vector2 = (cell as Control).get_global_rect().get_center()
 	var win := root.size
@@ -248,11 +274,15 @@ func _click_bag_slot() -> void:
 		ev.position = p
 		ev.global_position = p
 		Input.parse_input_event(ev)
-	print("%s CLICK bag_slot canvas=%s win=%s open=%s" % [TAG, canvas_p, p,
-			str(page.call("is_bag_open"))])
+	Input.flush_buffered_events()
+	print("%s CLICK belt_%s%s canvas=%s win=%s manage=%s sel=%s" % [TAG, kind,
+			("" if slot == "" else "(" + slot + ")"), canvas_p, p,
+			str(page.call("is_manage")), str(page.get("_selected_slot"))])
 
-## 只给截图播种：往运行时背包/工具里发一点真实物品，让 9×5 网格与七个着装槽
-## 不是空的。跑完不存档，磁盘上的工程与存档都不受影响。
+## 只给截图播种：往运行时背包/工具里发一点真实物品，让 5×9 网格与七个着装槽
+## 不是空的。故意不发鞋与行囊：留出「空槽 / 未装备」这两种状态给截图。
+## 身体发两档（草 / 兽皮），兽皮自动穿在身上，草甲成为同类候选。
+## 跑完不存档，磁盘上的工程与存档都不受影响。
 func _seed_items() -> void:
 	var inv := _world.get_node_or_null("Inventory")
 	if inv == null:
@@ -272,8 +302,8 @@ func _seed_items() -> void:
 	if tl == null:
 		tl = get_first_node_in_group(&"tools")
 	if tl != null and tl.has_method("add_tool"):
-		for id in ["straw_hood", "straw_vest", "straw_wraps", "straw_pads",
-				"straw_bracers", "straw_belt", "straw_shoes", "backpack", "stone_axe"]:
+		for id in ["straw_hood", "straw_vest", "hide_vest", "straw_wraps", "straw_pads",
+				"straw_bracers", "straw_belt", "stone_axe", "torch"]:
 			tl.call("add_tool", id)
 		if tl.has_method("equip"):
 			tl.call("equip", "stone_axe")

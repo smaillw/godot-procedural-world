@@ -213,11 +213,11 @@ func open_page(id: String) -> void:
 	_show_tab(id)
 	if _pages.has(id):
 		(_pages[id] as Control).call("refresh")
-	# 每次打开角色页都从「特写」这一态开始：抽屉不跨会话记忆。
+	# 每次打开角色页都从「特写」这一态开始：管理态不跨会话记忆。
 	if id == "character" and _pages.has("character"):
 		var page := _pages["character"] as Control
-		if page.has_method("set_bag_open"):
-			page.call("set_bag_open", false, true)
+		if page.has_method("set_manage"):
+			page.call("set_manage", false, true)
 
 func _store_and_lock() -> void:
 	if _player != null:
@@ -342,10 +342,10 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if _is_open and key == KEY_TAB and _tab == "character" and _pages.has("character"):
-		# Tab 与第 8 槽同义：开关底部背包抽屉（键位原本空闲，无冲突）。
+		# Tab = 特写态 ⇄ 管理态（点装备槽/背包槽是同一件事，键位原本空闲）。
 		var pg := _pages["character"] as Control
-		if pg.has_method("toggle_bag"):
-			pg.call("toggle_bag")
+		if pg.has_method("toggle_manage"):
+			pg.call("toggle_manage")
 		get_viewport().set_input_as_handled()
 		return
 	if _is_open and (key == KEY_G or key == KEY_B):
