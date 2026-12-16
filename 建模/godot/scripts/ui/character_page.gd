@@ -58,8 +58,10 @@ const WARMTH_WARN_HI := 39.5
 const WARMTH_DANGER := Color(0.749, 0.310, 0.098)
 const BASE_BAG_CAPACITY := 20
 
-## 背包：9×5 = 45 格，68 px（旧版 52）。容量 20/30/45 时超出部分显示为未解锁位。
-const BAG_SLOT := 68.0
+## 背包：9×5 = 45 格，56 px。容量 20/30/45 时超出部分显示为未解锁位。
+## 56 不是随手改的：9×5 的网格高 296，加上 44 高的筛选行正好 340，
+## 抽屉做到 352 高才能把顶沿抬到 y=368，给上面 0～352 的缩放页留出整块空间。
+const BAG_SLOT := 56.0
 const BAG_COLS := 9
 const BAG_ROWS := 5
 const BAG_GAP := 4.0
@@ -75,20 +77,21 @@ const BAG_CATS := [
 	{"id": "container", "name": "容器"},
 ]
 
-## 抽屉：424 高，闭合时整体停在画布下沿之外
-const DRAWER_H := 424.0
+## 抽屉：352 高，顶沿 y=368；闭合时整体停在画布下沿之外
+const DRAWER_H := 352.0
 const DRAWER_HEAD := 44.0
 
-## 上半区（预览 + 七位护甲 + 背包槽 + 状态 + 右侧汇总）整体缩放。
-## 上半区内容占 y 0～608、x 24～1216；抽屉顶沿 y=296。
-## 0.50 缩放后内容高 304，上移 8 px 后正好落在 -8～296：
-## 只切掉总览条最上面 8 px 的空白，文字与人物都不裁，抽屉不压人。
+## 上半区（顶部总览 + 预览 + 八槽 + 底部四张状态卡）整体缩放，一块缩、一块回。
+## 内容占 y 0～704、x 24～1216；0.50 后是 0～352，正好落在抽屉顶沿 368 之上，
+## 留 16 px 空隙：人物、八槽、总览、四张状态卡全部可见，没有一像素被抽屉压住，
+## 也不裁顶部（轴心取顶边中心 620,0，缩放只往中间收）。
 const UPPER_OPEN_SCALE := 0.50
-const UPPER_PIVOT := Vector2(620, 304)
-const UPPER_OPEN_POS := Vector2(0, -160)
+const UPPER_PIVOT := Vector2(620, 0)
+const UPPER_OPEN_POS := Vector2.ZERO
 
-## 浮出的详情卡
-const DETAIL_W := 360.0
+## 浮出的详情卡：抽屉收窄到 536 宽的 9×5 网格之后，右侧正好空出一条常驻栏位，
+## 卡就钉在那儿（不再压在格子上），宽度 300 塞得进 912～1212。
+const DETAIL_W := 300.0
 const DETAIL_H := 160.0
 
 var _menu: Node
@@ -331,6 +334,8 @@ func _style_armor_slot(b: Button, filled: bool) -> void:
 
 # ---------------------------------------------------------------- 状态区
 ## 底部四张等分状态卡：整宽 1192，一张 289，数值与条都收在卡内。
+## 四张卡挂在 _upper 里，背包展开时跟人物、八槽一起缩到 0.50（88→44 高），
+## 不是留在原地等抽屉盖上来——这是「展开后全部可见」的唯一做法。
 func _build_status() -> void:
 	var rows := [
 		{"title": "生命", "icon": "heart", "color": UITheme.HP},
@@ -341,7 +346,7 @@ func _build_status() -> void:
 	for i in rows.size():
 		var r: Dictionary = rows[i]
 		var x := CARD_MARGIN + float(i) * (CARD_W + CARD_GAP)
-		var card := UITheme.make_panel(self, Vector2(x, CARD_Y), Vector2(CARD_W, CARD_H),
+		var card := UITheme.make_panel(_upper, Vector2(x, CARD_Y), Vector2(CARD_W, CARD_H),
 				UITheme.PAPER_2, UITheme.CARD_EDGE, UITheme.RADIUS_SM)
 		var tint := r["color"] as Color
 		# 卡片顶沿一条状态色：四张卡横向排开，颜色比标题更快定位。
@@ -518,9 +523,11 @@ func _build_drawer() -> void:
 
 	UITheme.make_rule(_drawer, Vector2(24, 44), Vector2(1192, 1), UITheme.HAIRLINE)
 
-	# --- 9×5 网格：居中，68 px 格
+	# --- 9×5 网格：56 px 格；「网格 + 24 缝 + 详情栏」当成一个 860 宽的块居中，
+	# 左右各剩 190，抽屉里不再出现一边空一边挤。
 	_bag_grid = GridContainer.new()
-	_bag_grid.position = Vector2((1240.0 - BAG_GRID_W) * 0.5, DRAWER_HEAD + 4.0)
+	_bag_grid.position = Vector2((1240.0 - BAG_GRID_W - 24.0 - DETAIL_W) * 0.5,
+			DRAWER_HEAD + 4.0)
 	_bag_grid.size = Vector2(BAG_GRID_W, BAG_GRID_H)
 	_bag_grid.columns = BAG_COLS
 	_bag_grid.add_theme_constant_override("h_separation", int(BAG_GAP))
@@ -542,16 +549,16 @@ func _build_detail() -> void:
 	_det_icon.size = Vector2(56, 56)
 	_det_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_detail.add_child(_det_icon)
-	_det_name = UITheme.place_label(_detail, "", Vector2(84, 12), Vector2(280, 26), 19,
+	_det_name = UITheme.place_label(_detail, "", Vector2(84, 12), Vector2(200, 26), 19,
 			UITheme.TEXT)
-	_det_cat = UITheme.place_label(_detail, "", Vector2(84, 40), Vector2(280, 16), 12,
+	_det_cat = UITheme.place_label(_detail, "", Vector2(84, 40), Vector2(200, 16), 12,
 			UITheme.MUTED)
-	UITheme.make_rule(_detail, Vector2(14, 76), Vector2(332, 1), UITheme.RULE_INK)
-	_det_desc = UITheme.place_label(_detail, "", Vector2(14, 86), Vector2(332, 44), 15,
+	UITheme.make_rule(_detail, Vector2(14, 76), Vector2(272, 1), UITheme.RULE_INK)
+	_det_desc = UITheme.place_label(_detail, "", Vector2(14, 86), Vector2(272, 44), 15,
 			UITheme.NOTE)
 	_det_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_det_desc.clip_text = true
-	_det_action = UITheme.place_label(_detail, "", Vector2(14, 132), Vector2(332, 22), 15,
+	_det_action = UITheme.place_label(_detail, "", Vector2(14, 132), Vector2(272, 22), 15,
 			UITheme.GOLD)
 
 func _build_note() -> void:
@@ -592,9 +599,9 @@ func set_bag_open(open: bool, instant: bool = false) -> void:
 	_drawer_tween.tween_property(_drawer, "position:y", target, 0.22)
 	_refresh_bag_detail()
 
-## 上半区缩放：打开时 scale→0.50、轴心上移到可用区（0～296）中央；关闭时复原。
+## 上半区缩放：打开时整块（含底部四张状态卡）scale→0.50、轴心取顶边中心，
+## 内容 0～704 落成 0～352，抽屉顶沿 368，两者留 16 px；关闭时回到 1.0。
 ## Control 的缩放参与命中测试，八个槽与状态读数缩下去后仍可点击/悬停。
-## 实测（1280×720，画布 s=1.25）：内容 16～600 缩 0.50 = 292 px，落在 0～296 内不重叠。
 func _apply_upper(open: bool, instant: bool) -> void:
 	if _upper == null:
 		return
@@ -815,38 +822,16 @@ func _refresh_bag_detail() -> void:
 	_place_detail()
 	_detail.visible = true
 
-## 浮出位置：默认贴在格子右侧，右边放不下就翻到左侧；
-## 纵向夹在「抽屉顶沿之下、画布下沿之上」，不遮筛选 chip 行。
+## 详情位置：钉在网格右侧那条空栏里，纵向按抽屉顶沿～画布下沿夹住。
+## 不跟着格子跑，是因为网格只有 536 宽、右边天然空出一栏，卡放这儿不挡任何格子。
 func _place_detail() -> void:
-	var slot := _find_slot_control(_bag_selected, _bag_picked_ord)
-	if slot == null:
-		_detail.position = Vector2((1240.0 - DETAIL_W) * 0.5, 360.0)
-		return
-	var local: Vector2 = _drawer.position + _bag_grid.position + slot.position
-	var x := local.x + BAG_SLOT + 12.0
+	var x := _bag_grid.position.x + BAG_GRID_W + 24.0
 	if x + DETAIL_W > 1240.0 - 16.0:
-		x = local.x - DETAIL_W - 12.0
-	x = clampf(x, 16.0, 1240.0 - DETAIL_W - 16.0)
-	var y := local.y + BAG_SLOT * 0.5 - DETAIL_H * 0.5
-	var y_min := _drawer.position.y + DRAWER_HEAD + 6.0
-	y = clampf(y, y_min, 720.0 - DETAIL_H - 16.0)
+		x = 24.0
+	var top := _drawer.position.y + _bag_grid.position.y
+	var y := top + (BAG_GRID_H - DETAIL_H) * 0.5
+	y = clampf(y, top, 720.0 - DETAIL_H - 16.0)
 	_detail.position = Vector2(x, y)
-
-## 按「第几个同名格」找回按钮：同一个物品可能有多格。
-func _find_slot_control(id: String, ord: int) -> Control:
-	if _bag_grid == null:
-		return null
-	var seen := 0
-	for c in _bag_grid.get_children():
-		if not (c is Button):
-			continue
-		var meta = (c as Button).get_meta(&"item_id", "")
-		if String(meta) != id:
-			continue
-		if seen == ord:
-			return c as Control
-		seen += 1
-	return null
 
 # ---------------------------------------------------------------- 格子
 ## 背包小格（68 px）：暖纸底 + 细边 + 图标柔光 + 数量角标 + 手上黄铜边。
@@ -976,6 +961,9 @@ func _bar_style(bg: Color, edge: Color) -> StyleBoxFlat:
 func _flash_note(text: String) -> void:
 	if _note == null:
 		return
+	# 展开态把提示放到「缩下去的八槽」与「缩下去的四张卡」之间那条 48 px 空档里，
+	# 免得压在缩放后的格子上（闭合态仍走原来的 y=258）。
+	_note.position.y = 268.0 if _bag_open else 258.0
 	_note.text = text
 	if _note_timer != null:
 		_note_timer.start()
