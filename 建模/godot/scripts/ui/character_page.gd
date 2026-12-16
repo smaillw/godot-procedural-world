@@ -32,6 +32,8 @@ const BELT_ORDER := ["head", "shoulders", "body", "arms", "belt", "legs", "feet"
 const SLOT_NAMES := {"head": "头", "shoulders": "肩", "body": "胸", "arms": "臂",
 	"belt": "腰", "legs": "腿", "feet": "脚", "bag": "背包"}
 const ARMOR_SET_NAMES := {"straw": "草编", "hide": "兽皮", "iron": "铁鳞", "obsidian": "黑曜石"}
+## 档位从低到高：候选表里算「差几档」用。
+const TIER_ORDER := ["straw", "hide", "iron", "obsidian"]
 
 ## ---- 顶部装备带（固定，不参与任何缩放）----
 const BELT_SLOT := 80.0
@@ -74,13 +76,11 @@ const FILTER_Y := 116.0
 const FILTER_H := 28.0
 const DETAIL_Y := 152.0
 const DETAIL_H := 500.0
-const BAG_CAP_SMALL := 30
-const BAG_CAP_BIG := 45
 const BAG_CATS := [
 	{"id": "all", "name": "全部"},
-	{"id": "armor", "name": "护甲"},
+	{"id": "equip", "name": "装备"},
 	{"id": "material", "name": "材料"},
-	{"id": "tool", "name": "工具"},
+	{"id": "prop", "name": "道具"},
 ]
 
 ## ---- 状态细线（两个模式同一位置、同一字号）----
@@ -142,6 +142,7 @@ var _manage: Control
 var _manage_mode := false
 var _mode_tween: Tween
 var _grid: GridContainer
+var _grid_empty: Label
 var _filter_chips := {}
 var _bag_filter := "all"
 var _detail_body: Control
@@ -507,7 +508,7 @@ func _refresh_pack_blocks() -> void:
 		name.add_theme_color_override("font_color",
 				UITheme.MUTED if pack == "" else UITheme.TEXT)
 		var total: Label = d["total"]
-		total.text = "%d/%d 格" % [used, cap]
+		total.text = "%d/%d" % [used, cap]
 		var w := float(d["w"])
 		var base_w := w * float(mini(base, cap)) / denom
 		var base_fill: Panel = d["base"]
@@ -720,6 +721,11 @@ func _build_manage() -> void:
 	_grid.mouse_filter = Control.MOUSE_FILTER_PASS
 	_manage.add_child(_grid)
 
+	# 空分类提示：盖在网格上，只在当前分类 0 件时出现（不占布局）。
+	_grid_empty = UITheme.place_label(_manage, "这个分类没有物品", Vector2(BAG_GRID_POS.x, 360),
+			Vector2(BAG_GRID_W, 24), 13, UITheme.NOTE, false, HORIZONTAL_ALIGNMENT_CENTER)
+	_grid_empty.visible = false
+
 	# 详情栏：右下 536×500，选中物品 / 选中装备槽都画在这里。
 	var panel := UITheme.make_panel(_manage, Vector2(RIGHT_X, DETAIL_Y),
 			Vector2(RIGHT_W, DETAIL_H), UITheme.PAPER_2,
@@ -846,14 +852,12 @@ func select_item(id: String) -> void:
 	if id == "":
 		return
 	var cid := ItemDB.canonical(id)
-	# 工具 / 护甲不在材料视图里：选中它们时把筛选切到对应那一栏，格子上才有落点。
-	var cat := ItemDB.category(cid)
+	# 装备（护甲 / 工具 / 背包）不在材料视图里：选中时把筛选切到装备那一栏。
+	var kind := BagFilter.kind(cid)
 	var target := _bag_filter
-	if cat == "tool":
-		target = "tool"
-	elif cat == "armor":
-		target = "armor"
-	elif _bag_filter == "tool" or _bag_filter == "armor":
+	if kind == "equip":
+		target = "equip"
+	elif _bag_filter == "equip":
 		target = "all"
 	if target != _bag_filter:
 		_bag_filter = target
@@ -869,7 +873,7 @@ func select_item(id: String) -> void:
 
 func set_filter(cat: String) -> void:
 	_bag_filter = cat
-	_selected_item = ""
+	# 选中项还在这个分类里就保留；被筛掉由 _rebuild_grid 落到第一个可见格。
 	_selected_slot = ""
 	_refresh_belt()
 	_refresh_filters()
@@ -928,24 +932,20 @@ func _bag_capacity() -> int:
 		cap = int(_tools.call("bag_capacity"))
 	return maxi(0, cap)
 
-## 当前筛选下要摆进 45 格的 id 列表：材料/食物/容器看 inventory；
-## 护甲/工具看 tools 的已拥有（这两类本来就不占背包格，切到对应筛选才出现）。
+## 当前筛选下的格子内容：
+##   装备 —— tools 里已拥有的护甲 / 工具 / 背包，一种一格；
+##   材料 / 道具 / 全部 —— inventory 里的东西，按件铺格（容量 20/30/45 是按件算的）。
 func _visible_items() -> Array:
 	var out: Array = []
 	for id_v in ItemDB.ORDER:
 		var id := String(id_v)
 		var cat := ItemDB.category(id)
-		if _bag_filter == "armor":
-			if cat == "armor" and _owned(id):
-				out.append(id)
+		if cat == "building":
 			continue
-		if _bag_filter == "tool":
-			if cat == "tool" and _owned(id):
-				out.append(id)
+		if not BagFilter.matches(id, _bag_filter):
 			continue
-		if cat == "tool" or cat == "armor" or cat == "building":
-			continue
-		if _bag_filter != "all" and cat != _bag_filter:
+		if _owned(id) and BagFilter.kind(id) == "equip":
+			out.append(id)
 			continue
 		if _inventory == null:
 			continue
@@ -954,27 +954,23 @@ func _visible_items() -> Array:
 			out.append(id)
 	return out
 
+## 角标数量按「种」算：装备 39 = 28 护甲 + 9 工具 + 2 背包；材料/道具同样数种类。
 func _filter_counts() -> Dictionary:
-	var out := {"all": 0, "armor": 0, "material": 0, "tool": 0}
+	var out := {"all": 0, "equip": 0, "material": 0, "prop": 0}
 	for id_v in ItemDB.ORDER:
 		var id := String(id_v)
-		var cat := ItemDB.category(id)
-		if cat == "armor":
-			if _owned(id):
-				out["armor"] = int(out["armor"]) + 1
+		if ItemDB.category(id) == "building":
 			continue
-		if cat == "tool":
-			if _owned(id):
-				out["tool"] = int(out["tool"]) + 1
+		var kind := BagFilter.kind(id)
+		var has := false
+		if kind == "equip" and _owned(id):
+			has = true
+		elif _inventory != null and int(_inventory.call("count_of", id)) > 0:
+			has = true
+		if not has:
 			continue
-		if cat == "building":
-			continue
-		var k := 0
-		if _inventory != null:
-			k = int(_inventory.call("count_of", id))
-		out["all"] = int(out["all"]) + k
-		if cat == "material":
-			out["material"] = int(out["material"]) + k
+		out[kind] = int(out[kind]) + 1
+		out["all"] = int(out["all"]) + 1
 	return out
 
 func _owned(id: String) -> bool:
@@ -985,11 +981,15 @@ func _owned(id: String) -> bool:
 func _rebuild_grid() -> void:
 	if _grid == null:
 		return
+	var items := _visible_items()
+	# 选中项被筛掉 → 落到第一个可见格（没有就清空）。
+	var cid := ItemDB.canonical(_selected_item) if _selected_item != "" else ""
+	if cid != "" and not items.has(cid):
+		_selected_item = String(items[0]) if not items.is_empty() else ""
+		_render_detail()
 	for c in _grid.get_children():
 		_grid.remove_child(c)
 		c.queue_free()
-	var items := _visible_items()
-	var cap := mini(_bag_capacity(), BAG_CAP_MAX)
 	var limit := mini(items.size(), BAG_CAP_MAX)
 	for i in limit:
 		var id := String(items[i])
@@ -998,25 +998,13 @@ func _rebuild_grid() -> void:
 		b.pressed.connect(_on_cell_pressed.bind(id))
 		_grid.add_child(b)
 	for i in range(limit, BAG_CAP_MAX):
-		var locked := (_bag_filter == "all" or _bag_filter == "material") and i >= cap
-		var cell := _bag_slot("", false, "locked" if locked else "empty", BAG_SLOT)
-		if locked:
-			cell.pressed.connect(_on_locked_pressed)
-		_grid.add_child(cell)
+		_grid.add_child(_bag_slot("", false, "empty", BAG_SLOT))
+	if _grid_empty != null:
+		_grid_empty.visible = items.is_empty()
 
 func _on_cell_pressed(id: String) -> void:
 	select_item(id)
 
-func _on_locked_pressed() -> void:
-	_flash_note("锁定格 · " + _locked_need_text())
-
-func _locked_need_text() -> String:
-	var cap := _bag_capacity()
-	if cap < BAG_CAP_SMALL:
-		return "需要行囊 +%d 格" % (BAG_CAP_SMALL - cap)
-	if cap < BAG_CAP_BIG:
-		return "需要大行囊 +%d 格" % (BAG_CAP_BIG - cap)
-	return "容量已满"
 
 # ---------------------------------------------------------------- 格子
 func _bag_slot(id: String, selected: bool, state := "normal", cell := BAG_SLOT) -> Button:
@@ -1026,13 +1014,8 @@ func _bag_slot(id: String, selected: bool, state := "normal", cell := BAG_SLOT) 
 	b.focus_mode = Control.FOCUS_NONE
 	_style_slot(b, selected, state, id == "")
 	if id == "":
-		if state == "locked":
-			_add_lock_mark(b, cell)
-			b.tooltip_text = "未解锁 · " + _locked_need_text()
-			b.mouse_filter = Control.MOUSE_FILTER_PASS
-		else:
-			b.disabled = true
-			b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.disabled = true
+		b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.set_meta(&"item_id", "")
 		return b
 	var glow := TextureRect.new()
@@ -1086,29 +1069,11 @@ func _bag_slot(id: String, selected: bool, state := "normal", cell := BAG_SLOT) 
 		b.tooltip_text += "\n%s · 护甲 %.1f" % [_tier_name(id), _armor_value(id)]
 	return b
 
-## 未解锁位的记号：中心一个极淡的「+」。
-func _add_lock_mark(b: Node, cell: float) -> void:
-	var h := ColorRect.new()
-	h.position = Vector2(cell * 0.5 - 5.0, cell * 0.5)
-	h.size = Vector2(10, 1)
-	h.color = Color(0.145, 0.118, 0.082, 0.20)
-	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(h)
-	var v := ColorRect.new()
-	v.position = Vector2(cell * 0.5, cell * 0.5 - 5.0)
-	v.size = Vector2(1, 10)
-	v.color = Color(0.145, 0.118, 0.082, 0.20)
-	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(v)
-
 func _style_slot(b: Button, selected: bool, state: String, empty: bool) -> void:
 	var base := UITheme.PAPER_2
 	var normal: StyleBoxFlat
 	var hover: StyleBoxFlat
-	if state == "locked":
-		normal = UITheme.flat(UITheme.PAPER_3, Color(0.145, 0.118, 0.082, 0.10), 0, 1)
-		hover = normal
-	elif empty:
+	if empty:
 		normal = UITheme.flat(UITheme.PAPER_2, Color(0.145, 0.118, 0.082, 0.16), 0, 1)
 		hover = UITheme.flat(UITheme.PAPER_3, Color(0.145, 0.118, 0.082, 0.16), 0, 1)
 	elif selected:
@@ -1213,7 +1178,7 @@ func _render_item_detail(id: String) -> void:
 	UITheme.make_rule(_detail_body, Vector2(20, 330), Vector2(496, 1), UITheme.HAIRLINE)
 	UITheme.place_label(_detail_body, "背包用量", Vector2(20, 342), Vector2(160, 18), 13,
 			UITheme.MUTED)
-	UITheme.place_label(_detail_body, "%d / %d 格" % [_bag_total(), _bag_capacity()],
+	UITheme.place_label(_detail_body, "%d/%d" % [_bag_total(), _bag_capacity()],
 			Vector2(20, 362), Vector2(240, 22), 16, UITheme.TEXT)
 	var used := maxf(0.0, float(_bag_total()))
 	var cap := maxf(1.0, float(_bag_capacity()))

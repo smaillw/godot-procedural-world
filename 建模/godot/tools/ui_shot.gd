@@ -12,14 +12,16 @@
 # 产出：
 #   01_home.png          首页
 #   02_focus.png         角色页特写态（默认，按 I）
-#   03_manage_armor.png  管理态：选中「胸」装备槽 + 同类候选对比
-#   04_manage_bag.png    管理态：全部背包 45 格 + 选中物品详情
-#   05_empty.png         管理态：空槽 / 未装备（脚位 + 背包槽）
-#   05b_tool.png         管理态：工具筛选 + 选中石斧（装备 / 卸下按钮）
-#   06_focus_back.png    真鼠标点背包槽回到特写态
-#   07_focus_tab.png     Tab 进管理态再 Tab 回特写（键盘路径）
-#   08_hud.png           Esc 关闭后（HUD 恢复）
-#   09_catalog.png       图鉴（J）
+#   03_manage_armor.png  管理态：选中「胸」装备槽 + 三列候选对比
+#   04_cat_all.png       管理态：全部
+#   05_cat_equip.png     管理态：装备
+#   06_cat_material.png  管理态：材料
+#   07_cat_prop.png      管理态：道具（含食物）
+#   08_cat_empty.png     管理态：空分类提示
+#   09_focus_back.png    真鼠标点背包槽回到特写态
+#   10_focus_tab.png     Tab 进管理态再 Tab 回特写（键盘路径）
+#   11_hud.png           Esc 关闭后（HUD 恢复）
+#   12_catalog.png       图鉴（J）
 extends SceneTree
 
 const TAG := "[ui_shot]"
@@ -91,33 +93,37 @@ func _initialize() -> void:
 		{"at": 34, "shot": "03_manage_armor.png"},
 		{"at": 36, "filter": "all"},
 		{"at": 38, "pick": "wood"},
-		{"at": 44, "shot": "04_manage_bag.png"},
-		{"at": 46, "slot": "feet"},
-		{"at": 52, "shot": "05_empty.png"},
-		{"at": 54, "pick": "stone_axe"},
-		{"at": 60, "shot": "05b_tool.png"},
-		{"at": 64, "click_belt": true},
-		{"at": 80, "shot": "06_focus_back.png"},
-		{"at": 84, "key": KEY_TAB},
-		{"at": 100, "key": KEY_TAB},
-		{"at": 112, "shot": "07_focus_tab.png"},
-		{"at": 116, "key": KEY_ESCAPE},
-		{"at": 122, "shot": "08_hud.png"},
-		{"at": 124, "key": KEY_J},
-		{"at": 132, "shot": "09_catalog.png"},
-		{"at": 134, "key": KEY_ESCAPE},
-		{"at": 136, "craft": true},
-		{"at": 142, "shot": "10_craft.png"},
-		{"at": 144, "craft_close": true},
-		{"at": 146, "chest": true},
-		{"at": 152, "shot": "11_chest.png"},
-		{"at": 154, "chest_close": true},
-		{"at": 156, "loading": true},
-		{"at": 162, "shot": "12_loading.png"},
-		{"at": 164, "free_loading": true},
-		{"at": 166, "death": true},
-		{"at": 172, "shot": "13_death.png"},
-		{"at": 176, "quit": true},
+		{"at": 44, "shot": "04_cat_all.png"},
+		{"at": 46, "filter": "equip"},
+		{"at": 52, "shot": "05_cat_equip.png"},
+		{"at": 54, "filter": "material"},
+		{"at": 60, "shot": "06_cat_material.png"},
+		{"at": 62, "filter": "prop"},
+		{"at": 68, "shot": "07_cat_prop.png"},
+		{"at": 70, "purge_prop": true},
+		{"at": 80, "shot": "08_cat_empty.png"},
+		{"at": 84, "click_belt": true},
+		{"at": 100, "shot": "09_focus_back.png"},
+		{"at": 104, "key": KEY_TAB},
+		{"at": 120, "key": KEY_TAB},
+		{"at": 132, "shot": "10_focus_tab.png"},
+		{"at": 136, "key": KEY_ESCAPE},
+		{"at": 142, "shot": "11_hud.png"},
+		{"at": 144, "key": KEY_J},
+		{"at": 152, "shot": "12_catalog.png"},
+		{"at": 154, "key": KEY_ESCAPE},
+		{"at": 156, "craft": true},
+		{"at": 162, "shot": "13_craft.png"},
+		{"at": 164, "craft_close": true},
+		{"at": 166, "chest": true},
+		{"at": 172, "shot": "14_chest.png"},
+		{"at": 174, "chest_close": true},
+		{"at": 176, "loading": true},
+		{"at": 182, "shot": "15_loading.png"},
+		{"at": 184, "free_loading": true},
+		{"at": 186, "death": true},
+		{"at": 192, "shot": "16_death.png"},
+		{"at": 196, "quit": true},
 	]
 
 func _process(_delta: float) -> bool:
@@ -191,6 +197,24 @@ func _process(_delta: float) -> bool:
 			var pg2 = (_menu.get("_pages") as Dictionary).get("character", null)
 			if pg2 != null and pg2.has_method("select_item"):
 				pg2.call("select_item", String(s["pick"]))
+		if s.has("purge_prop"):
+			# 空分类图：把「道具」（食物 / 水袋 / 陶罐）从运行时背包里取走，再刷新筛选。
+			var inv2 := _world.get_node_or_null("Inventory")
+			if inv2 == null:
+				inv2 = get_first_node_in_group(&"inventory")
+			var removed := 0
+			if inv2 != null:
+				for id_v in ItemDB.ORDER:
+					var id := String(id_v)
+					if BagFilter.kind(id) != "prop":
+						continue
+					var n := int(inv2.call("count_of", id))
+					if n > 0:
+						removed += int(inv2.call("take", id, n))
+			var pg3 = (_menu.get("_pages") as Dictionary).get("character", null)
+			if pg3 != null and pg3.has_method("set_filter"):
+				pg3.call("set_filter", "prop")
+			print("%s PURGE prop removed=%d" % [TAG, removed])
 		if s.has("click_belt"):
 			# 真鼠标点第 8 槽（背包槽）：装备带固定不动，验证命中测试与开合。
 			_click_belt("bag", "")
@@ -288,16 +312,21 @@ func _seed_items() -> void:
 	if inv == null:
 		inv = get_first_node_in_group(&"inventory")
 	if inv != null and inv.has_method("add"):
+		# 先放 4 件「道具」（食物 / 水袋 / 陶罐），保证道具分类非空；
+		# 再补 12 件材料，总负重 16/20 仍在容量内。
+		for id in ["berries", "mushrooms", "waterskin", "clay_pot"]:
+			inv.call("add", id, 1)
 		var total := 0
 		for id in ItemDB.ORDER:
 			var cat := ItemDB.category(String(id))
 			if cat == "tool" or cat == "armor" or cat == "building":
 				continue
-			if total >= 18:
+			if cat != "material":
+				continue
+			if total >= 12:
 				break
-			var n := 3 if cat == "material" else 2
-			inv.call("add", String(id), n)
-			total += n
+			inv.call("add", String(id), 3)
+			total += 3
 	var tl := _world.get_node_or_null("Tools")
 	if tl == null:
 		tl = get_first_node_in_group(&"tools")
