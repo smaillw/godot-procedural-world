@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>A 传奇式 · 深棕木纹 + 黄铜 · 1240×720</title>
+<style>
+/* ============================================================================
+ * A 套：传奇式玄幻 RPG（深暖棕木纹 + 黄铜，底色不纯黑）
+ *   HUD：左上头像+等级/经验+红蓝条 / 右上小地图 / 右侧目标 / 底部 1–9 + 药水 / 左下消息
+ *   角色面板（C）：人物居中 · 8 槽左右两列 · 右侧属性 · 下方 45 格
+ * 等级 / 经验 / 法力没有任何真实来源 → 灰条 +「占位」，不编数值。
+ * ==========================================================================*/
+:root{
+  --bg:#2A1F1A; --bg-2:#33261D; --bg-3:#3E2F23; --bg-4:#4A382A;
+  --edge:#5C4633; --edge-soft:rgba(201,162,39,.28);
+  --brass:#C9A227; --brass-lit:#E4C463; --brass-dim:#8C6E22; --brass-wash:rgba(201,162,39,.14);
+  --text:#F0E3C8; --text-dim:#C9B79A; --text-mute:#9C8A72; --text-faint:#7A6A56;
+  --c-hp:#C4463A; --c-hunger:#C99A3E; --c-thirst:#4E86B8; --c-warmth:#C76A2E;
+  --track:rgba(0,0,0,.45); --ph-fill:#4A4038; --ph-edge:rgba(240,227,200,.22);
+  --armor-straw:#C9963F; --armor-hide:#A06A45; --armor-iron:#8A98A6; --armor-obsidian:#9385BE;
+  --font-ui:"Noto Sans SC","Noto Sans CJK SC","Source Han Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+  --fs-tiny:13px; --fs-body:16px; --fs-emph:20px; --fs-title:24px; --fs-num:36px;
+  --win-w:1280px; --win-h:720px; --stage-w:1240px; --stage-h:720px;
+  --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.02 0.55' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+*{box-sizing:border-box;}
+html,body{margin:0;height:100%;background:#161010;}
+body{font-family:var(--font-ui);color:var(--text);overflow:hidden;-webkit-font-smoothing:antialiased;line-height:1.34;}
+.viewport{position:fixed;inset:0;overflow:hidden;}
+.device{position:absolute;left:50%;top:50%;width:var(--win-w);height:var(--win-h);
+  transform:translate(-50%,-50%) scale(1);transform-origin:center center;}
+.stage{position:absolute;left:calc((var(--win-w) - var(--stage-w)) / 2);top:0;width:var(--stage-w);height:var(--stage-h);
+  overflow:hidden;background:radial-gradient(120% 90% at 50% 0%,#3A2B20 0%,#2A1F1A 55%,#241A15 100%);}
+.stage::before{content:"";position:absolute;inset:0;background-image:var(--grain);opacity:.10;mix-blend-mode:overlay;pointer-events:none;}
+.stage::after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 70px 12px rgba(0,0,0,.45);}
+.abs{position:absolute;}
+.frame{border:1px solid var(--edge);border-radius:3px;
+  background:linear-gradient(180deg,rgba(62,47,35,.92),rgba(42,31,26,.92));}
+.frame.brass{border:2px solid var(--brass-dim);box-shadow:0 0 0 1px rgba(0,0,0,.6),inset 0 1px 0 rgba(228,196,99,.18);}
+.tag{font-size:var(--fs-tiny);color:var(--text-faint);border:1px dashed var(--ph-edge);border-radius:2px;
+  padding:0 4px;line-height:16px;height:16px;}
+.ph-dash{border:1px dashed rgba(240,227,200,.40);}
+
+/* 左上 */
+.plaque{left:24px;top:20px;width:404px;height:104px;}
+.avatar{left:0;top:0;width:88px;height:88px;}
+.avatar .ava-ph{position:absolute;inset:4px;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:2px;color:var(--text-faint);font-size:var(--fs-tiny);
+  background:repeating-linear-gradient(45deg,rgba(255,255,255,.03) 0 8px,transparent 8px 16px);}
+.avatar .ava-note{font-size:var(--fs-tiny);color:var(--text-faint);}
+.lv-row{position:absolute;left:104px;top:8px;width:296px;height:20px;display:flex;align-items:center;gap:8px;}
+.lv-chip{height:20px;min-width:56px;padding:0 6px;border:1px solid var(--edge);border-radius:2px;
+  background:rgba(0,0,0,.35);color:var(--text-faint);font-size:var(--fs-tiny);line-height:18px;text-align:center;}
+.lv-note{font-size:var(--fs-tiny);color:var(--text-faint);white-space:nowrap;}
+.exp-label{position:absolute;left:104px;top:34px;font-size:var(--fs-tiny);color:var(--text-faint);}
+.exp-track{left:148px;top:36px;width:252px;height:8px;border-radius:2px;background:var(--ph-fill);
+  border:1px dashed var(--ph-edge);}
+.bar{position:absolute;left:104px;height:18px;border-radius:2px;border:1px solid rgba(0,0,0,.55);
+  background:rgba(0,0,0,.42);overflow:hidden;}
+.bar .fill{position:absolute;left:0;top:0;bottom:0;}
+.bar .cap{position:absolute;inset:0;display:flex;align-items:center;justify-content:space-between;
+  padding:0 6px;font-size:var(--fs-tiny);color:var(--text);text-shadow:0 1px 0 rgba(0,0,0,.6);}
+.bar.hp{top:54px;width:296px;}
+.bar.hp .fill{background:linear-gradient(180deg,#D2544A,#8E2A20);width:100%;}
+.bar.mp{top:78px;width:296px;border-color:var(--ph-edge);}
+.bar.mp .fill{width:0;background:var(--ph-fill);}
+.bar.mp .cap{color:var(--text-faint);}
+
+/* 右上小地图 */
+.minimap{left:996px;top:20px;width:220px;height:150px;}
+.minimap .mm-ph{position:absolute;inset:6px;display:flex;flex-direction:column;gap:4px;align-items:center;
+  justify-content:center;text-align:center;color:var(--text-faint);font-size:var(--fs-tiny);
+  background:repeating-linear-gradient(0deg,rgba(255,255,255,.035) 0 1px,transparent 1px 18px),
+             repeating-linear-gradient(90deg,rgba(255,255,255,.035) 0 1px,transparent 1px 18px);}
+.minimap .mm-title{font-size:var(--fs-tiny);color:var(--text-dim);}
+
+/* 右侧目标 */
+.target{left:996px;top:182px;width:220px;height:134px;}
+.target .t-title{left:12px;top:8px;font-size:var(--fs-tiny);color:var(--text-mute);}
+.target .t-name{left:12px;top:28px;font-size:var(--fs-body);}
+.target .t-hp{left:12px;top:54px;width:196px;height:18px;}
+.target .t-hp .fill{background:linear-gradient(180deg,#C4463A,#7E2418);}
+.target .t-hp .cap{font-size:var(--fs-tiny);}
+.target .t-note{left:12px;top:80px;width:196px;font-size:var(--fs-tiny);color:var(--text-faint);line-height:17px;}
+
+/* 中间人物占位 */
+.charph{left:460px;top:120px;width:320px;height:400px;}
+.charph .axis-v{position:absolute;left:50%;top:0;bottom:0;border-left:1px dashed rgba(201,162,39,.35);}
+.charph .axis-h{position:absolute;top:50%;left:0;right:0;border-top:1px dashed rgba(201,162,39,.35);}
+.charph .lbl1{position:absolute;left:0;top:12px;width:100%;text-align:center;font-size:var(--fs-tiny);color:var(--text-faint);}
+.charph .dim{position:absolute;left:0;top:calc(50% - 40px);width:100%;text-align:center;font-size:var(--fs-emph);color:var(--text-dim);}
+.charph .xy{position:absolute;left:0;top:calc(50% - 12px);width:100%;text-align:center;font-size:var(--fs-tiny);color:var(--text-faint);}
+.charph .cx{position:absolute;left:0;top:calc(50% + 12px);width:100%;text-align:center;font-size:var(--fs-tiny);color:var(--brass);}
+
+/* 底部技能格 */
+.skillbar{left:306px;top:580px;width:628px;height:56px;}
+.skill{position:absolute;width:56px;height:56px;border:2px solid var(--brass-dim);border-radius:3px;
+  background:linear-gradient(180deg,#3E2F23,#2E2218);cursor:pointer;padding:0;}
+.skill:hover{border-color:var(--brass);}
+.skill.on{border-color:var(--brass-lit);box-shadow:0 0 0 1px rgba(228,196,99,.35),0 0 12px rgba(201,162,39,.25);}
+.skill .ico{position:absolute;left:8px;top:8px;width:40px;height:40px;object-fit:contain;}
+.skill .ico.off{opacity:.34;}
+.skill .idx{position:absolute;left:4px;top:1px;font-size:var(--fs-tiny);color:var(--brass);line-height:14px;}
+.potion{border-style:dashed;border-color:var(--ph-edge);cursor:default;}
+.potion .p-lbl{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:2px;font-size:var(--fs-tiny);color:var(--text-faint);}
+
+/* 左下消息 */
+.log{left:24px;top:560px;width:272px;height:104px;}
+.log .lg-title{left:10px;top:6px;font-size:var(--fs-tiny);color:var(--text-mute);}
+.log .lg-body{left:10px;top:26px;width:252px;font-size:var(--fs-tiny);color:var(--text-dim);line-height:17px;}
+.log .lg-line{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.log .lg-line.dim{color:var(--text-faint);}
+
+/* 角色面板 */
+.panel{position:absolute;inset:0;opacity:0;pointer-events:none;transition:opacity .18s linear;}
+body.panel-on .panel{opacity:1;pointer-events:auto;}
+body.panel-on .hud{opacity:0;pointer-events:none;}
+.hud{position:absolute;inset:0;transition:opacity .18s linear;}
+.p-head{left:64px;top:22px;width:1112px;height:34px;display:flex;align-items:center;gap:24px;}
+.p-title{font-size:var(--fs-title);color:var(--text);}
+.p-kv{font-size:var(--fs-tiny);color:var(--text-mute);}
+.p-kv b{font-size:var(--fs-body);color:var(--brass-lit);font-weight:600;}
+.p-hint{margin-left:auto;font-size:var(--fs-tiny);color:var(--text-faint);}
+
+.slot{position:absolute;width:80px;height:80px;border:2px solid var(--edge);border-radius:3px;
+  background:linear-gradient(180deg,#3E2F23,#2E2218);cursor:pointer;padding:0;}
+.slot.tier{border-color:var(--tier);}
+.slot.sel{border-color:var(--brass-lit);box-shadow:0 0 0 1px rgba(0,0,0,.6),0 0 14px rgba(201,162,39,.25);}
+.slot .ico{position:absolute;left:9px;top:9px;width:58px;height:58px;object-fit:contain;}
+.slot .bd{position:absolute;right:2px;bottom:2px;height:16px;min-width:34px;padding:0 3px;
+  background:rgba(26,18,14,.92);border:1px solid var(--tier,var(--edge));border-radius:2px;
+  font-size:var(--fs-tiny);line-height:14px;text-align:center;color:var(--tier,var(--text-faint));}
+.slot-name{position:absolute;width:80px;height:16px;text-align:center;font-size:var(--fs-tiny);color:var(--text-mute);}
+.slot-name.on{color:var(--text);}
+.attrs{left:960px;top:76px;width:256px;height:352px;padding:10px 12px;}
+.at-row{display:flex;align-items:baseline;justify-content:space-between;height:24px;font-size:var(--fs-tiny);color:var(--text-mute);}
+.at-row b{font-size:var(--fs-body);color:var(--text);font-weight:600;}
+.at-row.gold b{color:var(--brass-lit);}
+.at-sep{height:1px;background:rgba(201,162,39,.20);margin:6px 0;}
+.at-h{font-size:var(--fs-tiny);color:var(--brass);height:20px;line-height:20px;}
+.baggrid{left:384px;top:436px;width:472px;height:260px;}
+.bcell{position:absolute;width:48px;height:48px;border:1px solid var(--edge);border-radius:2px;
+  background:rgba(62,47,35,.6);padding:0;cursor:pointer;overflow:hidden;}
+.bcell.empty{background:rgba(0,0,0,.22);border-color:rgba(92,70,51,.6);cursor:default;}
+.bcell.armor{border-color:var(--tier);}
+.bcell:hover{border-color:var(--brass);}
+.bcell .ico{position:absolute;left:6px;top:6px;width:36px;height:36px;object-fit:contain;}
+.bcell .cnt{position:absolute;right:2px;bottom:1px;font-size:var(--fs-tiny);color:var(--brass-lit);}
+.bcell .bd{position:absolute;right:1px;bottom:1px;height:14px;min-width:24px;padding:0 2px;
+  background:rgba(26,18,14,.92);border:1px solid var(--tier);border-radius:2px;
+  font-size:var(--fs-tiny);line-height:12px;text-align:center;color:var(--tier);}
+.ctl{left:24px;top:676px;height:26px;display:flex;gap:8px;align-items:center;}
+.ctl button{height:26px;padding:0 10px;font-family:inherit;font-size:var(--fs-tiny);color:var(--text-mute);
+  background:rgba(26,18,14,.85);border:1px solid var(--edge);border-radius:2px;cursor:pointer;}
+.ctl button:hover{border-color:var(--brass);color:var(--text);}
+.ctl button.on{background:var(--brass-wash);border-color:var(--brass);color:var(--brass-lit);}
+.ctl .k{font-size:var(--fs-tiny);color:var(--text-faint);}
+</style>
+</head>
+<body>
+<div class="viewport">
+  <div class="device" id="device">
+    <div class="stage" id="stage">
+      <div class="hud" id="hud">
+        <div class="abs plaque">
+          <div class="abs frame brass avatar">
+            <div class="ava-ph"><div>头像</div><div class="ava-note">占位</div></div>
+          </div>
+          <div class="abs lv-row">
+            <span class="lv-chip">Lv —</span>
+            <span class="tag">等级占位</span>
+          </div>
+          <div class="abs exp-label">经验</div>
+          <div class="abs exp-track"></div>
+          <div class="abs bar hp"><div class="fill" id="hpFill"></div><div class="cap"><span>生命</span><span id="hpText">100 / 100</span></div></div>
+          <div class="abs bar mp"><div class="fill"></div><div class="cap"><span>法力</span><span>占位</span></div></div>
+        </div>
+
+        <div class="abs frame minimap">
+          <div class="mm-ph">
+            <div class="mm-title">小地图</div>
+            <div class="tag">占位</div>
+            <div>实机为 Minimap<br>CanvasLayer 实时俯视</div>
+          </div>
+        </div>
+
+        <div class="abs frame target">
+          <div class="abs t-title">目标 · 附近生物</div>
+          <div class="abs t-name">狼</div>
+          <div class="abs bar t-hp"><div class="fill" id="tHpFill"></div><div class="cap"><span>气血</span><span id="tHpText">30 / 30</span></div></div>
+          <div class="abs t-note">生物 HP 取自 creature.gd：鹿 20 · 野猪 45 · 狼 30</div>
+        </div>
+
+        <div class="abs charph ph-dash">
+          <div class="axis-v"></div><div class="axis-h"></div>
+          <div class="lbl1">人物占位 · 实机为 SubViewport 3D 角色</div>
+          <div class="dim">320 × 400</div>
+          <div class="xy">x 460–780 · y 120–520</div>
+          <div class="cx">居中轴 x = 620</div>
+        </div>
+
+        <div class="abs" style="left:24px;top:520px;font-size:var(--fs-tiny);color:var(--text-faint);opacity:.8">世界画面（原型不渲染，HUD 叠加在此之上）</div>
+
+        <div class="abs skillbar" id="skillbar"></div>
+
+        <div class="abs frame log">
+          <div class="abs lg-title">系统消息</div>
+          <div class="abs lg-body" id="logBody"></div>
+        </div>
+      </div>
+
+      <div class="panel" id="panel">
+        <div class="abs p-head">
+          <span class="p-title">角色</span>
+          <span class="p-kv">护甲 <b id="pTotal">8.2</b></span>
+          <span class="p-kv">减伤 <b id="pRed">41%</b></span>
+          <span class="p-kv">套装 <b id="pSet">混搭</b></span>
+          <span class="p-kv">着装 <b id="pWear">7 / 7</b></span>
+          <span class="p-hint">C 返回 HUD</span>
+        </div>
+        <div class="abs charph ph-dash" style="left:476px;top:50px;width:288px;height:360px">
+          <div class="axis-v"></div><div class="axis-h"></div>
+          <div class="lbl1">人物 288 × 360</div>
+          <div class="dim">288 × 360</div>
+          <div class="xy">x 476–764 · y 50–410</div>
+          <div class="cx">居中轴 x = 620</div>
+        </div>
+        <div id="slotsLeft"></div>
+        <div id="slotsRight"></div>
+        <div class="abs frame attrs" id="attrs"></div>
+        <div class="abs baggrid" id="bagGrid"></div>
+      </div>
+
+      <div class="abs ctl">
+        <button data-view="hud" class="on">HUD</button>
+        <button data-view="panel">角色面板</button>
+        <span class="k">C 切换</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="shared/data.js"></script>
+<script>
+"use strict";
+const P=window.PROTO;
+const $=(s)=>document.querySelector(s);
+const mk=(tag,cls,parent)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(parent)parent.appendChild(e);return e;};
+
+const LOG=[];
+function pushLog(t){LOG.unshift(t);if(LOG.length>4)LOG.pop();renderLog();}
+function renderLog(){
+  const box=$("#logBody");box.innerHTML="";
+  (LOG.length?LOG:["—"]).forEach((t,i)=>{
+    mk("div","lg-line"+(i>0?" dim":""),box).textContent=t;
+  });
+}
+
+function renderHud(){
+  const hp=P.state.stats.hp;
+  $("#hpFill").style.width=(hp/P.STAT_MAX*100)+"%";
+  $("#hpText").textContent=Math.round(hp)+" / "+P.STAT_MAX;
+  const wolf=P.CREATURES.wolf;
+  $("#tHpFill").style.width="100%";
+  $("#tHpText").textContent=wolf.hp+" / "+wolf.hp;
+  const bar=$("#skillbar");bar.innerHTML="";
+  const cell=56,gap=6;
+  P.CYCLE_ORDER.forEach((id,i)=>{
+    const has=P.state.ownedTools.includes(id);
+    const b=mk("button","skill"+(P.state.equipped===id?" on":""),bar);
+    b.style.left=(i*(cell+gap))+"px";b.style.top="0";
+    b.appendChild(P.iconImg(id,"ico"+(has?"":" off")));
+    mk("div","idx",b).textContent=String(i+1);
+    b.title=P.ITEMS[id].name+"（CYCLE_ORDER 第 "+(i+1)+" 位）";
+    b.addEventListener("click",()=>equip(id));
+  });
+  const pot=mk("button","skill potion",bar);
+  pot.style.left=(9*(cell+gap)+14)+"px";pot.style.top="0";
+  pot.innerHTML='<div class="p-lbl"><div>药水</div><div>占位</div></div>';
+  pot.title="药水格：当前版本没有药水物品";
+}
+function equip(id){
+  if(!P.state.ownedTools.includes(id)){pushLog("还没做出"+P.ITEMS[id].name);return;}
+  if(P.state.equipped===id){P.state.equipped="";pushLog("已空手");}
+  else{P.state.equipped=id;pushLog("换到手上："+P.ITEMS[id].name);}
+  renderHud();renderPanel();
+}
+
+function slotEl(parent,key,x,y){
+  const id=key==="bag"?P.state.backpack:P.armorPiece(key);
+  const b=mk("button","slot"+(id?" tier":"")+(P.state.selectedSlot===key?" sel":""),parent);
+  b.style.left=x+"px";b.style.top=y+"px";
+  if(id){
+    b.style.setProperty("--tier",P.TIER_COLOR[P.tierOf(id)]);
+    b.appendChild(P.iconImg(id,"ico"));
+    const bd=mk("div","bd",b);
+    if(key==="bag"){bd.textContent=String(P.cap());bd.style.setProperty("--tier","var(--brass)");}
+    else{bd.textContent="+"+P.armorValue(id).toFixed(1);}
+  }else{
+    const bd=mk("div","bd",b);
+    bd.textContent=key==="bag"?String(P.cap()):"空";
+    bd.style.color="var(--text-faint)";
+  }
+  const nm=mk("div","slot-name"+(id?" on":""),parent);
+  nm.style.left=x+"px";nm.style.top=(y+84)+"px";
+  nm.textContent=P.SLOT_NAMES[key];
+  b.title=P.SLOT_NAMES[key]+"位 · "+(id?P.ITEMS[id].name:"空置");
+  b.addEventListener("click",()=>{
+    P.state.selectedSlot=key;renderPanel();
+    if(key!=="bag")pushLog(P.SLOT_NAMES[key]+"位："+(P.armorPiece(key)?P.ITEMS[P.armorPiece(key)].name:"空置")
+      +" · 护甲 "+P.armorValue(P.armorPiece(key)).toFixed(1));
+  });
+}
+
+function renderPanel(){
+  const total=P.armorTotal();
+  $("#pTotal").textContent=total.toFixed(1);
+  $("#pRed").textContent=Math.round(P.reduction(total)*100)+"%";
+  $("#pSet").textContent=P.currentSetName();
+  $("#pWear").textContent=P.wornCount()+" / 7";
+  const L=$("#slotsLeft"),R=$("#slotsRight");
+  L.innerHTML="";R.innerHTML="";
+  ["head","shoulders","body","arms"].forEach((k,i)=>slotEl(L,k,300,96+i*100));
+  ["belt","legs","feet","bag"].forEach((k,i)=>slotEl(R,k,860,96+i*100));
+
+  const attrs=$("#attrs");attrs.innerHTML="";
+  const rows=[["at-h","护甲"],["at-row gold","护甲值",total.toFixed(1)],
+    ["at-row gold","减伤",Math.round(P.reduction(total)*100)+"%"],
+    ["at-row","套装",P.currentSetName()],["at-row","着装",P.wornCount()+" / 7 位"],
+    ["at-row","行囊",P.bagTotal()+" / "+P.cap()]];
+  rows.forEach(r=>{
+    const d=mk("div",r[0],attrs);
+    if(r[0]==="at-h"){d.textContent=r[1];return;}
+    mk("span","",d).textContent=r[1];
+    const v=document.createElement("b");v.textContent=r[2];d.appendChild(v);
+  });
+  mk("div","at-sep",attrs);
+  mk("div","at-h",attrs).textContent="状态";
+  P.statRows().forEach(r=>{
+    const d=mk("div","at-row",attrs);
+    mk("span","",d).textContent=r.label;
+    const v=document.createElement("b");
+    v.textContent=r.value+r.unit;
+    v.style.color=r.danger?"var(--c-hp)":"var(--text)";
+    d.appendChild(v);
+  });
+  mk("div","at-sep",attrs);
+  mk("div","at-h",attrs).textContent="快捷栏";
+  const d3=mk("div","at-row",attrs);
+  mk("span","",d3).textContent="当前手持";
+  const v3=document.createElement("b");
+  v3.textContent=P.state.equipped?P.ITEMS[P.state.equipped].name:"空手";
+  d3.appendChild(v3);
+
+  const grid=$("#bagGrid");grid.innerHTML="";
+  const items=P.visibleItems();
+  for(let i=0;i<P.BAG_CAP_MAX;i++){
+    const id=items[i];
+    const cell=mk(id?"button":"div","bcell"+(id?"":" empty"),grid);
+    cell.style.left=((i%9)*53)+"px";
+    cell.style.top=(Math.floor(i/9)*53)+"px";
+    if(!id)continue;
+    if(P.ITEMS[id].cat==="armor"){
+      cell.classList.add("armor");
+      cell.style.setProperty("--tier",P.TIER_COLOR[P.tierOf(id)]);
+    }
+    cell.appendChild(P.iconImg(id,"ico"));
+    const k=(P.ITEMS[id].cat==="armor"||P.ITEMS[id].cat==="tool")?1:P.countOf(id);
+    if(k>1)mk("div","cnt",cell).textContent=String(k);
+    if(P.ITEMS[id].cat==="armor"){
+      const bd=mk("div","bd",cell);
+      bd.textContent=P.armorValue(id).toFixed(1);
+      bd.style.setProperty("--tier",P.TIER_COLOR[P.tierOf(id)]);
+    }
+    cell.title=P.ITEMS[id].name;
+    cell.addEventListener("click",()=>{
+      P.state.selectedItem=id;P.state.selectedSlot="";
+      pushLog("查看："+P.ITEMS[id].name+"（持有 "+(P.countOf(id)||1)+"）");
+    });
+  }
+}
+
+function setView(v){
+  document.body.classList.toggle("panel-on",v==="panel");
+  document.querySelectorAll(".ctl button").forEach(b=>b.classList.toggle("on",b.dataset.view===v));
+}
+document.querySelectorAll(".ctl button").forEach(b=>b.addEventListener("click",()=>setView(b.dataset.view)));
+window.addEventListener("keydown",(e)=>{
+  if(e.key==="c"||e.key==="C")setView(document.body.classList.contains("panel-on")?"hud":"panel");
+});
+
+P.fit($("#device"),1280,720);
+window.addEventListener("resize",()=>P.fit($("#device"),1280,720));
+renderHud();renderPanel();
+pushLog("行囊 "+P.bagTotal()+"/"+P.cap()+" · 护甲 "+P.armorTotal().toFixed(1)
+  +" · 减伤 "+Math.round(P.reduction(P.armorTotal())*100)+"%");
+pushLog("消息由本页操作产生");
+if(location.hash==="#panel")setView("panel");
+</script>
+</body>
+</html>

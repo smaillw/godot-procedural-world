@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>纸色版（实机同款）· 1240×720</title>
+<style>
+/* ============================================================================
+ * 纸色版：按 character_page.gd 真实数值 1:1 复刻的双模式角色页
+ *   特写态：顶部 8 槽装备带 + 左右栏 + 中间人物位 + 底部 9 格快捷栏 + 状态细线
+ *   管理态：纸娃娃(0.9) + 45 格背包 + 右侧详情/候选对比
+ * token 后注的是对应 GDScript 常量；坐标左上原点，和 Control.position 一致。
+ * ==========================================================================*/
+:root{
+  /* 画布 / 窗口 */
+  --win-w:1280px; --win-h:720px; --stage-w:1240px; --stage-h:720px; --veil:#3F3C36;
+  /* 纸与墨（ui_theme.gd） */
+  --paper:#EDE5D2; --paper-2:#F6F0E1; --paper-3:#E0D5BD; --paper-deep:#CCC0A6;
+  --ink:#251E15; --ink-soft:#4A3F2F; --ink-muted:#6F624B; --ink-faint:#908269; --note:#605440;
+  --rule-ink:rgba(37,30,21,.16); --outline:rgba(246,240,225,.85);
+  --ink-12:rgba(37,30,21,.12); --ink-14:rgba(37,30,21,.14); --ink-16:rgba(37,30,21,.16);
+  --ink-18:rgba(37,30,21,.18); --ink-22:rgba(37,30,21,.22); --ink-28:rgba(37,30,21,.28);
+  --ink-45:rgba(37,30,21,.45);
+  /* 黄铜 */
+  --brass:#8B6527; --brass-light:#B48738; --brass-wash:rgba(139,101,39,.12);
+  --brass-edge:rgba(139,101,39,.45); --brass-soft:rgba(139,101,39,.72);
+  /* 交互 */
+  --hover-bg:rgba(37,30,21,.06); --press-bg:rgba(139,101,39,.18);
+  /* 状态四色 */
+  --hp:#AD2823; --hunger:#A96B0F; --thirst:#1F5C99; --warmth:#BF4F19; --alert:#9C1D19;
+  --track:rgba(37,30,21,.16); --track-edge:rgba(37,30,21,.22);
+  /* 四档护甲色 */
+  --armor-straw:#B48738; --armor-hide:#8C5A3C; --armor-iron:#5E6A77; --armor-obsidian:#4A4258;
+  /* 字体与字号（FS_*；最小 13） */
+  --font-ui:"Noto Sans SC","Noto Sans CJK SC","Source Han Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+  --fs-tiny:13px; --fs-small:14px; --fs-body:16px; --fs-emph:20px; --fs-name:22px; --fs-display:36px;
+  --lh:1.34;
+  /* 圆角/描边 */
+  --radius:2px; --stroke:1px; --stroke-strong:2px;
+  /* 顶部装备带（BELT_*） */
+  --belt-slot:80px; --belt-gap:16px; --belt-x:244px; --belt-y:6px; --belt-name-y:88px; --belt-h:108px;
+  --belt-icon-pad:9px; --belt-icon:62px;
+  --badge-w:34px; --badge-h:22px; --badge-x:43px; --badge-y:55px;
+  /* 特写态（BIG_* / SIDE_* / HOTBAR_*） */
+  --big-x:460px; --big-y:132px; --big-w:320px; --big-h:400px;
+  --side-w:276px; --side-left-x:24px; --side-right-x:940px; --side-y:132px; --side-h:400px;
+  --side-pad:16px; --side-title-y:12px; --side-rule-y:36px; --side-rule-w:244px;
+  --key-y0:164px; --key-step:30px;
+  --hotbar-cell:64px; --hotbar-gap:8px; --hotbar-y:560px; --hotbar-x0:300px;
+  --hotbar-icon:46px; --hotbar-pad:9px;
+  /* 管理态（DOLL_* / BAG_* / RIGHT_* / FILTER_* / DETAIL_*） */
+  --doll-x:24px; --doll-y:132px; --doll-scale:0.9;
+  --bag-slot:56px; --bag-gap:4px; --bag-grid-x:360px; --bag-grid-y:116px;
+  --bag-grid-w:296px; --bag-grid-h:536px;
+  --bag-icon-pad:7px; --bag-icon:42px; --bag-glow-inset:6px;
+  --bag-badge-w:28px; --bag-badge-h:16px; --bag-badge-x:26px; --bag-badge-y:38px;
+  --bag-count-x:30px; --bag-count-y:36px; --bag-count-w:22px; --bag-count-h:18px;
+  --right-x:680px; --right-w:536px;
+  --filter-y:116px; --filter-h:28px; --filter-w:128px; --filter-gap:8px;
+  --detail-y:152px; --detail-h:500px; --detail-pad:20px; --detail-w:496px;
+  --manage-pack-y:500px; --manage-pack-w:264px;
+  /* 详情子元素 */
+  --d-row-y:144px; --d-row-step:40px; --d-bar-y:320px; --d-bar-step:28px;
+  --d-bar-track-x:68px; --d-bar-track-w:404px; --d-bar-val-x:476px;
+  /* 状态细线（STAT_*） */
+  --stat-y:656px; --stat-h:28px; --stat-w:298px; --stat-x0:24px;
+  --stat-rule-y:652px; --stat-rule-w:1192px; --stat-value-x:190px;
+  --stat-icon:18px; --stat-icon-y:4px; --stat-label-x:24px; --stat-label-y:5px;
+  --note-y:688px;
+  /* 纸纹 / 缓动 */
+  --grain-alpha:.035;
+  --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='192' height='192'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='192' height='192' filter='url(%23n)'/%3E%3C/svg%3E");
+  --ease:cubic-bezier(.215,.61,.355,1);
+}
+*{box-sizing:border-box;}
+html,body{margin:0;height:100%;background:var(--veil);}
+body{font-family:var(--font-ui);line-height:var(--lh);color:var(--ink);overflow:hidden;-webkit-font-smoothing:antialiased;}
+.viewport{position:fixed;inset:0;overflow:hidden;}
+.device{position:absolute;left:50%;top:50%;width:var(--win-w);height:var(--win-h);
+  transform:translate(-50%,-50%) scale(1);transform-origin:center center;}
+.stage{position:absolute;left:calc((var(--win-w) - var(--stage-w)) / 2);top:0;
+  width:var(--stage-w);height:var(--stage-h);background:var(--paper);overflow:hidden;user-select:none;}
+.stage::before{content:"";position:absolute;left:0;top:0;width:100%;height:2px;background:var(--brass-edge);}
+.grain::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background-image:var(--grain);background-size:192px 192px;opacity:var(--grain-alpha);mix-blend-mode:multiply;}
+.abs{position:absolute;} .lbl{position:absolute;white-space:nowrap;overflow:hidden;}
+.rule{position:absolute;height:1px;background:var(--rule-ink);}
+
+/* 顶部装备带 */
+.belt{position:absolute;left:0;top:0;width:var(--stage-w);height:var(--belt-h);background:var(--paper-2);}
+.belt::after{content:"";position:absolute;left:0;top:calc(var(--belt-h) - 1px);width:100%;height:1px;background:var(--rule-ink);}
+.slot{position:absolute;left:calc(var(--belt-x) + var(--i) * (var(--belt-slot) + var(--belt-gap)));
+  top:var(--belt-y);width:var(--belt-slot);height:var(--belt-slot);border-radius:var(--radius);
+  background:var(--paper-deep);border:var(--stroke) solid var(--ink-18);padding:0;outline:none;cursor:pointer;
+  transition:background .12s linear,border-color .12s linear;}
+.slot.filled{background:var(--paper-2);border-color:var(--tier,var(--brass-soft));}
+.slot.selected{border-width:var(--stroke-strong);border-color:var(--brass);background:#D7C7A4;}
+.slot.selected.filled{background:#DCCBA8;}
+.slot:hover{border-color:var(--brass);}
+.slot .ico{position:absolute;left:var(--belt-icon-pad);top:var(--belt-icon-pad);width:var(--belt-icon);height:var(--belt-icon);object-fit:contain;}
+.slot .glyph{position:absolute;left:23px;top:23px;width:34px;height:34px;opacity:.55;}
+.badge{position:absolute;left:var(--badge-x);top:var(--badge-y);width:var(--badge-w);height:var(--badge-h);
+  background:rgba(246,240,225,.93);border:var(--stroke) solid var(--ink-16);border-radius:var(--radius);
+  display:flex;align-items:center;justify-content:center;font-size:var(--fs-tiny);color:var(--ink-faint);
+  font-variant-numeric:tabular-nums;pointer-events:none;}
+.slot-name{position:absolute;top:var(--belt-name-y);width:var(--belt-slot);height:16px;text-align:center;
+  font-size:var(--fs-tiny);color:var(--ink-muted);
+  left:calc(var(--belt-x) + var(--i) * (var(--belt-slot) + var(--belt-gap)));}
+.slot-name.on{color:var(--ink);}
+
+/* 人物位（占位） */
+.portrait{position:absolute;left:var(--big-x);top:var(--big-y);width:var(--big-w);height:var(--big-h);
+  transform-origin:0 0;transform:scale(1);
+  background:radial-gradient(circle at 50% 40%,#F9F4E7 0%,#E0D5BD 100%);
+  border:var(--stroke) solid var(--ink-14);
+  transition:left .22s var(--ease),top .22s var(--ease),transform .22s var(--ease);}
+.ph{position:absolute;inset:0;border:1px dashed var(--ink-45);}
+.ph-axis-v{position:absolute;left:50%;top:0;width:0;height:100%;border-left:1px dashed var(--brass-edge);}
+.ph-axis-h{position:absolute;left:0;top:50%;width:100%;height:0;border-top:1px dashed var(--brass-edge);}
+.ph-tag{position:absolute;left:0;top:14px;width:100%;text-align:center;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.ph-dim{position:absolute;left:0;top:calc(50% - 46px);width:100%;text-align:center;font-size:var(--fs-emph);color:var(--ink-soft);}
+.ph-xy{position:absolute;left:0;top:calc(50% - 18px);width:100%;text-align:center;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.ph-center{position:absolute;left:0;top:calc(50% + 8px);width:100%;text-align:center;font-size:var(--fs-tiny);color:var(--brass);}
+.ph-note{position:absolute;left:0;bottom:14px;width:100%;text-align:center;font-size:var(--fs-tiny);color:var(--ink-faint);}
+
+/* 特写态侧栏 */
+.side{position:absolute;top:var(--side-y);width:var(--side-w);height:var(--side-h);background:var(--paper-2);
+  border:var(--stroke) solid var(--ink-12);border-radius:var(--radius);transition:opacity .16s linear;}
+.side.left{left:var(--side-left-x);} .side.right{left:var(--side-right-x);}
+.side-title{left:var(--side-pad);top:var(--side-title-y);width:180px;height:20px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.side-rule{left:var(--side-pad);top:var(--side-rule-y);width:var(--side-rule-w);}
+
+.pack{position:absolute;width:var(--pack-w);}
+.pack .ico{position:absolute;left:0;top:0;width:22px;height:22px;object-fit:contain;}
+.pack .nm{position:absolute;left:30px;top:-2px;width:calc(var(--pack-w) - 30px);height:22px;font-size:var(--fs-body);color:var(--ink-muted);}
+.pack .nm.on{color:var(--ink);}
+.pack .tot{position:absolute;left:0;top:26px;width:var(--pack-w);height:22px;font-size:var(--fs-body);color:var(--ink);}
+.pack .trk{position:absolute;left:0;top:54px;width:var(--pack-w);height:4px;background:var(--track);border-radius:1px;}
+.pack .base{position:absolute;left:0;top:0;height:4px;background:rgba(111,98,75,.55);border-top:2px solid rgba(37,30,21,.20);}
+.pack .bonus{position:absolute;top:0;height:4px;background:var(--brass);border-top:2px solid rgba(180,135,56,.55);}
+
+.keyhint{position:absolute;left:var(--side-pad);height:22px;display:flex;align-items:center;gap:18px;
+  top:calc(var(--key-y0) + var(--k) * var(--key-step));}
+.keycap{height:22px;border:var(--stroke) solid var(--ink-28);border-radius:var(--radius);background:var(--paper-2);
+  color:var(--ink-soft);font-size:var(--fs-tiny);display:flex;align-items:center;justify-content:center;}
+.keycap.w1{width:34px;} .keycap.w2{width:49px;}
+.keyhint .txt{font-size:var(--fs-small);color:var(--ink-muted);}
+
+.a-k{left:var(--side-pad);top:48px;width:60px;height:18px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.a-total{left:var(--side-pad);top:64px;width:200px;height:44px;font-size:var(--fs-display);color:var(--ink-muted);font-variant-numeric:tabular-nums;}
+.a-red-k{left:var(--side-pad);top:114px;width:60px;height:18px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.a-red{left:var(--side-pad);top:132px;width:200px;height:28px;font-size:var(--fs-emph);color:var(--ink-muted);font-variant-numeric:tabular-nums;}
+.a-set-k{left:var(--side-pad);top:182px;width:60px;height:18px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.a-set{left:var(--side-pad);top:200px;width:var(--side-rule-w);height:24px;font-size:var(--fs-emph);color:var(--ink-muted);}
+.a-bonus1{left:var(--side-pad);top:226px;width:var(--side-rule-w);height:18px;font-size:var(--fs-tiny);color:var(--note);}
+.a-prog-k{left:var(--side-pad);top:290px;width:120px;height:18px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.pip{position:absolute;top:312px;width:28px;height:8px;border-radius:1px;
+  left:calc(var(--side-pad) + var(--i) * 34px);background:var(--paper-3);border:var(--stroke) solid var(--ink-16);}
+.pip.on{border-color:rgba(0,0,0,.22);}
+.a-wear{left:var(--side-pad);top:330px;width:var(--side-rule-w);height:22px;font-size:var(--fs-body);color:var(--ink-muted);}
+.a-bonus{left:var(--side-pad);top:356px;width:var(--side-rule-w);height:18px;font-size:var(--fs-tiny);color:var(--note);}
+
+/* 快捷栏 */
+.hotbar{position:absolute;inset:0;transition:opacity .16s linear;}
+.hotbar .hk{position:absolute;left:calc(var(--hotbar-x0) + var(--i) * (var(--hotbar-cell) + var(--hotbar-gap)));
+  top:var(--hotbar-y);width:var(--hotbar-cell);height:var(--hotbar-cell);background:var(--paper-2);
+  border:var(--stroke) solid var(--ink-16);border-radius:var(--radius);padding:0;cursor:pointer;}
+.hotbar .hk.off{background:var(--paper-3);}
+.hotbar .hk.on{border:var(--stroke-strong) solid rgba(139,101,39,.9);}
+.hotbar .hk:hover{border-color:var(--brass);}
+.hotbar .hk .ico{position:absolute;left:var(--hotbar-pad);top:var(--hotbar-pad);width:var(--hotbar-icon);height:var(--hotbar-icon);object-fit:contain;}
+.hotbar .hk .ico.off{opacity:.38;}
+.hotbar .hk .key{position:absolute;left:6px;top:2px;width:20px;height:16px;font-size:var(--fs-tiny);line-height:16px;color:var(--ink-muted);}
+.hb-l1{left:24px;top:566px;width:140px;height:18px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.hb-l2{left:24px;top:588px;width:200px;height:18px;font-size:var(--fs-tiny);color:var(--ink-faint);}
+.hb-r{left:940px;top:566px;width:276px;height:18px;font-size:var(--fs-tiny);color:var(--ink-muted);text-align:right;}
+
+/* 状态细线 */
+.stats{position:absolute;inset:0;}
+.stats .rule{left:var(--stat-x0);top:var(--stat-rule-y);width:var(--stat-rule-w);}
+.stat-col{position:absolute;left:calc(var(--stat-x0) + var(--i) * var(--stat-w));top:var(--stat-y);
+  width:var(--stat-w);height:var(--stat-h);}
+.stat-col .div{position:absolute;left:-1px;top:3px;width:1px;height:20px;background:var(--rule-ink);}
+.stat-col .g{position:absolute;left:0;top:var(--stat-icon-y);width:var(--stat-icon);height:var(--stat-icon);}
+.stat-col .k{position:absolute;left:var(--stat-label-x);top:var(--stat-label-y);width:70px;height:18px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.stat-col .v{position:absolute;left:var(--stat-value-x);top:1px;width:100px;height:24px;font-size:var(--fs-emph);text-align:right;font-variant-numeric:tabular-nums;}
+.stat-col .trk{position:absolute;left:0;top:calc(var(--stat-h) - 2px);width:var(--stat-w);height:2px;background:var(--track);}
+.stat-col .fill{position:absolute;left:0;top:0;height:2px;}
+.note{position:absolute;left:0;top:var(--note-y);width:var(--stage-w);height:24px;text-align:center;font-size:var(--fs-body);color:var(--brass);}
+
+/* 管理态 */
+.manage{position:absolute;inset:0;opacity:0;pointer-events:none;transition:opacity .12s linear;}
+body.mode-manage .portrait{left:var(--doll-x);top:var(--doll-y);transform:scale(var(--doll-scale));}
+body.mode-manage .side,body.mode-manage .hotbar{opacity:0;pointer-events:none;}
+body.mode-manage .manage{opacity:1;pointer-events:auto;transition:opacity .20s linear .05s;}
+.chip{position:absolute;left:calc(var(--right-x) + var(--i) * (var(--filter-w) + var(--filter-gap)));
+  top:var(--filter-y);width:var(--filter-w);height:var(--filter-h);background:transparent;border:0;
+  border-bottom:var(--stroke-strong) solid transparent;border-radius:0;font-family:inherit;
+  font-size:var(--fs-tiny);color:var(--ink-muted);cursor:pointer;padding:0;}
+.chip:hover{background:var(--hover-bg);}
+.chip.on{background:var(--brass-wash);border-bottom-color:var(--brass);color:var(--brass);}
+.cell{position:absolute;left:calc(var(--bag-grid-x) + var(--c) * (var(--bag-slot) + var(--bag-gap)));
+  top:calc(var(--bag-grid-y) + var(--r) * (var(--bag-slot) + var(--bag-gap)));
+  width:var(--bag-slot);height:var(--bag-slot);background:var(--paper-2);border:var(--stroke) solid var(--ink-16);
+  padding:0;cursor:pointer;overflow:hidden;}
+.cell.empty{cursor:default;} .cell.armor{border-color:var(--tier);}
+.cell.selected{border:var(--stroke-strong) solid var(--brass);}
+.cell:hover{border-color:var(--brass-edge);} .cell.selected:hover{border-color:var(--brass);}
+.cell .glow{position:absolute;left:var(--bag-glow-inset);top:var(--bag-glow-inset);
+  width:calc(var(--bag-slot) - 12px);height:calc(var(--bag-slot) - 12px);
+  background:radial-gradient(circle at 50% 50%,rgba(255,240,209,.22) 0%,rgba(255,240,209,0) 70%);
+  mix-blend-mode:screen;pointer-events:none;}
+.cell .ico{position:absolute;left:var(--bag-icon-pad);top:var(--bag-icon-pad);width:var(--bag-icon);height:var(--bag-icon);object-fit:contain;}
+.cell .cnt{position:absolute;left:var(--bag-count-x);top:var(--bag-count-y);width:var(--bag-count-w);height:var(--bag-count-h);
+  font-size:var(--fs-tiny);line-height:var(--bag-count-h);text-align:right;color:var(--brass);
+  text-shadow:1px 0 0 var(--outline),-1px 0 0 var(--outline),0 1px 0 var(--outline),0 -1px 0 var(--outline);}
+.cell .abadge{position:absolute;left:var(--bag-badge-x);top:var(--bag-badge-y);width:var(--bag-badge-w);height:var(--bag-badge-h);
+  background:rgba(246,240,225,.93);border:var(--stroke) solid var(--tier);border-radius:var(--radius);
+  display:flex;align-items:center;justify-content:center;font-size:var(--fs-tiny);color:var(--tier);font-variant-numeric:tabular-nums;}
+.grid-empty{left:var(--bag-grid-x);top:360px;width:var(--bag-grid-w);height:24px;text-align:center;font-size:var(--fs-tiny);color:var(--note);display:none;}
+.detail{position:absolute;left:var(--right-x);top:var(--detail-y);width:var(--right-w);height:var(--detail-h);
+  background:var(--paper-2);border:var(--stroke) solid var(--ink-14);border-radius:var(--radius);
+  box-shadow:inset 0 0 0 1px rgba(37,30,21,.10);}
+.d{position:absolute;white-space:nowrap;overflow:hidden;}
+.d-ico{position:absolute;left:var(--detail-pad);top:18px;width:72px;height:72px;object-fit:contain;}
+.d-name{left:104px;top:14px;width:410px;height:28px;font-size:var(--fs-name);}
+.d-meta{left:104px;top:44px;width:410px;height:20px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.d-rule{left:var(--detail-pad);width:var(--detail-w);top:100px;}
+.d-k{left:var(--detail-pad);top:112px;width:60px;height:18px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.d-desc{left:var(--detail-pad);top:134px;width:var(--detail-w);height:74px;font-size:var(--fs-body);color:var(--ink-soft);white-space:normal;}
+.d-line{left:var(--detail-pad);top:224px;width:var(--detail-w);height:20px;font-size:var(--fs-body);color:var(--ink-soft);}
+.d-stats{left:var(--detail-pad);top:224px;width:var(--detail-w);height:20px;font-size:var(--fs-tiny);color:var(--note);}
+.d-note2{left:var(--detail-pad);top:252px;width:var(--detail-w);height:20px;font-size:var(--fs-tiny);color:var(--note);}
+.d-note3{left:var(--detail-pad);top:274px;width:var(--detail-w);height:20px;font-size:var(--fs-tiny);color:var(--note);}
+.d-rule2{left:var(--detail-pad);width:var(--detail-w);top:330px;}
+.d-usage-k{left:var(--detail-pad);top:342px;width:160px;height:18px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.d-usage{left:var(--detail-pad);top:362px;width:240px;height:22px;font-size:var(--fs-body);}
+.d-track{position:absolute;left:var(--detail-pad);top:392px;width:var(--detail-w);height:4px;background:var(--track);border-radius:1px;}
+.d-track .fill{position:absolute;left:0;top:0;height:4px;background:var(--brass);border-top:2px solid rgba(180,135,56,.55);}
+.d-rule3{left:var(--detail-pad);width:var(--detail-w);top:430px;}
+.d-foot{left:var(--detail-pad);top:442px;width:var(--detail-w);height:20px;font-size:var(--fs-tiny);color:var(--note);}
+.d-btn{position:absolute;left:var(--detail-pad);top:252px;width:160px;height:34px;background:var(--paper-2);
+  border:var(--stroke-strong) solid var(--brass);border-radius:var(--radius);color:var(--brass);
+  font-family:inherit;font-size:var(--fs-body);cursor:pointer;padding:0;}
+.d-btn:hover{background:var(--press-bg);}
+.d-btn-side{left:196px;top:260px;width:320px;height:20px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.d-title{left:var(--detail-pad);top:14px;width:240px;height:26px;font-size:var(--fs-emph);}
+.d-sub{left:var(--detail-pad);top:44px;width:420px;height:20px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.d-rule-slot{left:var(--detail-pad);width:var(--detail-w);top:72px;}
+.d-h-cur{left:116px;top:82px;width:150px;height:18px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.d-h-cand{left:270px;top:82px;width:150px;height:18px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.d-h-delta{left:430px;top:82px;width:86px;height:18px;font-size:var(--fs-tiny);color:var(--ink-muted);text-align:right;}
+.d-cur{left:116px;top:100px;width:150px;height:22px;font-size:var(--fs-body);}
+.d-cand{left:270px;top:100px;width:150px;height:22px;font-size:var(--fs-body);color:var(--ink-soft);}
+.d-owned{left:430px;top:102px;width:86px;height:18px;font-size:var(--fs-tiny);color:var(--note);text-align:right;}
+.d-rule-a{left:var(--detail-pad);width:var(--detail-w);top:132px;}
+.d-row-k{left:var(--detail-pad);width:90px;height:18px;font-size:var(--fs-tiny);color:var(--ink-muted);top:calc(var(--d-row-y) + var(--i) * var(--d-row-step) + 4px);}
+.d-row-cur{left:116px;width:150px;height:24px;font-size:var(--fs-body);top:calc(var(--d-row-y) + var(--i) * var(--d-row-step));}
+.d-row-cand{left:270px;width:150px;height:24px;font-size:var(--fs-body);color:var(--ink-soft);top:calc(var(--d-row-y) + var(--i) * var(--d-row-step));}
+.d-row-delta{left:430px;width:86px;height:18px;font-size:var(--fs-tiny);color:var(--note);text-align:right;top:calc(var(--d-row-y) + var(--i) * var(--d-row-step) + 3px);}
+.d-row-rule{left:var(--detail-pad);width:var(--detail-w);top:calc(var(--d-row-y) + var(--i) * var(--d-row-step) - 8px);}
+.d-rule-b{left:var(--detail-pad);width:var(--detail-w);top:306px;}
+.d-bar-k{left:var(--detail-pad);width:44px;height:18px;font-size:var(--fs-tiny);color:var(--ink-muted);top:calc(var(--d-bar-y) + var(--i) * var(--d-bar-step) - 2px);}
+.d-bar-trk{position:absolute;left:var(--d-bar-track-x);width:var(--d-bar-track-w);height:8px;border-radius:4px;background:var(--paper-3);top:calc(var(--d-bar-y) + var(--i) * var(--d-bar-step));}
+.d-bar-trk .fill{position:absolute;left:0;top:0;height:8px;border-radius:4px;background:var(--ink-faint);}
+.d-bar-v{left:var(--d-bar-val-x);width:40px;height:18px;font-size:var(--fs-tiny);color:var(--ink-soft);text-align:right;top:calc(var(--d-bar-y) + var(--i) * var(--d-bar-step) - 3px);}
+.d-notes{left:var(--detail-pad);width:var(--detail-w);height:20px;font-size:var(--fs-tiny);color:var(--note);}
+.pack-m{left:24px;top:var(--manage-pack-y);width:var(--manage-pack-w);--pack-w:var(--manage-pack-w);}
+.wear{left:24px;top:592px;width:264px;height:20px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.mhint{left:24px;top:614px;width:280px;height:20px;font-size:var(--fs-tiny);color:var(--note);}
+/* 原型控件（非实机元素） */
+.mode-switch{position:absolute;left:24px;top:14px;height:28px;display:flex;align-items:center;gap:8px;z-index:60;}
+.ms-btn{height:28px;padding:0 10px;font-family:inherit;font-size:var(--fs-tiny);background:rgba(246,240,225,.92);
+  color:var(--ink-muted);border:var(--stroke) solid var(--ink-22);border-radius:var(--radius);cursor:pointer;}
+.ms-btn:hover{border-color:var(--brass);}
+.ms-btn.on{background:var(--brass-wash);border-color:var(--brass);color:var(--brass);}
+.ms-hint{font-size:var(--fs-tiny);color:var(--ink-faint);}
+</style>
+</head>
+<body>
+<div class="viewport">
+  <div class="device" id="device">
+    <div class="stage" id="stage">
+      <div class="belt grain" id="belt"></div>
+      <div class="portrait" id="portrait">
+        <div class="ph">
+          <div class="ph-axis-v"></div><div class="ph-axis-h"></div>
+          <div class="ph-tag">人物特写位 · 占位块（实机是 SubViewport 里的 3D 角色）</div>
+          <div class="ph-dim">320 × 400</div>
+          <div class="ph-xy">x 460–780 · y 132–532</div>
+          <div class="ph-center">居中轴 x = 620</div>
+          <div class="ph-note">管理态：同一节点 scale 0.9 → 288×360 @ (24,132)</div>
+        </div>
+      </div>
+      <div class="side left grain" id="sideLeft">
+        <div class="lbl side-title">行囊</div>
+        <div class="rule side-rule"></div>
+        <div class="pack" id="packFocus" style="left:16px;top:44px;--pack-w:244px"></div>
+        <div class="lbl" style="left:16px;top:132px;width:80px;height:18px;font-size:var(--fs-tiny);color:var(--ink-muted)">键位</div>
+        <div class="rule" style="left:16px;top:152px;width:244px"></div>
+        <div id="keyhints"></div>
+      </div>
+      <div class="side right grain" id="sideRight">
+        <div class="lbl side-title">护甲总览</div>
+        <div class="rule side-rule"></div>
+        <div class="lbl a-k">护甲</div>
+        <div class="lbl a-total" id="armorTotal">0.0</div>
+        <div class="lbl a-red-k">减伤</div>
+        <div class="lbl a-red" id="armorRed">0%</div>
+        <div class="rule" style="left:var(--side-pad);top:170px;width:var(--side-rule-w)"></div>
+        <div class="lbl a-set-k">套装</div>
+        <div class="lbl a-set" id="armorSet">未成套</div>
+        <div class="lbl a-bonus1" id="armorBonus1"></div>
+        <div class="rule" style="left:var(--side-pad);top:278px;width:var(--side-rule-w)"></div>
+        <div class="lbl a-prog-k">套装进度</div>
+        <div id="pips"></div>
+        <div class="lbl a-wear" id="wearLine">0/7 · 差 7 件</div>
+        <div class="lbl a-bonus" id="armorBonus"></div>
+      </div>
+      <div class="hotbar" id="hotbar">
+        <div class="lbl hb-l1">快捷栏</div>
+        <div class="lbl hb-l2">点击 / 1–9 换手</div>
+        <div class="lbl hb-r">Tab 整理背包</div>
+      </div>
+      <div class="stats" id="stats"></div>
+      <div class="note" id="note"></div>
+      <div class="manage" id="manage">
+        <div id="filters"></div>
+        <div id="grid"></div>
+        <div class="lbl grid-empty" id="gridEmpty">这个分类没有物品</div>
+        <div class="detail grain" id="detail"></div>
+        <div class="pack pack-m" id="packManage"></div>
+        <div class="lbl wear" id="wearCount">着装 0 / 7 位</div>
+        <div class="lbl mhint">点护甲槽 → 同类候选对比</div>
+      </div>
+      <div class="mode-switch">
+        <button class="ms-btn on" data-mode="focus">特写态</button>
+        <button class="ms-btn" data-mode="manage">管理态</button>
+        <span class="ms-hint">实机 I/Tab</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const SLOT_NAMES={head:"头",shoulders:"肩",body:"胸",arms:"臂",belt:"腰",legs:"腿",feet:"脚",bag:"背包"};
+const ARMOR_ORDER=["head","shoulders","body","arms","belt","legs","feet"];
+const BELT_ORDER=["head","shoulders","body","arms","belt","legs","feet","bag"];
+const CYCLE_ORDER=["stone_axe","iron_axe","stone_pickaxe","iron_pickaxe","obsidian_pickaxe","spear","iron_spear","obsidian_spear","torch"];
+const HOTKEY={stone_axe:"2",iron_axe:"2",spear:"3",iron_spear:"3",obsidian_spear:"3",torch:"4",stone_pickaxe:"5",iron_pickaxe:"5",obsidian_pickaxe:"5"};
+const TIER_COLOR={straw:"var(--armor-straw)",hide:"var(--armor-hide)",iron:"var(--armor-iron)",obsidian:"var(--armor-obsidian)"};
+const TIER_NAME={straw:"草编",hide:"兽皮",iron:"铁鳞",obsidian:"黑曜石"};
+const TIER_ORDER=["straw","hide","iron","obsidian"];
+const ARMOR_K=12.0, ARMOR_SET_BONUS={straw:.5,hide:1,iron:1.5,obsidian:2};
+const BASE_BAG_CAPACITY=20, STAT_MAX=100, BAG_CAP_MAX=45;
+const WARMTH_MIN=22, WARMTH_MAX=43, WARMTH_WARN_LO=34, WARMTH_WARN_HI=39.5;
+const BAG_CATS=[{id:"all",name:"全部"},{id:"equip",name:"装备"},{id:"material",name:"材料"},{id:"prop",name:"道具"}];
+const EXTRA_EQUIP=["backpack","big_backpack"], FORCE_PROP=["heat_stone"];
+const CAT_NAME={tool:"工具",armor:"护甲",material:"材料",food:"食物",container:"容器"};
+const ITEMS={
+  stone_axe:{name:"石斧",cat:"tool",dmg:3,chop:2.4,use:"装备后砍树；伤害 3.0，砍树倍率 2.4。"},
+  iron_axe:{name:"铁斧",cat:"tool",dmg:4.5,chop:3.6,use:"装备后砍树；伤害 4.5，砍树倍率 3.6。"},
+  stone_pickaxe:{name:"石镐",cat:"tool",dmg:2.5,mine:1,chop:1,use:"拿在手上才能开采铁矿/煤矿；伤害 2.5，采矿速度 1.0×。"},
+  iron_pickaxe:{name:"铁镐",cat:"tool",dmg:3.5,mine:1.5,chop:1,use:"拿在手上开采铁矿/煤矿；伤害 3.5，采矿速度 1.5×。"},
+  obsidian_pickaxe:{name:"黑曜石镐",cat:"tool",dmg:4.5,mine:2,chop:1,use:"拿在手上开采铁矿/煤矿/黑曜石；伤害 4.5，采矿速度 2.0×。"},
+  torch:{name:"火把",cat:"tool",dmg:1,chop:1,use:"装备后照亮周围；砍树倍率 1.0，伤害 1.0。"},
+  spear:{name:"长矛",cat:"tool",dmg:5,chop:1.3,use:"装备后近战；伤害 5.0，砍树倍率 1.3。"},
+  iron_spear:{name:"铁矛",cat:"tool",dmg:8,chop:1.3,use:"装备后近战；伤害 8.0，攻击距离 4.0 m，砍树倍率 1.3。"},
+  obsidian_spear:{name:"黑曜石矛",cat:"tool",dmg:11,chop:1.4,use:"装备后近战；伤害 11.0，攻击距离 4.2 m，砍树倍率 1.4。"},
+  straw_hood:{name:"草编头巾",cat:"armor",slot:"head",armor:1,use:"被动穿着；护甲 +1（头部）。"},
+  straw_vest:{name:"草编护胸",cat:"armor",slot:"body",armor:2,use:"被动穿着；护甲 +2（躯干）。"},
+  hide_vest:{name:"兽皮甲",cat:"armor",slot:"body",armor:4,use:"被动穿着；护甲 +4（躯干）。"},
+  straw_pads:{name:"草编护肩",cat:"armor",slot:"shoulders",armor:.5,use:"被动穿着；护甲 +0.5（肩部）。"},
+  straw_bracers:{name:"草编护臂",cat:"armor",slot:"arms",armor:.4,use:"被动穿着；护甲 +0.4（臂部）。"},
+  straw_belt:{name:"草编腰带",cat:"armor",slot:"belt",armor:.3,use:"被动穿着；护甲 +0.3（腰部）。"},
+  straw_wraps:{name:"草编绑腿",cat:"armor",slot:"legs",armor:1,use:"被动穿着；护甲 +1（腿部）。"},
+  straw_shoes:{name:"草鞋",cat:"armor",slot:"feet",armor:.3,use:"被动穿着；护甲 +0.3（脚部）。"},
+  hide_shoes:{name:"皮靴",cat:"armor",slot:"feet",armor:.6,use:"被动穿着；护甲 +0.6（脚部）。"},
+  iron_shoes:{name:"铁靴",cat:"armor",slot:"feet",armor:.8,use:"被动穿着；护甲 +0.8（脚部）。"},
+  obsidian_shoes:{name:"黑曜石靴",cat:"armor",slot:"feet",armor:1,use:"被动穿着；护甲 +1（脚部）。"},
+  wood:{name:"木头",cat:"material",use:"建造与制作材料。"},
+  flint:{name:"燧石",cat:"material",use:"石斧、长矛、工作台、石炉的材料。"},
+  fiber:{name:"植纤维",cat:"material",use:"编绳子、绑工具、制作容器。"},
+  rope:{name:"绳子",cat:"material",use:"石斧、长矛、铁器、行囊的材料。"},
+  berries:{name:"浆果",cat:"food",use:"右键食用：饥饿 +8，口渴 +12。"},
+  mushrooms:{name:"蘑菇",cat:"food",use:"右键食用：饥饿 +8，口渴 +5；篝火烹饪后变烤蘑菇。"},
+  waterskin:{name:"兽皮袋",cat:"container",use:"随身道具；放在背包里即可，水边蓄水，离水口渴低时自动喝。"},
+  clay_pot:{name:"陶罐",cat:"container",use:"随身道具；放在背包里即可，水边蓄满一次，离水口渴低时自动喝。"},
+  backpack:{name:"行囊",cat:"container",use:"穿戴在背包行囊位；初始 20 → 30，不占主手。"},
+  big_backpack:{name:"大行囊",cat:"container",use:"穿戴在背包行囊位；替换小行囊，初始 20 → 45，不占主手。"},
+};
+const ORDER=["stone_axe","iron_axe","stone_pickaxe","iron_pickaxe","obsidian_pickaxe","torch","spear","iron_spear","obsidian_spear",
+  "straw_hood","hide_hood","iron_helm","obsidian_helm","straw_vest","hide_vest","iron_vest","obsidian_vest",
+  "straw_pads","hide_pads","iron_pads","obsidian_pads","straw_bracers","hide_bracers","iron_bracers","obsidian_bracers",
+  "straw_belt","hide_belt","iron_belt","obsidian_belt","straw_wraps","hide_wraps","iron_wraps","obsidian_wraps",
+  "straw_shoes","hide_shoes","iron_shoes","obsidian_shoes",
+  "wood","flint","fiber","rope","clay","hide","snow","frost_resin","heat_stone","obsidian",
+  "iron_ore","coal","iron_ingot","berries","mushrooms","meat","cooked_meat","cooked_mushroom",
+  "backpack","big_backpack","waterskin","clay_pot"];
+
+const state={mode:"focus",filter:"all",selectedSlot:"",selectedItem:"",equipped:"stone_axe",
+  ownedArmor:["straw_hood","straw_vest","hide_vest","straw_pads","straw_bracers","straw_belt","straw_wraps","straw_shoes","hide_shoes","iron_shoes","obsidian_shoes"],
+  ownedTools:["stone_axe","torch"],backpack:"",
+  inv:{wood:3,flint:3,fiber:3,rope:3,berries:1,mushrooms:1,waterskin:1,clay_pot:1},
+  stats:{hp:100,hunger:100,thirst:100,warmth:37.0}};
+
+const kindOf=(id)=>{const cat=ITEMS[id].cat;if(cat==="armor"||cat==="tool")return "equip";
+  if(EXTRA_EQUIP.includes(id))return "equip";if(FORCE_PROP.includes(id))return "prop";
+  if(cat==="material")return "material";return "prop";};
+const owned=(id)=>state.ownedArmor.includes(id)||state.ownedTools.includes(id)||state.backpack===id;
+const countOf=(id)=>state.inv[id]||0;
+const cap=()=>state.backpack==="big_backpack"?45:state.backpack==="backpack"?30:BASE_BAG_CAPACITY;
+const bagTotal=()=>Object.values(state.inv).reduce((a,b)=>a+b,0);
+function armorPiece(slot){let best="",bv=-1;for(const id of state.ownedArmor){if(ITEMS[id].slot!==slot)continue;
+  if(ITEMS[id].armor>bv){bv=ITEMS[id].armor;best=id;}}return best;}
+const armorValue=(id)=>id?ITEMS[id].armor:0;
+const tierOf=(id)=>id?id.split("_")[0]:"";
+function currentSetTier(){const t=new Set();for(const s of ARMOR_ORDER){const id=armorPiece(s);if(id)t.add(tierOf(id));}
+  return t.size===1?[...t][0]:"";}
+const isFullSet=()=>currentSetTier()!=="";
+function armorTotal(){let t=0;for(const s of ARMOR_ORDER){const id=armorPiece(s);if(id)t+=armorValue(id);}
+  if(isFullSet())t+=ARMOR_SET_BONUS[currentSetTier()]||0;return t;}
+const reduction=(t)=>t<=0?0:t/(t+ARMOR_K);
+function currentSetName(){let w=0;const t=new Set();for(const s of ARMOR_ORDER){const id=armorPiece(s);if(id){w++;t.add(tierOf(id));}}
+  if(w===0)return "未成套";if(t.size===1)return TIER_NAME[[...t][0]]+"套";return "混搭";}
+const wornCount=()=>ARMOR_ORDER.filter(s=>armorPiece(s)!=="").length;
+function visibleItems(){const out=[];for(const id of ORDER){if(!ITEMS[id])continue;
+  if(state.filter!=="all"&&kindOf(id)!==state.filter)continue;
+  if(owned(id)&&kindOf(id)==="equip"){out.push(id);continue;}
+  const k=countOf(id);for(let i=0;i<k;i++)out.push(id);}return out;}
+function filterCounts(){const out={all:0,equip:0,material:0,prop:0};for(const id of ORDER){if(!ITEMS[id])continue;
+  const k=kindOf(id);const has=(k==="equip"&&owned(id))||countOf(id)>0;if(!has)continue;out[k]++;out.all++;}return out;}
+function setNameAfter(slot,id){const t=new Set();let w=0;for(const s of ARMOR_ORDER){const pid=s===slot?id:armorPiece(s);if(pid){w++;t.add(tierOf(pid));}}
+  if(w===0)return "未成套";if(t.size===1)return TIER_NAME[[...t][0]]+"套";return "混搭";}
+const deltaNum=(d)=>Math.abs(d)<.05?"同值":(d<0?"−":"+")+Math.abs(d).toFixed(1);
+function deltaTier(cur,cand){if(!cur)return "新档";const d=TIER_ORDER.indexOf(tierOf(cand))-TIER_ORDER.indexOf(tierOf(cur));
+  if(d===0)return "同档";return d>0?`+${d} 档`:`−${Math.abs(d)} 档`;}
+function deltaPct(d){const p=Math.round(d*100);if(p===0)return "0%";return p>0?`+${p}%`:`−${Math.abs(p)}%`;}
+
+const $=(s)=>document.querySelector(s);
+const mk=(tag,cls,parent)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(parent)parent.appendChild(e);return e;};
+function label(parent,cls,text,left,top,w,h,sizeVar,colorVar){
+  const e=mk("div","d "+cls,parent);if(text!=null)e.textContent=text;
+  if(left!=null)e.style.left=left;if(top!=null)e.style.top=top;
+  if(w!=null)e.style.width=w;if(h!=null)e.style.height=h;
+  if(sizeVar)e.style.fontSize=sizeVar;if(colorVar)e.style.color=colorVar;return e;}
+function iconImg(id,cls){const i=new Image();i.src="icons/"+id+".png";i.className=cls||"";i.alt="";i.draggable=false;return i;}
+function glyph(kind,color){
+  const s=`fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"`;let body="";
+  if(kind==="heart"){const pts=[];for(let i=0;i<=40;i++){const t=Math.PI*2*i/40;
+    const x=16*Math.pow(Math.sin(t),3);
+    const y=13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t);
+    pts.push((12+x*.62).toFixed(2)+","+(11-y*.62).toFixed(2));}
+    body=`<polyline points="${pts.join(" ")}" ${s}/>`;}
+  else if(kind==="water"){body=`<path d="M6.5 12.9 L12 3 L17.5 12.9" ${s}/><path d="M6.4 12.9 A5.6 5.6 0 1 0 17.6 12.9" ${s}/>`;}
+  else if(kind==="food"){body=`<circle cx="9.5" cy="14" r="5.2" ${s}/><line x1="13.2" y1="10.6" x2="18.4" y2="5.8" ${s}/><circle cx="19" cy="5.2" r="1.7" ${s}/>`;}
+  else if(kind==="thermo"){body=`<circle cx="12" cy="18.2" r="3.2" ${s}/><line x1="10.6" y1="18" x2="10.6" y2="6" ${s}/>`+
+    `<line x1="13.4" y1="18" x2="13.4" y2="6" ${s}/><path d="M10.6 6 A1.4 1.4 0 0 1 13.4 6" ${s}/>`+
+    `<line x1="15.2" y1="8.5" x2="17.4" y2="8.5" ${s}/><line x1="15.2" y1="12.5" x2="17.4" y2="12.5" ${s}/>`;}
+  else if(kind==="bag"){body=`<polygon points="5,9 19,9 20,20 4,20" ${s}/><line x1="5" y1="11" x2="19" y2="11" ${s}/>`+
+    `<path d="M7.8 8.5 A4.2 4.2 0 0 1 16.2 8.5" ${s}/>`;}
+  return `<svg viewBox="0 0 24 24" width="100%" height="100%">${body}</svg>`;}
+
+/* ---------- 装备带 ---------- */
+function renderBelt(){
+  const belt=$("#belt");belt.innerHTML="";
+  for(let i=0;i<BELT_ORDER.length;i++){
+    const key=BELT_ORDER[i],isBag=key==="bag";
+    const id=isBag?state.backpack:armorPiece(key);
+    const b=mk("button","slot",belt);b.style.setProperty("--i",i);b.dataset.key=key;
+    if(id){b.classList.add("filled");
+      if(!isBag)b.style.setProperty("--tier",TIER_COLOR[tierOf(id)]);
+      b.appendChild(iconImg(id,"ico"));
+    }else if(isBag){const g=mk("div","glyph",b);g.innerHTML=glyph("bag","var(--ink-faint)");}
+    const badge=mk("div","badge",b);
+    if(isBag){badge.textContent=String(cap());
+      badge.style.color=id?"var(--brass)":"var(--ink-faint)";
+      badge.style.borderColor=id?"var(--brass)":"var(--ink-16)";}
+    else if(id){badge.textContent="+"+armorValue(id).toFixed(1);
+      badge.style.color=TIER_COLOR[tierOf(id)];badge.style.borderColor=TIER_COLOR[tierOf(id)];}
+    else{badge.textContent="空";}
+    b.classList.toggle("selected",state.selectedSlot===key);
+    b.title=isBag?(id?`背包位 · ${ITEMS[id].name}（容量 ${cap()} 格）`:`背包位 · 未装备（容量 ${cap()} 格）`)
+      :`${SLOT_NAMES[key]}位 · ${id?ITEMS[id].name:"空置"}`;
+    b.addEventListener("click",()=>onBeltClick(key));
+    const nm=mk("div","slot-name"+(id?" on":""),belt);
+    nm.style.setProperty("--i",i);nm.textContent=SLOT_NAMES[key];
+  }
+}
+
+/* ---------- 行囊 / 右栏 / 快捷栏 / 状态线 ---------- */
+function renderPack(){
+  const used=bagTotal(),c=cap(),base=Math.min(BASE_BAG_CAPACITY,c);
+  const basePct=(base/Math.max(1,c)*100).toFixed(2)+"%";
+  for(const root of [$("#packFocus"),$("#packManage")]){
+    root.innerHTML="";
+    root.appendChild(iconImg("backpack","ico")).style.opacity=state.backpack?1:.5;
+    const nm=mk("div","nm"+(state.backpack?" on":""),root);
+    nm.textContent=state.backpack?ITEMS[state.backpack].name:"未装备";
+    mk("div","tot",root).textContent=used+"/"+c;
+    const trk=mk("div","trk",root);
+    mk("div","base",trk).style.width=basePct;
+    if(c>BASE_BAG_CAPACITY){const bo=mk("div","bonus",trk);bo.style.left=basePct;bo.style.width="calc(100% - "+basePct+")";}
+  }
+}
+function renderSides(){
+  const total=armorTotal();
+  $("#armorTotal").textContent=total.toFixed(1);
+  $("#armorTotal").style.color=total>0?"var(--ink)":"var(--ink-muted)";
+  $("#armorRed").textContent=Math.round(reduction(total)*100)+"%";
+  $("#armorRed").style.color=total>0?"var(--brass)":"var(--ink-muted)";
+  $("#armorSet").textContent=currentSetName();
+  $("#armorSet").style.color=isFullSet()?"var(--brass)":"var(--ink-muted)";
+  $("#armorBonus1").textContent="";
+  const bonus=isFullSet()?(ARMOR_SET_BONUS[currentSetTier()]||0):0;
+  const eb=$("#armorBonus");
+  eb.textContent=bonus>0?`套装加成 +${bonus.toFixed(1)} 护甲`:"七位同档 → 套装加成";
+  eb.style.color=bonus>0?"var(--brass)":"var(--note)";
+  const w=wornCount();
+  $("#wearLine").textContent=`${w}/7 · 差 ${7-w} 件`;
+  $("#wearLine").style.color=w>0?"var(--ink)":"var(--ink-muted)";
+  const pips=$("#pips");pips.innerHTML="";
+  for(let i=0;i<ARMOR_ORDER.length;i++){
+    const slot=ARMOR_ORDER[i],id=armorPiece(slot);
+    const p=mk("div","pip"+(id?" on":""),pips);p.style.setProperty("--i",i);
+    if(id){p.style.background=TIER_COLOR[tierOf(id)];p.title=`${SLOT_NAMES[slot]}位 · ${ITEMS[id].name}`;}
+    else{p.title=`${SLOT_NAMES[slot]}位 · 空置`;}
+  }
+}
+function renderHotbar(){
+  const hb=$("#hotbar");hb.querySelectorAll(".hk").forEach(e=>e.remove());
+  for(let i=0;i<CYCLE_ORDER.length;i++){
+    const id=CYCLE_ORDER[i],has=state.ownedTools.includes(id),on=state.equipped===id;
+    const b=mk("button","hk"+(has?"":" off")+(on?" on":""),hb);
+    b.style.setProperty("--i",i);
+    b.appendChild(iconImg(id,"ico"+(has?"":" off")));
+    mk("div","key",b).textContent=HOTKEY[id]||"";
+    b.title=`${ITEMS[id].name}  [${HOTKEY[id]||"-"}]`;
+    b.addEventListener("click",()=>onHotbarClick(id));
+  }
+}
+function renderStats(){
+  const st=$("#stats");st.innerHTML="";
+  mk("div","rule",st);
+  const rows=[
+    {glyph:"heart",label:"生命",color:"var(--hp)",value:String(Math.round(state.stats.hp)),pct:state.stats.hp/STAT_MAX,d:state.stats.hp<=25},
+    {glyph:"food",label:"饱食",color:"var(--hunger)",value:String(Math.round(state.stats.hunger)),pct:state.stats.hunger/STAT_MAX,d:state.stats.hunger<=12},
+    {glyph:"water",label:"水分",color:"var(--thirst)",value:String(Math.round(state.stats.thirst)),pct:state.stats.thirst/STAT_MAX,d:state.stats.thirst<=12},
+    {glyph:"thermo",label:"体温",color:"var(--warmth)",value:state.stats.warmth.toFixed(1)+"℃",
+      pct:(state.stats.warmth-WARMTH_MIN)/(WARMTH_MAX-WARMTH_MIN),
+      d:(state.stats.warmth<WARMTH_WARN_LO||state.stats.warmth>WARMTH_WARN_HI)},
+  ];
+  for(let i=0;i<rows.length;i++){
+    const r=rows[i],col=mk("div","stat-col",st);col.style.setProperty("--i",i);
+    if(i>0)mk("div","div",col);
+    mk("div","g",col).innerHTML=glyph(r.glyph,r.color);
+    mk("div","k",col).textContent=r.label;
+    const v=mk("div","v",col);v.textContent=r.value;
+    v.style.color=r.d?"var(--alert)":r.color;
+    const trk=mk("div","trk",col),fill=mk("div","fill",trk);
+    fill.style.width=Math.max(0,Math.min(1,r.pct))*100+"%";
+    fill.style.background=r.d?"var(--alert)":r.color;
+  }
+}
+
+/* ---------- 管理态 ---------- */
+function renderFilters(){
+  const box=$("#filters");box.innerHTML="";
+  const counts=filterCounts();
+  BAG_CATS.forEach((c,i)=>{
+    const b=mk("button","chip"+(state.filter===c.id?" on":""),box);
+    b.style.setProperty("--i",i);
+    b.textContent=`${c.name} ${counts[c.id]||0}`;
+    b.addEventListener("click",()=>setFilter(c.id));
+  });
+}
+function renderGrid(){
+  const grid=$("#grid");grid.innerHTML="";
+  const items=visibleItems(),limit=Math.min(items.length,BAG_CAP_MAX);
+  for(let i=0;i<limit;i++){
+    const id=items[i],isArmor=ITEMS[id].cat==="armor";
+    const sel=state.selectedItem===id&&state.selectedSlot==="";
+    const cell=mk("button","cell"+(isArmor?" armor":"")+(sel?" selected":""),grid);
+    cell.style.setProperty("--c",i%5);cell.style.setProperty("--r",Math.floor(i/5));
+    if(isArmor)cell.style.setProperty("--tier",TIER_COLOR[tierOf(id)]);
+    mk("div","glow",cell);
+    cell.appendChild(iconImg(id,"ico"));
+    const k=(ITEMS[id].cat==="armor"||ITEMS[id].cat==="tool")?1:countOf(id);
+    if(k>1)mk("div","cnt",cell).textContent=String(k);
+    if(isArmor){const ab=mk("div","abadge",cell);
+      ab.style.setProperty("--tier",TIER_COLOR[tierOf(id)]);ab.textContent=armorValue(id).toFixed(1);}
+    cell.title=ITEMS[id].name;
+    cell.addEventListener("click",()=>selectItem(id));
+  }
+  for(let i=limit;i<BAG_CAP_MAX;i++){
+    const cell=mk("div","cell empty",grid);
+    cell.style.setProperty("--c",i%5);cell.style.setProperty("--r",Math.floor(i/5));
+  }
+  $("#gridEmpty").style.display=items.length===0?"block":"none";
+  $("#wearCount").textContent=`着装 ${wornCount()} / 7 位`;
+}
+function renderDetail(){
+  const d=$("#detail");d.innerHTML="";
+  if(state.selectedSlot!=="")return renderSlotDetail(d,state.selectedSlot);
+  if(state.selectedItem!=="")return renderItemDetail(d,state.selectedItem);
+  return renderPlaceholder(d);
+}
+function renderPlaceholder(d){
+  label(d,"d-title","背包",null,null,null,null,"var(--fs-emph)");
+  const s=label(d,"d-sub","点格子看物品 · 点上面装备槽看同类候选",null,null,null,null);s.style.top="46px";
+  mk("div","rule d-rule",d).style.top="80px";
+  label(d,"d-notes","护甲按护甲值自动穿着最高那一件；",null,"96px");
+  label(d,"d-notes","同档七位齐全才吃套装加成。",null,"118px");
+}
+function renderItemDetail(d,id){
+  const it=ITEMS[id],cat=it.cat;
+  d.appendChild(iconImg(id,"d-ico"));
+  label(d,"d-name",it.name);
+  const held=(cat==="tool"||cat==="armor")?(owned(id)?1:0):countOf(id);
+  label(d,"d-meta",`${CAT_NAME[cat]} · 持有 ${held} 件`);
+  mk("div","rule d-rule",d);
+  label(d,"d-k","用途");
+  label(d,"d-desc",it.use);
+  if(cat==="tool"){
+    let s=`伤害 ${it.dmg.toFixed(1)}`;
+    if(it.mine!=null)s+=` · 采矿 ${it.mine.toFixed(1)}×`;
+    if(it.chop!=null)s+=` · 砍树 ${it.chop.toFixed(1)}×`;
+    label(d,"d-stats",s);
+    const eq=state.equipped===id,b=mk("button","d-btn",d);
+    b.textContent=eq?"卸下":"装备";b.addEventListener("click",()=>toggleEquip(id));
+    label(d,"d-btn-side",eq?"当前在手上 · 点击换回空手":"点击换到手上（真实 equip）");
+  }else if(cat==="armor"){
+    label(d,"d-line",`护甲值 ${armorValue(id).toFixed(1)} · ${TIER_NAME[tierOf(id)]}`);
+    label(d,"d-note2","拥有即自动穿着最高档，不能手动卸下；");
+    label(d,"d-note3",`点上面「${SLOT_NAMES[it.slot]}」位可看同类候选对比。`);
+  }else{
+    const line=cat==="material"?"用于合成":cat==="food"?"可食用 · 恢复饱食":"随身道具 · 不占装备位";
+    label(d,"d-line",line);
+  }
+  mk("div","rule d-rule2",d);
+  label(d,"d-usage-k","背包用量");
+  label(d,"d-usage",`${bagTotal()}/${cap()}`);
+  const trk=mk("div","d-track",d);
+  mk("div","fill",trk).style.width=Math.max(0,Math.min(1,bagTotal()/Math.max(1,cap())))*100+"%";
+  mk("div","rule d-rule3",d);
+  label(d,"d-foot","工具可在本页直接装备 / 卸下；护甲按护甲值自动穿最高档。");
+}
+function renderSlotDetail(d,slot){
+  const cur=armorPiece(slot);
+  label(d,"d-title",`${SLOT_NAMES[slot]}部位`);
+  label(d,"d-sub","七位护甲之一 · 自动穿最高档");
+  mk("div","rule d-rule-slot",d);
+  const cands=state.ownedArmor.filter(id=>ITEMS[id].slot===slot&&id!==cur)
+    .sort((a,b)=>ITEMS[b].armor-ITEMS[a].armor);
+  const cand=cands[0]||"";
+  label(d,"d-h-cur","当前");label(d,"d-h-cand","候选");label(d,"d-h-delta","差值");
+  label(d,"d-cur",cur?ITEMS[cur].name:"空置").style.color=cur?"var(--ink)":"var(--ink-muted)";
+  const cnd=label(d,"d-cand",cand?ITEMS[cand].name:"无备件");
+  if(!cand)cnd.style.color="var(--note)";
+  label(d,"d-owned",`已拥有 ${cands.length+(cur?1:0)} 件`);
+  mk("div","rule d-rule-a",d);
+  const curV=armorValue(cur),candV=armorValue(cand),totalNow=armorTotal();
+  const curRed=reduction(totalNow),candRed=cand?reduction(totalNow-curV+candV):0;
+  const rows=[
+    ["护甲值",curV.toFixed(1),cand?candV.toFixed(1):"—",cand?deltaNum(candV-curV):"—"],
+    ["套装档位",cur?TIER_NAME[tierOf(cur)]:"空置",cand?TIER_NAME[tierOf(cand)]:"—",cand?deltaTier(cur,cand):"—"],
+    ["换后套装",currentSetName(),cand?setNameAfter(slot,cand):"—",
+      cand?(setNameAfter(slot,cand).endsWith("套")&&setNameAfter(slot,cand)!=="未成套"?"整套":"混搭"):"—"],
+    ["减伤",Math.round(curRed*100)+"%",cand?Math.round(candRed*100)+"%":"—",cand?deltaPct(candRed-curRed):"—"],
+  ];
+  for(let i=0;i<rows.length;i++){
+    if(i>0){const rr=mk("div","rule d-row-rule",d);rr.style.setProperty("--i",i);}
+    const k=label(d,"d-row-k",rows[i][0]);k.style.setProperty("--i",i);
+    const c1=label(d,"d-row-cur",rows[i][1]);c1.style.setProperty("--i",i);
+    const c2=label(d,"d-row-cand",rows[i][2]);c2.style.setProperty("--i",i);
+    const dl=label(d,"d-row-delta",rows[i][3]);dl.style.setProperty("--i",i);
+    dl.style.color=(rows[i][3]!=="—"&&rows[i][3]!=="同档")?"var(--brass)":"var(--note)";
+  }
+  mk("div","rule d-rule-b",d);
+  const scale=Math.max(curV,candV,.1);
+  const bars=[["当前",curV,cur?TIER_COLOR[tierOf(cur)]:"var(--ink-faint)"],
+              ["候选",candV,cand?TIER_COLOR[tierOf(cand)]:"var(--ink-faint)"]];
+  for(let i=0;i<bars.length;i++){
+    const k=label(d,"d-bar-k",bars[i][0]);k.style.setProperty("--i",i);
+    const trk=mk("div","d-bar-trk",d);trk.style.setProperty("--i",i);
+    const fill=mk("div","fill",trk);
+    fill.style.width=Math.min(1,bars[i][1]/scale)*100+"%";fill.style.background=bars[i][2];
+    const v=label(d,"d-bar-v",bars[i][1].toFixed(1));v.style.setProperty("--i",i);
+  }
+  const n1=label(d,"d-notes",null,null,"382px");
+  if(!cand){
+    n1.textContent=`这一位还没有可比较的备件；做一件${SLOT_NAMES[slot]}位护甲会自动穿上。`;
+    label(d,"d-notes","同档七位齐全才吃套装加成；混搭时加成归零。",null,"426px");
+  }else{
+    n1.textContent="护甲按最高值自动穿着，不能手动卸下；表内取档位最高的一件备件。";
+    if(cands.length>1)label(d,"d-notes",`另有 ${cands.length-1} 件同类备件，换装会按序号自动择优。`,null,"404px");
+    label(d,"d-notes","同档七位齐全才吃套装加成；混搭时加成归零。",null,"426px");
+  }
+}
+
+/* ---------- 交互 ---------- */
+let noteTimer=0;
+function flashNote(text){const n=$("#note");n.textContent=text;clearTimeout(noteTimer);
+  noteTimer=setTimeout(()=>{n.textContent="";},2200);}
+function setMode(on){
+  state.mode=on?"manage":"focus";
+  document.body.classList.toggle("mode-manage",on);
+  document.querySelectorAll(".ms-btn").forEach(b=>b.classList.toggle("on",b.dataset.mode===state.mode));
+  renderFilters();renderGrid();renderDetail();
+}
+function setFilter(cat){state.filter=cat;state.selectedSlot="";
+  renderBelt();renderFilters();renderGrid();renderDetail();}
+function selectSlot(slot){state.selectedSlot=slot;state.selectedItem="";renderBelt();renderDetail();}
+function selectItem(id){
+  if(!id)return;
+  const kind=kindOf(id);let target=state.filter;
+  if(kind==="equip")target="equip";else if(state.filter==="equip")target="all";
+  if(target!==state.filter){state.filter=target;renderFilters();}
+  if(!visibleItems().includes(id)){state.filter="all";renderFilters();}
+  state.selectedItem=id;state.selectedSlot="";
+  renderBelt();renderGrid();renderDetail();
+}
+function toggleEquip(id){
+  if(!state.ownedTools.includes(id)){flashNote("还没做出"+ITEMS[id].name);return;}
+  if(state.equipped===id){state.equipped="";flashNote("已空手");}
+  else{state.equipped=id;flashNote("换到手上："+ITEMS[id].name);}
+  renderHotbar();renderDetail();
+}
+function onBeltClick(key){
+  if(key==="bag"){
+    if(state.mode==="manage"){setMode(false);return;}
+    setFilter("all");setMode(true);return;
+  }
+  selectSlot(key);
+  if(state.mode!=="manage")setMode(true);
+}
+function onHotbarClick(id){
+  if(!state.ownedTools.includes(id)){flashNote("还没做出"+ITEMS[id].name);return;}
+  if(state.equipped===id){state.equipped="";flashNote("已空手");}
+  else{state.equipped=id;flashNote("换到手上："+ITEMS[id].name);}
+  renderHotbar();renderDetail();
+}
+function renderKeyHints(){
+  const box=$("#keyhints");box.innerHTML="";
+  const rows=[["I","收起角色页",1],["Tab","整理背包",2],["J","图鉴",1],["Esc","关闭",2]];
+  rows.forEach((r,i)=>{
+    const row=mk("div","keyhint",box);row.style.setProperty("--k",i);
+    mk("div","keycap w"+r[2],row).textContent="["+r[0]+"]";
+    mk("div","txt",row).textContent=r[1];
+  });
+}
+function fit(){
+  const s=Math.min(window.innerWidth/1280,window.innerHeight/720);
+  $("#device").style.transform="translate(-50%, -50%) scale("+s+")";
+}
+window.addEventListener("resize",fit);
+function renderAll(){
+  renderBelt();renderSides();renderPack();renderHotbar();renderStats();
+  renderFilters();renderGrid();renderDetail();renderKeyHints();
+  document.body.classList.toggle("mode-manage",state.mode==="manage");
+}
+document.querySelectorAll(".ms-btn").forEach(b=>b.addEventListener("click",()=>setMode(b.dataset.mode==="manage")));
+if(location.hash==="#manage"||/(^|[?&])mode=manage/.test(location.search))state.mode="manage";
+fit();renderAll();
+</script>
+</body>
+</html>

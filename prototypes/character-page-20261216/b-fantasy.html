@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>B 玄幻 RPG · 左属性/装备清单 · 中人物 · 右背包+候选 · 1240×720</title>
+<style>
+/* ============================================================================
+ * B 套：纸墨体系的另一版玄幻 RPG
+ *   左：状态四行（竖排）+ 8 位装备清单
+ *   中：人物 320×400 + 行囊 + 护甲总览
+ *   右：四分类筛选 + 9×5 = 45 格背包 + 候选对比 / 物品详情
+ * 纸墨配色沿用 ui_theme.gd；数据一律来自 shared/data.js（真实口径）。
+ * ==========================================================================*/
+:root{
+  --paper:#EDE5D2; --paper-2:#F6F0E1; --paper-3:#E0D5BD;
+  --ink:#251E15; --ink-soft:#4A3F2F; --ink-muted:#6F624B; --ink-faint:#908269; --note:#605440;
+  --rule:rgba(37,30,21,.16); --edge-12:rgba(37,30,21,.12); --edge-16:rgba(37,30,21,.16); --edge-22:rgba(37,30,21,.22);
+  --brass:#8B6527; --brass-wash:rgba(139,101,39,.12); --brass-edge:rgba(139,101,39,.45);
+  --track:rgba(37,30,21,.16); --outline:rgba(246,240,225,.85); --hover:rgba(37,30,21,.06);
+  --c-hp:#AD2823; --c-hunger:#A96B0F; --c-thirst:#1F5C99; --c-warmth:#BF4F19; --alert:#9C1D19;
+  --armor-straw:#B48738; --armor-hide:#8C5A3C; --armor-iron:#5E6A77; --armor-obsidian:#4A4258;
+  --font-ui:"Noto Sans SC","Noto Sans CJK SC","Source Han Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+  --fs-tiny:13px; --fs-body:16px; --fs-emph:20px; --fs-num:36px;
+  --win-w:1280px; --win-h:720px; --stage-w:1240px; --stage-h:720px;
+  --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='192' height='192'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='192' height='192' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+*{box-sizing:border-box;}
+html,body{margin:0;height:100%;background:#3F3C36;}
+body{font-family:var(--font-ui);color:var(--ink);line-height:1.34;overflow:hidden;-webkit-font-smoothing:antialiased;}
+.viewport{position:fixed;inset:0;overflow:hidden;}
+.device{position:absolute;left:50%;top:50%;width:var(--win-w);height:var(--win-h);
+  transform:translate(-50%,-50%) scale(1);transform-origin:center center;}
+.stage{position:absolute;left:calc((var(--win-w) - var(--stage-w)) / 2);top:0;width:var(--stage-w);height:var(--stage-h);
+  background:var(--paper);overflow:hidden;}
+.stage::before{content:"";position:absolute;left:0;top:0;width:100%;height:2px;background:var(--brass-edge);}
+.grain::after{content:"";position:absolute;inset:0;background-image:var(--grain);background-size:192px;
+  opacity:.035;mix-blend-mode:multiply;pointer-events:none;}
+.abs{position:absolute;}
+.card{background:var(--paper-2);border:1px solid var(--edge-12);border-radius:2px;box-shadow:inset 0 0 0 1px rgba(37,30,21,.06);}
+.rule{position:absolute;height:1px;background:var(--rule);}
+.h-title{left:24px;top:12px;font-size:var(--fs-emph);color:var(--ink);}
+.h-sub{left:24px;top:40px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.ctl{right:24px;top:16px;display:flex;gap:8px;align-items:center;}
+.ctl button{height:26px;padding:0 10px;font-family:inherit;font-size:var(--fs-tiny);background:var(--paper-2);
+  color:var(--ink-muted);border:1px solid var(--edge-22);border-radius:2px;cursor:pointer;}
+.ctl button:hover{border-color:var(--brass);}
+.ctl .k{font-size:var(--fs-tiny);color:var(--ink-faint);}
+
+.leftcol{left:24px;top:64px;width:300px;height:632px;}
+.col-h{font-size:var(--fs-tiny);color:var(--brass);height:18px;}
+.stat-row{position:absolute;left:0;width:300px;height:44px;}
+.stat-row .g{position:absolute;left:0;top:9px;width:18px;height:18px;}
+.stat-row .k{position:absolute;left:24px;top:6px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.stat-row .v{position:absolute;right:0;top:1px;font-size:var(--fs-emph);font-variant-numeric:tabular-nums;}
+.stat-row .trk{position:absolute;left:0;bottom:6px;width:300px;height:2px;background:var(--track);}
+.stat-row .fill{position:absolute;left:0;top:0;height:2px;}
+.eq-row{position:absolute;left:0;width:300px;height:44px;border-radius:2px;padding:0;background:transparent;
+  border:0;border-bottom:1px solid var(--rule);cursor:pointer;text-align:left;font-family:inherit;}
+.eq-row:hover{background:var(--hover);}
+.eq-row.on{background:var(--brass-wash);box-shadow:inset 2px 0 0 var(--brass);}
+.eq-row .slotk{position:absolute;left:0;top:13px;width:26px;font-size:var(--fs-tiny);color:var(--ink-faint);}
+.eq-row .ico{position:absolute;left:28px;top:8px;width:28px;height:28px;object-fit:contain;}
+.eq-row .nm{position:absolute;left:62px;top:6px;width:150px;font-size:var(--fs-body);color:var(--ink);white-space:nowrap;overflow:hidden;}
+.eq-row .val{position:absolute;right:0;top:10px;font-size:var(--fs-tiny);font-variant-numeric:tabular-nums;}
+.eq-row.empty .nm{color:var(--ink-faint);}
+
+.charph{left:356px;top:120px;width:320px;height:400px;
+  background:radial-gradient(circle at 50% 40%,#F9F4E7 0%,#E0D5BD 100%);border:1px solid var(--edge-16);}
+.ph-dash{position:absolute;inset:0;border:1px dashed rgba(37,30,21,.45);}
+.ph-axis-v{position:absolute;left:50%;top:0;height:100%;border-left:1px dashed var(--brass-edge);}
+.ph-axis-h{position:absolute;left:0;top:50%;width:100%;border-top:1px dashed var(--brass-edge);}
+.ph-tag{position:absolute;left:0;top:12px;width:100%;text-align:center;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.ph-dim{position:absolute;left:0;top:calc(50% - 44px);width:100%;text-align:center;font-size:var(--fs-emph);color:var(--ink-soft);}
+.ph-xy{position:absolute;left:0;top:calc(50% - 16px);width:100%;text-align:center;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.ph-cx{position:absolute;left:0;top:calc(50% + 8px);width:100%;text-align:center;font-size:var(--fs-tiny);color:var(--brass);}
+
+.pack{left:356px;top:536px;width:320px;height:60px;}
+.pack .ico{position:absolute;left:0;top:0;width:22px;height:22px;object-fit:contain;}
+.pack .nm{position:absolute;left:30px;top:-2px;font-size:var(--fs-body);color:var(--ink-muted);}
+.pack .tot{position:absolute;left:246px;top:-2px;width:74px;text-align:right;font-size:var(--fs-body);color:var(--ink);}
+.pack .trk{position:absolute;left:0;top:30px;width:320px;height:4px;background:var(--track);border-radius:1px;}
+.pack .base{position:absolute;left:0;top:0;height:4px;background:rgba(111,98,75,.55);border-top:2px solid rgba(37,30,21,.20);}
+
+.armor-sum{left:356px;top:604px;width:320px;height:92px;}
+.armor-sum .k{font-size:var(--fs-tiny);color:var(--ink-muted);}
+.armor-sum .num{font-size:var(--fs-num);color:var(--ink);font-variant-numeric:tabular-nums;line-height:38px;}
+.armor-sum .kv{font-size:var(--fs-tiny);color:var(--ink-muted);}
+.armor-sum .kv b{font-size:var(--fs-body);color:var(--ink);font-weight:600;}
+.armor-sum .kv.gold b{color:var(--brass);}
+
+.chips{left:720px;top:96px;height:28px;}
+.chip{position:absolute;top:0;width:112px;height:28px;background:transparent;border:0;
+  border-bottom:2px solid transparent;font-family:inherit;font-size:var(--fs-tiny);color:var(--ink-muted);cursor:pointer;padding:0;}
+.chip:hover{background:var(--hover);}
+.chip.on{background:var(--brass-wash);border-bottom-color:var(--brass);color:var(--brass);}
+.grid{left:720px;top:136px;width:472px;height:260px;}
+.cell{position:absolute;width:48px;height:48px;border:1px solid var(--edge-16);background:var(--paper-2);
+  padding:0;cursor:pointer;overflow:hidden;}
+.cell.empty{cursor:default;} .cell.armor{border-color:var(--tier);}
+.cell.sel{border:2px solid var(--brass);}
+.cell:hover{border-color:var(--brass-edge);}
+.cell .glow{position:absolute;left:4px;top:4px;width:40px;height:40px;
+  background:radial-gradient(circle at 50% 50%,rgba(255,240,209,.24) 0%,rgba(255,240,209,0) 70%);
+  mix-blend-mode:screen;pointer-events:none;}
+.cell .ico{position:absolute;left:6px;top:6px;width:36px;height:36px;object-fit:contain;}
+.cell .cnt{position:absolute;right:3px;bottom:1px;font-size:var(--fs-tiny);color:var(--brass);
+  text-shadow:1px 0 0 var(--outline),-1px 0 0 var(--outline),0 1px 0 var(--outline),0 -1px 0 var(--outline);}
+.cell .bd{position:absolute;right:1px;bottom:1px;height:14px;min-width:24px;padding:0 2px;
+  background:rgba(246,240,225,.93);border:1px solid var(--tier);border-radius:2px;
+  font-size:var(--fs-tiny);line-height:12px;text-align:center;color:var(--tier);font-variant-numeric:tabular-nums;}
+
+.detail{left:720px;top:410px;width:472px;height:280px;padding:0;}
+.d{position:absolute;white-space:nowrap;overflow:hidden;}
+.d-ico{position:absolute;left:14px;top:14px;width:56px;height:56px;object-fit:contain;}
+.d-name{left:82px;top:12px;width:376px;font-size:var(--fs-emph);}
+.d-meta{left:82px;top:40px;width:376px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.d-use{left:14px;top:80px;width:444px;height:44px;font-size:var(--fs-body);color:var(--ink-soft);white-space:normal;}
+.d-k{left:14px;width:120px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.d-trk{position:absolute;left:14px;top:196px;width:444px;height:4px;background:var(--track);border-radius:1px;}
+.d-trk .fill{position:absolute;left:0;top:0;height:4px;background:var(--brass);border-top:2px solid rgba(180,135,56,.55);}
+.d-foot{left:14px;top:216px;width:444px;font-size:var(--fs-tiny);color:var(--note);}
+.d-title{left:14px;top:12px;width:300px;font-size:var(--fs-emph);}
+.d-sub{left:14px;top:40px;width:444px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.d-h{font-size:var(--fs-tiny);color:var(--ink-muted);}
+.d-cur{left:90px;width:150px;font-size:var(--fs-body);}
+.d-cand{left:250px;width:150px;font-size:var(--fs-body);color:var(--ink-soft);}
+.d-delta{left:380px;width:76px;font-size:var(--fs-tiny);color:var(--note);text-align:right;}
+.d-rowk{left:14px;width:76px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.d-hint{left:14px;top:56px;width:444px;font-size:var(--fs-tiny);color:var(--ink-muted);line-height:20px;}
+</style>
+</head>
+<body>
+<div class="viewport">
+  <div class="device" id="device">
+    <div class="stage grain">
+      <div class="abs h-title">角色 · 背包</div>
+      <div class="abs h-sub">左：状态与装备清单 · 中：人物 · 右：背包与候选（点装备行看同类候选，点格子看物品）</div>
+      <div class="abs ctl">
+        <button id="btnAll">全部</button>
+        <span class="k">画布 1240×720 · 等比缩放</span>
+      </div>
+
+      <div class="abs leftcol" id="leftcol"></div>
+
+      <div class="abs charph">
+        <div class="ph-dash"></div>
+        <div class="ph-axis-v"></div><div class="ph-axis-h"></div>
+        <div class="ph-tag">人物占位 · 实机为 SubViewport 3D 角色</div>
+        <div class="ph-dim">320 × 400</div>
+        <div class="ph-xy">x 356–676 · y 120–520</div>
+        <div class="ph-cx">居中轴 x = 516</div>
+      </div>
+
+      <div class="abs pack" id="pack">
+        <img class="ico" id="packIco" alt="">
+        <div class="nm" id="packName">未装备</div>
+        <div class="tot" id="packTotal">16/20</div>
+        <div class="trk"><div class="base" id="packBase"></div></div>
+      </div>
+
+      <div class="abs armor-sum" id="armorSum"></div>
+
+      <div class="abs chips" id="chips"></div>
+      <div class="abs grid" id="grid"></div>
+      <div class="abs card detail" id="detail"></div>
+    </div>
+  </div>
+</div>
+
+<script src="shared/data.js"></script>
+<script>
+"use strict";
+const P=window.PROTO;
+const $=(s)=>document.querySelector(s);
+const mk=(tag,cls,parent)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(parent)parent.appendChild(e);return e;};
+
+function renderLeft(){
+  const box=$("#leftcol");box.innerHTML="";
+  const h1=mk("div","abs col-h",box);h1.style.top="0";h1.textContent="状态";
+  P.statRows().forEach((r,i)=>{
+    const row=mk("div","abs stat-row",box);
+    row.style.top=(22+i*44)+"px";
+    mk("div","g",row).innerHTML=P.glyph(r.kind,r.danger?"var(--alert)":r.color);
+    mk("div","k",row).textContent=r.label;
+    const v=mk("div","v",row);
+    v.textContent=r.value+r.unit;
+    v.style.color=r.danger?"var(--alert)":r.color;
+    const trk=mk("div","trk",row),fill=mk("div","fill",trk);
+    fill.style.width=Math.max(0,Math.min(1,r.pct))*100+"%";
+    fill.style.background=r.danger?"var(--alert)":r.color;
+  });
+  const sep=mk("div","rule",box);
+  sep.style.top="210px";sep.style.left="0";sep.style.width="300px";
+  const h2=mk("div","abs col-h",box);h2.style.top="224px";h2.textContent="装备 · 8 位";
+
+  P.ARMOR_ORDER.concat(["bag"]).forEach((key,i)=>{
+    const id=key==="bag"?P.state.backpack:P.armorPiece(key);
+    const row=mk("button","eq-row"+(id?"":" empty")+(P.state.selectedSlot===key?" on":""),box);
+    row.style.top=(250+i*44)+"px";
+    mk("span","slotk",row).textContent=P.SLOT_NAMES[key];
+    if(id)row.appendChild(P.iconImg(id,"ico"));
+    const nm=mk("span","nm",row);
+    nm.textContent=id?P.ITEMS[id].name:(key==="bag"?"未装备":"空置");
+    const val=mk("span","val",row);
+    if(key==="bag"){val.textContent="容量 "+P.cap();val.style.color="var(--brass)";}
+    else if(id){val.textContent="+"+P.armorValue(id).toFixed(1);val.style.color=P.TIER_COLOR[P.tierOf(id)];}
+    else{val.textContent="—";val.style.color="var(--ink-faint)";}
+    row.title=P.SLOT_NAMES[key]+"位 · "+(id?P.ITEMS[id].name:"空置");
+    row.addEventListener("click",()=>{
+      P.state.selectedSlot=key;P.state.selectedItem="";
+      renderLeft();renderDetail();renderGrid();
+    });
+  });
+  const foot=mk("div","abs",box);
+  foot.style.top="606px";foot.style.fontSize="var(--fs-tiny)";foot.style.color="var(--ink-faint)";
+  foot.textContent="护甲自动穿最高档，不能手动卸下";
+}
+
+function renderMiddle(){
+  const packId=P.state.backpack;
+  $("#packIco").src=P.iconSrc("backpack");
+  $("#packIco").style.opacity=packId?1:.5;
+  $("#packName").textContent=packId?P.ITEMS[packId].name:"未装备";
+  $("#packName").style.color=packId?"var(--ink)":"var(--ink-muted)";
+  $("#packTotal").textContent=P.bagTotal()+"/"+P.cap();
+  $("#packBase").style.width=(Math.min(P.BASE_BAG_CAPACITY,P.cap())/Math.max(1,P.cap())*100)+"%";
+
+  const total=P.armorTotal(),box=$("#armorSum");
+  box.innerHTML="";
+  const left=mk("div","abs",box);left.style.left="0";left.style.top="0";
+  mk("div","k",left).textContent="护甲";
+  mk("div","num",left).textContent=total.toFixed(1);
+  const right=mk("div","abs",box);
+  right.style.left="150px";right.style.top="0";right.style.width="170px";
+  const kv1=mk("div","kv gold",right);
+  kv1.innerHTML="减伤 <b>"+Math.round(P.reduction(total)*100)+"%</b>";
+  const kv2=mk("div","kv",right);
+  kv2.innerHTML="套装 <b>"+P.currentSetName()+"</b>";
+  if(P.isFullSet())kv2.style.color="var(--brass)";
+  const kv3=mk("div","kv",right);
+  kv3.innerHTML="着装 <b>"+P.wornCount()+" / 7</b> · 行囊 <b>"+P.bagTotal()+"/"+P.cap()+"</b>";
+}
+
+function renderChips(){
+  const box=$("#chips");box.innerHTML="";
+  const counts=P.filterCounts();
+  P.BAG_CATS.forEach((c,i)=>{
+    const b=mk("button","chip"+(P.state.filter===c.id?" on":""),box);
+    b.style.left=(i*120)+"px";
+    b.textContent=c.name+" "+(counts[c.id]||0);
+    b.addEventListener("click",()=>{P.state.filter=c.id;renderChips();renderGrid();});
+  });
+}
+
+function renderGrid(){
+  const grid=$("#grid");grid.innerHTML="";
+  const items=P.visibleItems();
+  for(let i=0;i<P.BAG_CAP_MAX;i++){
+    const id=items[i];
+    const cell=mk(id?"button":"div","cell"+(id?"":" empty"),grid);
+    cell.style.left=((i%9)*53)+"px";
+    cell.style.top=(Math.floor(i/9)*53)+"px";
+    if(!id)continue;
+    const isArmor=P.ITEMS[id].cat==="armor";
+    if(isArmor){cell.classList.add("armor");cell.style.setProperty("--tier",P.TIER_COLOR[P.tierOf(id)]);}
+    if(P.state.selectedItem===id&&!P.state.selectedSlot)cell.classList.add("sel");
+    mk("div","glow",cell);
+    cell.appendChild(P.iconImg(id,"ico"));
+    const k=(isArmor||P.ITEMS[id].cat==="tool")?1:P.countOf(id);
+    if(k>1)mk("div","cnt",cell).textContent=String(k);
+    if(isArmor){
+      const bd=mk("div","bd",cell);
+      bd.textContent=P.armorValue(id).toFixed(1);
+      bd.style.setProperty("--tier",P.TIER_COLOR[P.tierOf(id)]);
+    }
+    cell.title=P.ITEMS[id].name;
+    cell.addEventListener("click",()=>{
+      P.state.selectedItem=id;P.state.selectedSlot="";
+      renderLeft();renderGrid();renderDetail();
+    });
+  }
+}
+
+function renderDetail(){
+  const d=$("#detail");d.innerHTML="";
+  if(P.state.selectedSlot)return renderSlotDetail(d,P.state.selectedSlot);
+  if(P.state.selectedItem)return renderItemDetail(d,P.state.selectedItem);
+  mk("div","d d-title",d).textContent="背包";
+  const hint=mk("div","d d-hint",d);
+  hint.innerHTML="点左侧 8 位装备 → 看同类候选（护甲值 / 套装档位 / 换后套装 / 减伤）<br>"
+    +"点背包格子 → 看物品用途与持有数量<br>"
+    +"护甲按护甲值自动穿着最高那件；同档七位齐全才吃套装加成。";
+}
+
+function renderItemDetail(d,id){
+  const it=P.ITEMS[id],cat=it.cat;
+  d.appendChild(P.iconImg(id,"d-ico"));
+  mk("div","d d-name",d).textContent=it.name;
+  const held=(cat==="tool"||cat==="armor")?(P.owned(id)?1:0):P.countOf(id);
+  mk("div","d d-meta",d).textContent=P.CAT_NAME[cat]+" · 持有 "+held+" 件 → 背包 "+P.bagTotal()+"/"+P.cap();
+  const r1=mk("div","rule",d);r1.style.left="14px";r1.style.top="70px";r1.style.width="444px";
+  mk("div","d d-use",d).textContent=it.use;
+  const r2=mk("div","rule",d);r2.style.left="14px";r2.style.top="126px";r2.style.width="444px";
+  const k=mk("div","d d-k",d);k.style.top="136px";k.textContent="用途";
+  const line=mk("div","d",d);
+  line.style.left="14px";line.style.top="156px";line.style.fontSize="var(--fs-body)";line.style.color="var(--ink-soft)";
+  line.textContent=cat==="material"?"用于合成":cat==="food"?"可食用 · 恢复饱食"
+    :cat==="armor"?"被动穿着 · 护甲 "+P.armorValue(id).toFixed(1)+" · "+P.TIER_NAME[P.tierOf(id)]
+    :cat==="tool"?"伤害 "+it.dmg.toFixed(1)+(it.mine!=null?" · 采矿 "+it.mine.toFixed(1)+"×":"")
+      +(it.chop!=null?" · 砍树 "+it.chop.toFixed(1)+"×":"")
+    :"随身道具 · 不占装备位";
+  const foot=mk("div","d d-foot",d);
+  foot.style.top="212px";
+  foot.textContent=cat==="armor"?"拥有即自动穿着最高档；点左侧同部位一行看候选对比。"
+    :cat==="tool"?"工具在角色页可装备 / 卸下（原型内点技能格换手）。"
+    :"进背包即计入容量，按件占格。";
+}
+
+function renderSlotDetail(d,slot){
+  const cur=P.armorPiece(slot);
+  const cands=P.armorCandidates(slot,cur);
+  const cand=cands[0]||"";
+  mk("div","d d-title",d).textContent=P.SLOT_NAMES[slot]+"部位";
+  mk("div","d d-sub",d).textContent="七位护甲之一 · 自动穿最高档 · 已拥有 "+(cands.length+(cur?1:0))+" 件";
+  const r=mk("div","rule",d);r.style.left="14px";r.style.top="66px";r.style.width="444px";
+  const hc=mk("div","d d-h",d);hc.style.left="90px";hc.style.top="74px";hc.textContent="当前";
+  const hk=mk("div","d d-h",d);hk.style.left="250px";hk.style.top="74px";hk.textContent="候选";
+  const hd=mk("div","d d-h",d);hd.style.left="380px";hd.style.top="74px";hd.style.width="76px";
+  hd.style.textAlign="right";hd.textContent="差值";
+  const c1=mk("div","d d-cur",d);c1.style.top="92px";c1.textContent=cur?P.ITEMS[cur].name:"空置";
+  if(!cur)c1.style.color="var(--ink-muted)";
+  const c2=mk("div","d d-cand",d);c2.style.top="92px";c2.textContent=cand?P.ITEMS[cand].name:"无备件";
+  if(!cand)c2.style.color="var(--note)";
+  const rr=mk("div","rule",d);rr.style.left="14px";rr.style.top="120px";rr.style.width="444px";
+
+  const curV=P.armorValue(cur),candV=P.armorValue(cand),total=P.armorTotal();
+  const curRed=P.reduction(total),candRed=cand?P.reduction(total-curV+candV):0;
+  const rows=[
+    ["护甲值",curV.toFixed(1),cand?candV.toFixed(1):"—",cand?P.deltaNum(candV-curV):"—"],
+    ["套装档位",cur?P.TIER_NAME[P.tierOf(cur)]:"空置",cand?P.TIER_NAME[P.tierOf(cand)]:"—",cand?P.deltaTier(cur,cand):"—"],
+    ["换后套装",P.currentSetName(),cand?P.setNameAfter(slot,cand):"—",
+      cand?(P.setNameAfter(slot,cand).endsWith("套")&&P.setNameAfter(slot,cand)!=="未成套"?"整套":"混搭"):"—"],
+    ["减伤",Math.round(curRed*100)+"%",cand?Math.round(candRed*100)+"%":"—",cand?P.deltaPct(candRed-curRed):"—"],
+  ];
+  rows.forEach((row,i)=>{
+    const y=118+i*32;
+    if(i>0){const sep=mk("div","rule",d);sep.style.left="14px";sep.style.top=(y-6)+"px";sep.style.width="444px";}
+    const k=mk("div","d d-rowk",d);k.style.top=(y+6)+"px";k.textContent=row[0];
+    const a=mk("div","d d-cur",d);a.style.top=y+"px";a.textContent=row[1];
+    const b=mk("div","d d-cand",d);b.style.top=y+"px";b.textContent=row[2];
+    const c=mk("div","d d-delta",d);c.style.top=(y+4)+"px";c.textContent=row[3];
+    if(row[3]!=="—"&&row[3]!=="同档")c.style.color="var(--brass)";
+  });
+  const note=mk("div","d d-foot",d);
+  note.style.top="246px";
+  note.textContent=cand
+    ?"表内取档位最高的一件备件；护甲不能手动卸下。"
+    :"这一位还没有可比较的备件；做一件"+P.SLOT_NAMES[slot]+"位护甲会自动穿上。";
+  if(cands.length>1)note.textContent="表内取档位最高的一件备件；另有 "+(cands.length-1)+" 件同类备件，换装按序号自动择优。";
+}
+
+P.fit($("#device"),1280,720);
+window.addEventListener("resize",()=>P.fit($("#device"),1280,720));
+$("#btnAll").addEventListener("click",()=>{
+  P.state.filter="all";P.state.selectedSlot="";P.state.selectedItem="";
+  renderChips();renderGrid();renderDetail();renderLeft();
+});
+/* ?slot=feet 之类可直达某个部位的候选对比，方便截图/回归 */
+const qs=new URLSearchParams(location.search);
+if(qs.get("slot"))P.state.selectedSlot=qs.get("slot");
+if(qs.get("item"))P.state.selectedItem=qs.get("item");
+renderLeft();renderMiddle();renderChips();renderGrid();renderDetail();
+</script>
+</body>
+</html>

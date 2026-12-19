@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>角色页原型 · 三套布局对比入口</title>
+<style>
+/* 入口页：顶部切换栏 + 一块 1280×720 的“窗口”承载各布局，整块等比缩放。
+   三套布局自身仍是 1240×720 画布，本页不改它们的坐标。 */
+:root{
+  --bar-h:60px; --bg:#17130F; --bar:#221C17; --bar-edge:#3A3026;
+  --text:#EFE4CE; --text-dim:#A9997F; --brass:#C9A227; --brass-wash:rgba(201,162,39,.14);
+  --font-ui:"Noto Sans SC","Noto Sans CJK SC","Source Han Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+  --fs-tiny:13px;
+}
+*{box-sizing:border-box;}
+html,body{margin:0;height:100%;background:var(--bg);overflow:hidden;}
+body{font-family:var(--font-ui);color:var(--text);-webkit-font-smoothing:antialiased;}
+.bar{position:fixed;left:0;top:0;right:0;height:var(--bar-h);display:flex;align-items:center;gap:10px;
+  padding:0 20px;background:var(--bar);border-bottom:1px solid var(--bar-edge);z-index:10;}
+.brand{font-size:15px;color:var(--text);}
+.brand span{font-size:var(--fs-tiny);color:var(--text-dim);margin-left:8px;}
+.tabs{display:flex;gap:8px;margin-left:16px;}
+.tab{height:32px;padding:0 14px;font-family:inherit;font-size:14px;cursor:pointer;color:var(--text-dim);
+  background:#2A231C;border:1px solid #3E3327;border-radius:3px;}
+.tab:hover{border-color:var(--brass);color:var(--text);}
+.tab.on{background:var(--brass-wash);border-color:var(--brass);color:var(--brass);}
+.tab i{font-style:normal;color:var(--text-dim);margin-left:6px;font-size:var(--fs-tiny);}
+.tab.on i{color:var(--brass);}
+.meta{margin-left:auto;font-size:var(--fs-tiny);color:#7E7060;text-align:right;line-height:18px;}
+.wrap{position:fixed;left:0;right:0;top:var(--bar-h);bottom:0;overflow:hidden;background:#0F0C0A;}
+.win{position:absolute;left:50%;top:50%;width:1280px;height:720px;
+  transform:translate(-50%,-50%) scale(1);transform-origin:center center;
+  box-shadow:0 0 0 1px #3A3026,0 18px 50px rgba(0,0,0,.55);background:#000;}
+.win iframe{display:block;width:1280px;height:720px;border:0;}
+</style>
+</head>
+<body>
+<div class="bar">
+  <div class="brand">角色页原型<span>三套布局 · 同源数据 · 1240×720</span></div>
+  <div class="tabs">
+    <button class="tab" data-page="index.html">纸色版<i>现有</i></button>
+    <button class="tab" data-page="a-legend.html">A 传奇式<i>深棕黄铜</i></button>
+    <button class="tab" data-page="b-fantasy.html">B 玄幻 RPG<i>纸墨新排布</i></button>
+  </div>
+  <div class="meta">
+    1 / 2 / 3 键切换 · 各页内部保留自己的交互（纸色版 I/Tab，A 的 C 键切角色面板）<br>
+    等级 / 经验 / 法力为占位，不编数值
+  </div>
+</div>
+<div class="wrap">
+  <div class="win" id="win"><iframe id="frame" src="index.html" title="角色页原型"></iframe></div>
+</div>
+<script>
+"use strict";
+const PAGES=["index.html","a-legend.html","b-fantasy.html"];
+const frame=document.getElementById("frame"),win=document.getElementById("win");
+const tabs=[...document.querySelectorAll(".tab")];
+function fit(){
+  const s=Math.min(window.innerWidth/1280,(window.innerHeight-60)/720);
+  win.style.transform="translate(-50%,-50%) scale("+s+")";
+}
+window.addEventListener("resize",fit);fit();
+function show(page){
+  frame.src=page;
+  tabs.forEach(t=>t.classList.toggle("on",t.dataset.page===page));
+  if(location.hash.slice(1)!==page)history.replaceState(null,"","#"+page);
+}
+tabs.forEach(t=>t.addEventListener("click",()=>show(t.dataset.page)));
+window.addEventListener("keydown",e=>{const i=["1","2","3"].indexOf(e.key);if(i>=0)show(PAGES[i]);});
+const start=location.hash.slice(1);
+if(PAGES.includes(start))show(start);else tabs[0].classList.add("on");
+</script>
+</body>
+</html>
