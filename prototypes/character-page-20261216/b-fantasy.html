@@ -2,26 +2,30 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>B 玄幻 RPG · 左属性/装备清单 · 中人物 · 右背包+候选 · 1240×720</title>
+<title>B 玄幻 RPG（定稿）· 左属性/装备 · 中人物 · 右背包+候选 · 1240×720</title>
 <style>
 /* ============================================================================
- * B 套：纸墨体系的另一版玄幻 RPG
- *   左：状态四行（竖排）+ 8 位装备清单
- *   中：人物 320×400 + 行囊 + 护甲总览
- *   右：四分类筛选 + 9×5 = 45 格背包 + 候选对比 / 物品详情
- * 纸墨配色沿用 ui_theme.gd；数据一律来自 shared/data.js（真实口径）。
+ * B 套定稿：纸墨体系玄幻 RPG（唯一方向）
+ *   顶：快捷栏 1–9（CYCLE_ORDER）+ 键位说明
+ *   左：四维状态 + 8 位装备清单（部位/图标/名称/护甲值）
+ *   中：人物 320×400 + 行囊容量条 + 护甲总览（含套装 7 档 progress + 加成句）
+ *   右：四分类筛选 + 9×5 = 45 格背包 + 详情/候选对比
+ * 真值：character_page.gd / tools.gd（b8 七槽分支）/ bag_filter.gd / creature.gd
+ * 等级、经验、法力游戏里没有 → 不出现，或只标占位。
  * ==========================================================================*/
 :root{
   --paper:#EDE5D2; --paper-2:#F6F0E1; --paper-3:#E0D5BD;
   --ink:#251E15; --ink-soft:#4A3F2F; --ink-muted:#6F624B; --ink-faint:#908269; --note:#605440;
   --rule:rgba(37,30,21,.16); --edge-12:rgba(37,30,21,.12); --edge-16:rgba(37,30,21,.16); --edge-22:rgba(37,30,21,.22);
-  --brass:#8B6527; --brass-wash:rgba(139,101,39,.12); --brass-edge:rgba(139,101,39,.45);
+  --brass:#8B6527; --brass-light:#B48738; --brass-wash:rgba(139,101,39,.12); --brass-edge:rgba(139,101,39,.45);
   --track:rgba(37,30,21,.16); --outline:rgba(246,240,225,.85); --hover:rgba(37,30,21,.06);
   --c-hp:#AD2823; --c-hunger:#A96B0F; --c-thirst:#1F5C99; --c-warmth:#BF4F19; --alert:#9C1D19;
   --armor-straw:#B48738; --armor-hide:#8C5A3C; --armor-iron:#5E6A77; --armor-obsidian:#4A4258;
   --font-ui:"Noto Sans SC","Noto Sans CJK SC","Source Han Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
   --fs-tiny:13px; --fs-body:16px; --fs-emph:20px; --fs-num:36px;
   --win-w:1280px; --win-h:720px; --stage-w:1240px; --stage-h:720px;
+  /* 快捷栏（HOTBAR_* 口径：9 格，序号 1–9） */
+  --hb-slot:44px; --hb-gap:6px; --hb-x0:748px; --hb-y:26px; --hb-icon:32px;
   --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='192' height='192'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='192' height='192' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 *{box-sizing:border-box;}
@@ -38,16 +42,27 @@ body{font-family:var(--font-ui);color:var(--ink);line-height:1.34;overflow:hidde
 .abs{position:absolute;}
 .card{background:var(--paper-2);border:1px solid var(--edge-12);border-radius:2px;box-shadow:inset 0 0 0 1px rgba(37,30,21,.06);}
 .rule{position:absolute;height:1px;background:var(--rule);}
-.h-title{left:24px;top:12px;font-size:var(--fs-emph);color:var(--ink);}
-.h-sub{left:24px;top:40px;font-size:var(--fs-tiny);color:var(--ink-muted);}
-.ctl{right:24px;top:16px;display:flex;gap:8px;align-items:center;}
-.ctl button{height:26px;padding:0 10px;font-family:inherit;font-size:var(--fs-tiny);background:var(--paper-2);
-  color:var(--ink-muted);border:1px solid var(--edge-22);border-radius:2px;cursor:pointer;}
-.ctl button:hover{border-color:var(--brass);}
-.ctl .k{font-size:var(--fs-tiny);color:var(--ink-faint);}
 
+/* ---------- 页头 + 键位 + 快捷栏 ---------- */
+.h-title{left:24px;top:12px;font-size:var(--fs-emph);color:var(--ink);}
+.h-sub{left:24px;top:42px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.keys{left:300px;top:44px;font-size:var(--fs-tiny);color:var(--ink-faint);white-space:nowrap;}
+.keys b{font-weight:400;color:var(--ink-muted);}
+.hb-label{left:752px;top:8px;font-size:var(--fs-tiny);color:var(--brass);}
+.hb{position:absolute;top:var(--hb-y);width:var(--hb-slot);height:var(--hb-slot);
+  left:calc(var(--hb-x0) + var(--i) * (var(--hb-slot) + var(--hb-gap)));
+  background:var(--paper-2);border:1px solid var(--edge-16);border-radius:2px;padding:0;cursor:pointer;}
+.hb.off{background:var(--paper-3);}
+.hb.on{border:2px solid var(--brass);}
+.hb:hover{border-color:var(--brass);}
+.hb .ico{position:absolute;left:6px;top:6px;width:var(--hb-icon);height:var(--hb-icon);object-fit:contain;}
+.hb .ico.off{opacity:.38;}
+.hb .idx{position:absolute;left:3px;top:0;font-size:var(--fs-tiny);line-height:14px;color:var(--brass);}
+
+/* ---------- 左栏 ---------- */
 .leftcol{left:24px;top:64px;width:300px;height:632px;}
 .col-h{font-size:var(--fs-tiny);color:var(--brass);height:18px;}
+.col-note{position:absolute;left:156px;top:226px;width:144px;text-align:right;font-size:var(--fs-tiny);color:var(--ink-faint);}
 .stat-row{position:absolute;left:0;width:300px;height:44px;}
 .stat-row .g{position:absolute;left:0;top:9px;width:18px;height:18px;}
 .stat-row .k{position:absolute;left:24px;top:6px;font-size:var(--fs-tiny);color:var(--ink-muted);}
@@ -63,7 +78,9 @@ body{font-family:var(--font-ui);color:var(--ink);line-height:1.34;overflow:hidde
 .eq-row .nm{position:absolute;left:62px;top:6px;width:150px;font-size:var(--fs-body);color:var(--ink);white-space:nowrap;overflow:hidden;}
 .eq-row .val{position:absolute;right:0;top:10px;font-size:var(--fs-tiny);font-variant-numeric:tabular-nums;}
 .eq-row.empty .nm{color:var(--ink-faint);}
+.eq-foot{position:absolute;left:0;top:606px;font-size:var(--fs-tiny);color:var(--ink-faint);}
 
+/* ---------- 中栏 ---------- */
 .charph{left:356px;top:120px;width:320px;height:400px;
   background:radial-gradient(circle at 50% 40%,#F9F4E7 0%,#E0D5BD 100%);border:1px solid var(--edge-16);}
 .ph-dash{position:absolute;inset:0;border:1px dashed rgba(37,30,21,.45);}
@@ -74,26 +91,33 @@ body{font-family:var(--font-ui);color:var(--ink);line-height:1.34;overflow:hidde
 .ph-xy{position:absolute;left:0;top:calc(50% - 16px);width:100%;text-align:center;font-size:var(--fs-tiny);color:var(--ink-muted);}
 .ph-cx{position:absolute;left:0;top:calc(50% + 8px);width:100%;text-align:center;font-size:var(--fs-tiny);color:var(--brass);}
 
-.pack{left:356px;top:536px;width:320px;height:60px;}
+.pack{left:356px;top:528px;width:320px;height:60px;}
 .pack .ico{position:absolute;left:0;top:0;width:22px;height:22px;object-fit:contain;}
 .pack .nm{position:absolute;left:30px;top:-2px;font-size:var(--fs-body);color:var(--ink-muted);}
 .pack .tot{position:absolute;left:246px;top:-2px;width:74px;text-align:right;font-size:var(--fs-body);color:var(--ink);}
 .pack .trk{position:absolute;left:0;top:30px;width:320px;height:4px;background:var(--track);border-radius:1px;}
 .pack .base{position:absolute;left:0;top:0;height:4px;background:rgba(111,98,75,.55);border-top:2px solid rgba(37,30,21,.20);}
+.pack .bonus{position:absolute;top:0;height:4px;background:var(--brass);border-top:2px solid rgba(180,135,56,.55);}
 
-.armor-sum{left:356px;top:604px;width:320px;height:92px;}
+.armor-sum{left:356px;top:596px;width:320px;height:94px;}
 .armor-sum .k{font-size:var(--fs-tiny);color:var(--ink-muted);}
 .armor-sum .num{font-size:var(--fs-num);color:var(--ink);font-variant-numeric:tabular-nums;line-height:38px;}
-.armor-sum .kv{font-size:var(--fs-tiny);color:var(--ink-muted);}
+.armor-sum .kv{font-size:var(--fs-tiny);color:var(--ink-muted);height:16px;}
 .armor-sum .kv b{font-size:var(--fs-body);color:var(--ink);font-weight:600;}
 .armor-sum .kv.gold b{color:var(--brass);}
+.pip{position:absolute;top:668px;width:24px;height:8px;border-radius:1px;
+  left:calc(356px + var(--i) * 30px);background:var(--paper-3);border:1px solid var(--edge-16);}
+.pip.on{border-color:rgba(0,0,0,.22);}
+.wearline{left:572px;top:664px;width:104px;font-size:var(--fs-tiny);color:var(--ink-muted);}
 
+/* ---------- 右栏 ---------- */
 .chips{left:720px;top:96px;height:28px;}
 .chip{position:absolute;top:0;width:112px;height:28px;background:transparent;border:0;
   border-bottom:2px solid transparent;font-family:inherit;font-size:var(--fs-tiny);color:var(--ink-muted);cursor:pointer;padding:0;}
 .chip:hover{background:var(--hover);}
 .chip.on{background:var(--brass-wash);border-bottom-color:var(--brass);color:var(--brass);}
 .grid{left:720px;top:136px;width:472px;height:260px;}
+.grid-empty{left:720px;top:262px;width:472px;text-align:center;font-size:var(--fs-tiny);color:var(--note);display:none;}
 .cell{position:absolute;width:48px;height:48px;border:1px solid var(--edge-16);background:var(--paper-2);
   padding:0;cursor:pointer;overflow:hidden;}
 .cell.empty{cursor:default;} .cell.armor{border-color:var(--tier);}
@@ -109,36 +133,49 @@ body{font-family:var(--font-ui);color:var(--ink);line-height:1.34;overflow:hidde
   background:rgba(246,240,225,.93);border:1px solid var(--tier);border-radius:2px;
   font-size:var(--fs-tiny);line-height:12px;text-align:center;color:var(--tier);font-variant-numeric:tabular-nums;}
 
+/* ---------- 详情面板（三态共用同一头部：标题 12 / 副标 38 / 墨线 62） ---------- */
 .detail{left:720px;top:410px;width:472px;height:280px;padding:0;}
 .d{position:absolute;white-space:nowrap;overflow:hidden;}
-.d-ico{position:absolute;left:14px;top:14px;width:56px;height:56px;object-fit:contain;}
-.d-name{left:82px;top:12px;width:376px;font-size:var(--fs-emph);}
-.d-meta{left:82px;top:40px;width:376px;font-size:var(--fs-tiny);color:var(--ink-muted);}
-.d-use{left:14px;top:80px;width:444px;height:44px;font-size:var(--fs-body);color:var(--ink-soft);white-space:normal;}
-.d-k{left:14px;width:120px;font-size:var(--fs-tiny);color:var(--ink-muted);}
-.d-trk{position:absolute;left:14px;top:196px;width:444px;height:4px;background:var(--track);border-radius:1px;}
+.d-title{left:14px;top:12px;width:330px;height:24px;font-size:var(--fs-emph);}
+.d-sub{left:14px;top:38px;width:444px;height:18px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.d-ico{position:absolute;left:14px;top:72px;width:56px;height:56px;object-fit:contain;}
+.d-use{left:80px;top:74px;width:380px;height:46px;font-size:var(--fs-body);color:var(--ink-soft);white-space:normal;line-height:22px;}
+.d-k{left:14px;width:44px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.d-line{left:62px;width:396px;font-size:var(--fs-body);color:var(--ink-soft);}
+.d-usage-lab{left:14px;top:172px;width:120px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.d-usage{left:14px;top:190px;width:200px;font-size:var(--fs-body);}
+.d-trk{position:absolute;left:14px;top:218px;width:444px;height:4px;background:var(--track);border-radius:1px;}
 .d-trk .fill{position:absolute;left:0;top:0;height:4px;background:var(--brass);border-top:2px solid rgba(180,135,56,.55);}
-.d-foot{left:14px;top:216px;width:444px;font-size:var(--fs-tiny);color:var(--note);}
-.d-title{left:14px;top:12px;width:300px;font-size:var(--fs-emph);}
-.d-sub{left:14px;top:40px;width:444px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.d-foot{left:14px;top:232px;width:444px;height:18px;font-size:var(--fs-tiny);color:var(--note);white-space:normal;}
+.d-hint{left:14px;top:76px;width:444px;font-size:var(--fs-tiny);color:var(--ink-muted);line-height:20px;white-space:normal;}
 .d-h{font-size:var(--fs-tiny);color:var(--ink-muted);}
 .d-cur{left:90px;width:150px;font-size:var(--fs-body);}
 .d-cand{left:250px;width:150px;font-size:var(--fs-body);color:var(--ink-soft);}
-.d-delta{left:380px;width:76px;font-size:var(--fs-tiny);color:var(--note);text-align:right;}
-.d-rowk{left:14px;width:76px;font-size:var(--fs-tiny);color:var(--ink-muted);}
-.d-hint{left:14px;top:56px;width:444px;font-size:var(--fs-tiny);color:var(--ink-muted);line-height:20px;}
+.d-delta{left:380px;width:78px;font-size:var(--fs-tiny);color:var(--note);text-align:right;}
+.d-rowk{left:14px;width:74px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.d-bar-k{left:14px;width:48px;font-size:var(--fs-tiny);color:var(--ink-muted);}
+.d-bar-trk{position:absolute;left:66px;width:296px;height:8px;border-radius:4px;background:var(--paper-3);}
+.d-bar-trk .fill{position:absolute;left:0;top:0;height:8px;border-radius:4px;}
+.d-bar-v{left:366px;width:92px;font-size:var(--fs-tiny);color:var(--ink-soft);text-align:right;}
+.d-btn{position:absolute;width:86px;height:24px;padding:0;border:1px solid var(--brass-edge);border-radius:2px;
+  background:var(--brass-wash);color:var(--brass);font-family:inherit;font-size:var(--fs-tiny);cursor:pointer;}
+.d-btn:hover{background:rgba(139,101,39,.2);}
+
+/* ---------- 底部操作反馈 ---------- */
+.flash{left:24px;top:698px;width:640px;font-size:var(--fs-tiny);color:var(--brass);}
 </style>
 </head>
 <body>
 <div class="viewport">
   <div class="device" id="device">
     <div class="stage grain">
+
       <div class="abs h-title">角色 · 背包</div>
-      <div class="abs h-sub">左：状态与装备清单 · 中：人物 · 右：背包与候选（点装备行看同类候选，点格子看物品）</div>
-      <div class="abs ctl">
-        <button id="btnAll">全部</button>
-        <span class="k">画布 1240×720 · 等比缩放</span>
-      </div>
+      <div class="abs h-sub">B 定稿 · 左属性 / 中人物 / 右背包</div>
+      <div class="abs keys">[I] 收起角色页 &nbsp;·&nbsp; [Tab] 整理背包 &nbsp;·&nbsp; [J] 图鉴 &nbsp;·&nbsp; [Esc] 关闭</div>
+
+      <div class="abs hb-label">快捷栏 1–9</div>
+      <div id="hotbar"></div>
 
       <div class="abs leftcol" id="leftcol"></div>
 
@@ -159,10 +196,15 @@ body{font-family:var(--font-ui);color:var(--ink);line-height:1.34;overflow:hidde
       </div>
 
       <div class="abs armor-sum" id="armorSum"></div>
+      <div class="abs wearline" id="wearLine">7/7 · 差 0 件</div>
+      <div id="pips"></div>
 
       <div class="abs chips" id="chips"></div>
       <div class="abs grid" id="grid"></div>
+      <div class="abs grid-empty" id="gridEmpty">这个分类没有物品</div>
       <div class="abs card detail" id="detail"></div>
+
+      <div class="abs flash" id="flash"></div>
     </div>
   </div>
 </div>
@@ -173,7 +215,40 @@ body{font-family:var(--font-ui);color:var(--ink);line-height:1.34;overflow:hidde
 const P=window.PROTO;
 const $=(s)=>document.querySelector(s);
 const mk=(tag,cls,parent)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(parent)parent.appendChild(e);return e;};
+let flashTimer=0;
+function flash(text){
+  const n=$("#flash");n.textContent=text;clearTimeout(flashTimer);
+  flashTimer=setTimeout(()=>{n.textContent="";},2200);   /* 与实机 2.2 s 一致 */
+}
 
+/* ---------- 顶部快捷栏：CYCLE_ORDER 九格，点击 / 1–9 换手 ---------- */
+function renderHotbar(){
+  const box=$("#hotbar");box.innerHTML="";
+  P.CYCLE_ORDER.forEach((id,i)=>{
+    const has=P.state.ownedTools.includes(id),on=P.state.equipped===id;
+    const b=mk("button","abs hb"+(has?"":" off")+(on?" on":""),box);
+    b.style.setProperty("--i",i);
+    b.appendChild(P.iconImg(id,"ico"+(has?"":" off")));
+    mk("div","idx",b).textContent=String(i+1);
+    b.title=P.ITEMS[id].name+(has?"":"（未拥有）");
+    b.addEventListener("click",()=>equip(id));
+  });
+}
+function equip(id){
+  if(!P.state.ownedTools.includes(id)){flash("还没做出"+P.ITEMS[id].name);return;}
+  if(P.state.equipped===id){P.state.equipped="";flash("已空手");}
+  else{P.state.equipped=id;flash("换到手上："+P.ITEMS[id].name);}
+  renderHotbar();
+}
+window.addEventListener("keydown",(e)=>{
+  const n=parseInt(e.key,10);
+  if(n>=1&&n<=9){
+    const id=P.CYCLE_ORDER[n-1];
+    if(id)equip(id);
+  }
+});
+
+/* ---------- 左：状态四行 + 8 位装备清单 ---------- */
 function renderLeft(){
   const box=$("#leftcol");box.innerHTML="";
   const h1=mk("div","abs col-h",box);h1.style.top="0";h1.textContent="状态";
@@ -192,6 +267,7 @@ function renderLeft(){
   const sep=mk("div","rule",box);
   sep.style.top="210px";sep.style.left="0";sep.style.width="300px";
   const h2=mk("div","abs col-h",box);h2.style.top="224px";h2.textContent="装备 · 8 位";
+  const note=mk("div","abs col-note",box);note.textContent="自动穿最高档";
 
   P.ARMOR_ORDER.concat(["bag"]).forEach((key,i)=>{
     const id=key==="bag"?P.state.backpack:P.armorPiece(key);
@@ -208,14 +284,14 @@ function renderLeft(){
     row.title=P.SLOT_NAMES[key]+"位 · "+(id?P.ITEMS[id].name:"空置");
     row.addEventListener("click",()=>{
       P.state.selectedSlot=key;P.state.selectedItem="";
-      renderLeft();renderDetail();renderGrid();
+      renderLeft();renderGrid();renderDetail();
     });
   });
-  const foot=mk("div","abs",box);
-  foot.style.top="606px";foot.style.fontSize="var(--fs-tiny)";foot.style.color="var(--ink-faint)";
-  foot.textContent="护甲自动穿最高档，不能手动卸下";
+  const foot=mk("div","eq-foot",box);
+  foot.textContent="护甲不能手动卸下 · 七位同档才吃套装加成";
 }
 
+/* ---------- 中：行囊容量条 + 护甲总览 + 套装 7 档 progress ---------- */
 function renderMiddle(){
   const packId=P.state.backpack;
   $("#packIco").src=P.iconSrc("backpack");
@@ -223,7 +299,14 @@ function renderMiddle(){
   $("#packName").textContent=packId?P.ITEMS[packId].name:"未装备";
   $("#packName").style.color=packId?"var(--ink)":"var(--ink-muted)";
   $("#packTotal").textContent=P.bagTotal()+"/"+P.cap();
-  $("#packBase").style.width=(Math.min(P.BASE_BAG_CAPACITY,P.cap())/Math.max(1,P.cap())*100)+"%";
+  const basePct=(Math.min(P.BASE_BAG_CAPACITY,P.cap())/Math.max(1,P.cap())*100);
+  const trk=$("#pack .trk");
+  trk.querySelectorAll(".bonus").forEach(e=>e.remove());
+  $("#packBase").style.width=basePct+"%";
+  if(P.cap()>P.BASE_BAG_CAPACITY){
+    const bo=mk("div","bonus",trk);
+    bo.style.left=basePct+"%";bo.style.width=(100-basePct)+"%";
+  }
 
   const total=P.armorTotal(),box=$("#armorSum");
   box.innerHTML="";
@@ -238,9 +321,27 @@ function renderMiddle(){
   kv2.innerHTML="套装 <b>"+P.currentSetName()+"</b>";
   if(P.isFullSet())kv2.style.color="var(--brass)";
   const kv3=mk("div","kv",right);
-  kv3.innerHTML="着装 <b>"+P.wornCount()+" / 7</b> · 行囊 <b>"+P.bagTotal()+"/"+P.cap()+"</b>";
+  kv3.innerHTML="着装 <b>"+P.wornCount()+" / 7</b>";
+  const bonus=P.isFullSet()?(P.ARMOR_SET_BONUS[P.currentSetTier()]||0):0;
+  const kv4=mk("div","kv"+(bonus>0?" gold":""),right);
+  kv4.innerHTML="加成 <b>"+(bonus>0?"+"+bonus.toFixed(1):"—")+"</b>";
+  kv4.title=bonus>0?"七位同档，吃套装加成":"七位同档 → 套装加成；混搭时加成归零";
+
+  const pips=$("#pips");pips.innerHTML="";
+  P.ARMOR_ORDER.forEach((slot,i)=>{
+    const id=P.armorPiece(slot);
+    const p=mk("div","pip"+(id?" on":""),pips);
+    p.style.setProperty("--i",i);
+    p.style.background=id?P.TIER_COLOR[P.tierOf(id)]:"var(--paper-3)";
+    p.title=P.SLOT_NAMES[slot]+"位 · "+(id?P.ITEMS[id].name:"空置");
+  });
+  const w=P.wornCount();
+  const wl=$("#wearLine");
+  wl.textContent=`${w}/7 · 差 ${7-w} 件`;
+  wl.style.color=w===7?"var(--brass)":"var(--ink-muted)";
 }
 
+/* ---------- 右：筛选 + 45 格 ---------- */
 function renderChips(){
   const box=$("#chips");box.innerHTML="";
   const counts=P.filterCounts();
@@ -248,13 +349,14 @@ function renderChips(){
     const b=mk("button","chip"+(P.state.filter===c.id?" on":""),box);
     b.style.left=(i*120)+"px";
     b.textContent=c.name+" "+(counts[c.id]||0);
-    b.addEventListener("click",()=>{P.state.filter=c.id;renderChips();renderGrid();});
+    b.addEventListener("click",()=>{P.state.filter=c.id;renderChips();renderGrid();renderDetail();});
   });
 }
-
 function renderGrid(){
   const grid=$("#grid");grid.innerHTML="";
   const items=P.visibleItems();
+  const firstIdx={};
+  items.forEach((id,i)=>{if(!(id in firstIdx))firstIdx[id]=i;});
   for(let i=0;i<P.BAG_CAP_MAX;i++){
     const id=items[i];
     const cell=mk(id?"button":"div","cell"+(id?"":" empty"),grid);
@@ -263,7 +365,7 @@ function renderGrid(){
     if(!id)continue;
     const isArmor=P.ITEMS[id].cat==="armor";
     if(isArmor){cell.classList.add("armor");cell.style.setProperty("--tier",P.TIER_COLOR[P.tierOf(id)]);}
-    if(P.state.selectedItem===id&&!P.state.selectedSlot)cell.classList.add("sel");
+    if(P.state.selectedItem===id&&!P.state.selectedSlot&&firstIdx[id]===i)cell.classList.add("sel");
     mk("div","glow",cell);
     cell.appendChild(P.iconImg(id,"ico"));
     const k=(isArmor||P.ITEMS[id].cat==="tool")?1:P.countOf(id);
@@ -279,40 +381,58 @@ function renderGrid(){
       renderLeft();renderGrid();renderDetail();
     });
   }
+  $("#gridEmpty").style.display=items.length===0?"block":"none";
 }
 
+/* ---------- 详情：三态共用头部，切换不跳动 ---------- */
 function renderDetail(){
   const d=$("#detail");d.innerHTML="";
-  if(P.state.selectedSlot)return renderSlotDetail(d,P.state.selectedSlot);
-  if(P.state.selectedItem)return renderItemDetail(d,P.state.selectedItem);
-  mk("div","d d-title",d).textContent="背包";
+  const isSlot=!!P.state.selectedSlot,isItem=!!P.state.selectedItem;
+  const title=isSlot?P.SLOT_NAMES[P.state.selectedSlot]+"部位":(isItem?P.ITEMS[P.state.selectedItem].name:"背包");
+  const sub=isSlot?"七位护甲之一 · 自动穿最高档 · 同档整套才有加成"
+    :(isItem?P.CAT_NAME[P.ITEMS[P.state.selectedItem].cat]+" · 持有 "+
+        ((P.ITEMS[P.state.selectedItem].cat==="tool"||P.ITEMS[P.state.selectedItem].cat==="armor")
+          ?(P.owned(P.state.selectedItem)?1:0):P.countOf(P.state.selectedItem))+" 件"
+      :"点左侧装备行看同类候选 · 点背包格看物品");
+  mk("div","d d-title",d).textContent=title;
+  mk("div","d d-sub",d).textContent=sub;
+  const r=mk("div","rule",d);
+  r.style.left="14px";r.style.top="62px";r.style.width="444px";
+  if(isSlot)return renderSlotDetail(d,P.state.selectedSlot);
+  if(isItem)return renderItemDetail(d,P.state.selectedItem);
   const hint=mk("div","d d-hint",d);
-  hint.innerHTML="点左侧 8 位装备 → 看同类候选（护甲值 / 套装档位 / 换后套装 / 减伤）<br>"
-    +"点背包格子 → 看物品用途与持有数量<br>"
-    +"护甲按护甲值自动穿着最高那件；同档七位齐全才吃套装加成。";
+  hint.innerHTML="选一个装备位 → 看当前穿的那件、同类候选、换了之后的套装与减伤<br>"
+    +"选一个背包格 → 看类别、持有数量、用途与背包用量<br>"
+    +"护甲按护甲值自动穿最高那件，不能手动卸下。";
 }
 
 function renderItemDetail(d,id){
   const it=P.ITEMS[id],cat=it.cat;
   d.appendChild(P.iconImg(id,"d-ico"));
-  mk("div","d d-name",d).textContent=it.name;
-  const held=(cat==="tool"||cat==="armor")?(P.owned(id)?1:0):P.countOf(id);
-  mk("div","d d-meta",d).textContent=P.CAT_NAME[cat]+" · 持有 "+held+" 件 → 背包 "+P.bagTotal()+"/"+P.cap();
-  const r1=mk("div","rule",d);r1.style.left="14px";r1.style.top="70px";r1.style.width="444px";
   mk("div","d d-use",d).textContent=it.use;
-  const r2=mk("div","rule",d);r2.style.left="14px";r2.style.top="126px";r2.style.width="444px";
-  const k=mk("div","d d-k",d);k.style.top="136px";k.textContent="用途";
-  const line=mk("div","d",d);
-  line.style.left="14px";line.style.top="156px";line.style.fontSize="var(--fs-body)";line.style.color="var(--ink-soft)";
+  const r=mk("div","rule",d);r.style.left="14px";r.style.top="130px";r.style.width="444px";
+  const kl=mk("div","d d-k",d);kl.style.top="136px";kl.textContent="用途";
+  const line=mk("div","d d-line",d);line.style.top="132px";
   line.textContent=cat==="material"?"用于合成":cat==="food"?"可食用 · 恢复饱食"
-    :cat==="armor"?"被动穿着 · 护甲 "+P.armorValue(id).toFixed(1)+" · "+P.TIER_NAME[P.tierOf(id)]
+    :cat==="armor"?"护甲 "+P.armorValue(id).toFixed(1)+" · "+P.TIER_NAME[P.tierOf(id)]
     :cat==="tool"?"伤害 "+it.dmg.toFixed(1)+(it.mine!=null?" · 采矿 "+it.mine.toFixed(1)+"×":"")
       +(it.chop!=null?" · 砍树 "+it.chop.toFixed(1)+"×":"")
     :"随身道具 · 不占装备位";
-  const foot=mk("div","d d-foot",d);
-  foot.style.top="212px";
-  foot.textContent=cat==="armor"?"拥有即自动穿着最高档；点左侧同部位一行看候选对比。"
-    :cat==="tool"?"工具在角色页可装备 / 卸下（原型内点技能格换手）。"
+  if(cat==="tool"){   /* 与实机一致：工具可在本页直接装备 / 卸下 */
+    const on=P.state.equipped===id;
+    const btn=mk("button","d-btn",d);
+    btn.style.left="372px";btn.style.top="126px";
+    btn.textContent=on?"卸下":"装备";
+    btn.title=on?"点击换回空手":"点击换到手上";
+    btn.addEventListener("click",()=>{equip(id);renderDetail();});
+  }
+  const r2=mk("div","rule",d);r2.style.left="14px";r2.style.top="164px";r2.style.width="444px";
+  mk("div","d d-usage-lab",d).textContent="背包用量";
+  mk("div","d d-usage",d).textContent=P.bagTotal()+"/"+P.cap();
+  const trk=mk("div","d-trk",d);
+  mk("div","fill",trk).style.width=Math.max(0,Math.min(1,P.bagTotal()/Math.max(1,P.cap())))*100+"%";
+  mk("div","d d-foot",d).textContent=cat==="armor"?"拥有即自动穿着最高档；点左侧同部位一行看候选对比。"
+    :cat==="tool"?"工具在顶部快捷栏可装备 / 卸下（点击或 1–9）。"
     :"进背包即计入容量，按件占格。";
 }
 
@@ -320,18 +440,17 @@ function renderSlotDetail(d,slot){
   const cur=P.armorPiece(slot);
   const cands=P.armorCandidates(slot,cur);
   const cand=cands[0]||"";
-  mk("div","d d-title",d).textContent=P.SLOT_NAMES[slot]+"部位";
-  mk("div","d d-sub",d).textContent="七位护甲之一 · 自动穿最高档 · 已拥有 "+(cands.length+(cur?1:0))+" 件";
-  const r=mk("div","rule",d);r.style.left="14px";r.style.top="66px";r.style.width="444px";
-  const hc=mk("div","d d-h",d);hc.style.left="90px";hc.style.top="74px";hc.textContent="当前";
-  const hk=mk("div","d d-h",d);hk.style.left="250px";hk.style.top="74px";hk.textContent="候选";
-  const hd=mk("div","d d-h",d);hd.style.left="380px";hd.style.top="74px";hd.style.width="76px";
+  const hc=mk("div","d d-h",d);hc.style.left="90px";hc.style.top="68px";hc.textContent="当前";
+  const hk=mk("div","d d-h",d);hk.style.left="250px";hk.style.top="68px";hk.textContent="候选";
+  const hd=mk("div","d d-h",d);hd.style.left="380px";hd.style.top="68px";hd.style.width="78px";
   hd.style.textAlign="right";hd.textContent="差值";
-  const c1=mk("div","d d-cur",d);c1.style.top="92px";c1.textContent=cur?P.ITEMS[cur].name:"空置";
+  const c1=mk("div","d d-cur",d);c1.style.top="86px";c1.textContent=cur?P.ITEMS[cur].name:"空置";
   if(!cur)c1.style.color="var(--ink-muted)";
-  const c2=mk("div","d d-cand",d);c2.style.top="92px";c2.textContent=cand?P.ITEMS[cand].name:"无备件";
+  const c2=mk("div","d d-cand",d);c2.style.top="86px";c2.textContent=cand?P.ITEMS[cand].name:"无备件";
   if(!cand)c2.style.color="var(--note)";
-  const rr=mk("div","rule",d);rr.style.left="14px";rr.style.top="120px";rr.style.width="444px";
+  const owned=mk("div","d d-h",d);owned.style.left="380px";owned.style.top="88px";owned.style.width="78px";
+  owned.style.textAlign="right";owned.textContent="已拥有 "+(cands.length+(cur?1:0))+" 件";
+  const rr=mk("div","rule",d);rr.style.left="14px";rr.style.top="112px";rr.style.width="444px";
 
   const curV=P.armorValue(cur),candV=P.armorValue(cand),total=P.armorTotal();
   const curRed=P.reduction(total),candRed=cand?P.reduction(total-curV+candV):0;
@@ -343,33 +462,45 @@ function renderSlotDetail(d,slot){
     ["减伤",Math.round(curRed*100)+"%",cand?Math.round(candRed*100)+"%":"—",cand?P.deltaPct(candRed-curRed):"—"],
   ];
   rows.forEach((row,i)=>{
-    const y=118+i*32;
+    const y=104+i*28;
     if(i>0){const sep=mk("div","rule",d);sep.style.left="14px";sep.style.top=(y-6)+"px";sep.style.width="444px";}
-    const k=mk("div","d d-rowk",d);k.style.top=(y+6)+"px";k.textContent=row[0];
+    const k=mk("div","d d-rowk",d);k.style.top=(y+5)+"px";k.textContent=row[0];
     const a=mk("div","d d-cur",d);a.style.top=y+"px";a.textContent=row[1];
     const b=mk("div","d d-cand",d);b.style.top=y+"px";b.textContent=row[2];
-    const c=mk("div","d d-delta",d);c.style.top=(y+4)+"px";c.textContent=row[3];
+    const c=mk("div","d d-delta",d);c.style.top=(y+3)+"px";c.textContent=row[3];
     if(row[3]!=="—"&&row[3]!=="同档")c.style.color="var(--brass)";
   });
+  const rr2=mk("div","rule",d);rr2.style.left="14px";rr2.style.top="214px";rr2.style.width="444px";
+
+  /* 两根对比条：按护甲值占较大值的比例，直接看出「换了会怎样」 */
+  const scale=Math.max(curV,candV,.1);
+  const bars=[["当前",curV,cur?P.TIER_COLOR[P.tierOf(cur)]:"var(--ink-faint)",220],
+              ["候选",candV,cand?P.TIER_COLOR[P.tierOf(cand)]:"var(--ink-faint)",238]];
+  bars.forEach((bar,i)=>{
+    const k=mk("div","d d-bar-k",d);k.style.top=(bar[3]-2)+"px";k.textContent=bar[0];
+    const trk=mk("div","d-bar-trk",d);trk.style.top=bar[3]+"px";
+    const fill=mk("div","fill",trk);
+    fill.style.width=Math.min(1,bar[1]/scale)*100+"%";
+    fill.style.background=bar[2];
+    const v=mk("div","d d-bar-v",d);v.style.top=(bar[3]-3)+"px";
+    v.textContent=bar[1].toFixed(1)+((i===1&&cand&&P.deltaNum(candV-curV)!=="同值")?"（"+P.deltaNum(candV-curV)+"）":"");
+  });
+
   const note=mk("div","d d-foot",d);
-  note.style.top="246px";
+  note.style.top="254px";
   note.textContent=cand
-    ?"表内取档位最高的一件备件；护甲不能手动卸下。"
+    ?"取档位最高的备件"+(cands.length>1?"；另有 "+(cands.length-1)+" 件同类备件":"")+"；护甲不能手动卸下。"
     :"这一位还没有可比较的备件；做一件"+P.SLOT_NAMES[slot]+"位护甲会自动穿上。";
-  if(cands.length>1)note.textContent="表内取档位最高的一件备件；另有 "+(cands.length-1)+" 件同类备件，换装按序号自动择优。";
 }
 
+/* ---------- 启动 ---------- */
 P.fit($("#device"),1280,720);
 window.addEventListener("resize",()=>P.fit($("#device"),1280,720));
-$("#btnAll").addEventListener("click",()=>{
-  P.state.filter="all";P.state.selectedSlot="";P.state.selectedItem="";
-  renderChips();renderGrid();renderDetail();renderLeft();
-});
-/* ?slot=feet 之类可直达某个部位的候选对比，方便截图/回归 */
 const qs=new URLSearchParams(location.search);
 if(qs.get("slot"))P.state.selectedSlot=qs.get("slot");
 if(qs.get("item"))P.state.selectedItem=qs.get("item");
-renderLeft();renderMiddle();renderChips();renderGrid();renderDetail();
+if(qs.get("filter"))P.state.filter=qs.get("filter");
+renderHotbar();renderLeft();renderMiddle();renderChips();renderGrid();renderDetail();
 </script>
 </body>
 </html>

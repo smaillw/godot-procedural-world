@@ -36,23 +36,23 @@ body{font-family:var(--font-ui);color:var(--text);-webkit-font-smoothing:antiali
 </head>
 <body>
 <div class="bar">
-  <div class="brand">角色页原型<span>三套布局 · 同源数据 · 1240×720</span></div>
+  <div class="brand">角色页原型<span>B 玄幻定稿 · 同源数据 · 1240×720</span></div>
   <div class="tabs">
-    <button class="tab" data-page="index.html">纸色版<i>现有</i></button>
-    <button class="tab" data-page="a-legend.html">A 传奇式<i>深棕黄铜</i></button>
-    <button class="tab" data-page="b-fantasy.html">B 玄幻 RPG<i>纸墨新排布</i></button>
+    <button class="tab" data-page="b-fantasy.html">B 玄幻 RPG<i>定稿</i></button>
+    <button class="tab" data-page="index.html">纸色版<i>备选</i></button>
+    <button class="tab" data-page="a-legend.html">A 传奇式<i>备选</i></button>
   </div>
   <div class="meta">
-    1 / 2 / 3 键切换 · 各页内部保留自己的交互（纸色版 I/Tab，A 的 C 键切角色面板）<br>
+    1 / 2 / 3 键切换 · 默认打开 B；纸色版与 A 只作对照备选<br>
     等级 / 经验 / 法力为占位，不编数值
   </div>
 </div>
 <div class="wrap">
-  <div class="win" id="win"><iframe id="frame" src="index.html" title="角色页原型"></iframe></div>
+  <div class="win" id="win"><iframe id="frame" src="b-fantasy.html" title="角色页原型"></iframe></div>
 </div>
 <script>
 "use strict";
-const PAGES=["index.html","a-legend.html","b-fantasy.html"];
+const PAGES=["b-fantasy.html","index.html","a-legend.html"];
 const frame=document.getElementById("frame"),win=document.getElementById("win");
 const tabs=[...document.querySelectorAll(".tab")];
 function fit(){
@@ -68,7 +68,7 @@ function show(page){
 tabs.forEach(t=>t.addEventListener("click",()=>show(t.dataset.page)));
 window.addEventListener("keydown",e=>{const i=["1","2","3"].indexOf(e.key);if(i>=0)show(PAGES[i]);});
 const start=location.hash.slice(1);
-if(PAGES.includes(start))show(start);else tabs[0].classList.add("on");
+if(PAGES.includes(start))show(start);else show(PAGES[0]);
 </script>
 </body>
 </html>
