@@ -48,21 +48,21 @@ body{font-family:var(--font-ui);color:var(--text);-webkit-font-smoothing:antiali
     <button class="tab" data-page="a-legend.html">A 传奇式<i>备选</i></button>
   </div>
   <div class="themes" id="themes">
-    <button class="tb" data-theme="patina">铜锈</button>
-    <button class="tb" data-theme="jade">青玉</button>
-    <button class="tb" data-theme="vermilion">朱漆</button>
+    <button class="tb" data-theme="sand">沙岩</button>
+    <button class="tb" data-theme="moss">苔原</button>
+    <button class="tb" data-theme="stone">岩灰</button>
   </div>
   <div class="meta">
     1 / 2 / 3 切页 · 配色只作用于 B
   </div>
 </div>
 <div class="wrap">
-  <div class="win" id="win"><iframe id="frame" src="b-fantasy.html?theme=patina" title="角色页原型"></iframe></div>
+  <div class="win" id="win"><iframe id="frame" src="b-fantasy.html?theme=sand" title="角色页原型"></iframe></div>
 </div>
 <script>
 "use strict";
 const PAGES=["b-fantasy.html","index.html","a-legend.html"];
-let theme="patina";
+let theme="sand";
 const frame=document.getElementById("frame"),win=document.getElementById("win");
 const tabs=[...document.querySelectorAll(".tab")],tbs=[...document.querySelectorAll(".tb")];
 function fit(){

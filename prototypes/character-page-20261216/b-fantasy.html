@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="patina">
+<html lang="zh-CN" data-theme="sand">
 <head>
 <meta charset="utf-8">
 <title>B 玄幻 RPG（定稿）· 左属性/装备 · 中人物 · 右背包+候选 · 1240×720</title>
@@ -21,69 +21,82 @@
   /* 快捷栏（HOTBAR_* 口径：9 格，序号 1–9） */
   --hb-slot:44px; --hb-gap:6px; --hb-x0:748px; --hb-y:26px; --hb-icon:32px;
   --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='192' height='192'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='192' height='192' filter='url(%23n)'/%3E%3C/svg%3E");
-  /* ---- 纹样（单色，靠 background-color + mask 上色，三套配色共用一套 SVG <pattern>） ---- */
-  --pat-hui:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cdefs%3E%3Cpattern id='p' width='24' height='24' patternUnits='userSpaceOnUse'%3E%3Crect x='1' y='1' width='22' height='22' fill='none' stroke='%23000' stroke-width='1'/%3E%3Crect x='5.5' y='5.5' width='13' height='13' fill='none' stroke='%23000' stroke-width='1'/%3E%3Cpath d='M12 9.6l2.4 2.4-2.4 2.4-2.4-2.4z' fill='%23000'/%3E%3C/pattern%3E%3C/defs%3E%3Crect width='96' height='96' fill='url(%23p)'/%3E%3C/svg%3E");
-  --pat-cloud:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cdefs%3E%3Cpattern id='p' width='32' height='32' patternUnits='userSpaceOnUse'%3E%3Cpath d='M1 30V14a8 8 0 0 1 8-8h14a8 8 0 0 1 8 8v16' fill='none' stroke='%23000' stroke-width='1'/%3E%3Cpath d='M7 30V18a3.5 3.5 0 0 1 3.5-3.5h11a3.5 3.5 0 0 1 3.5 3.5v12' fill='none' stroke='%23000' stroke-width='.9'/%3E%3Cpath d='M14 20a2.6 2.6 0 1 1 2.6 2.6' fill='none' stroke='%23000' stroke-width='.9'/%3E%3Ccircle cx='21' cy='24' r='1.1' fill='%23000'/%3E%3C/pattern%3E%3C/defs%3E%3Crect width='96' height='96' fill='url(%23p)'/%3E%3C/svg%3E");
-  --pat-vine:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='80'%3E%3Cdefs%3E%3Cpattern id='p' width='36' height='40' patternUnits='userSpaceOnUse'%3E%3Cpath d='M18 0C6 8 30 16 18 24S6 36 18 40' fill='none' stroke='%23000' stroke-width='1.1'/%3E%3Cpath d='M9 10c-5 3-5 9 0 12 5-3 5-9 0-12z' fill='none' stroke='%23000' stroke-width='.9'/%3E%3Cpath d='M27 24c5 3 5 9 0 12-5-3-5-9 0-12z' fill='none' stroke='%23000' stroke-width='.9'/%3E%3Ccircle cx='18' cy='20' r='1.3' fill='%23000'/%3E%3C/pattern%3E%3C/defs%3E%3Crect width='72' height='80' fill='url(%23p)'/%3E%3C/svg%3E");
-  /* 页角小花角：22×22 内三层弧 + 圆点 + 菱形，四角镜像（页面四角被标题/快捷栏占住，只放小花角） */
-  --corner:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1240 720'%3E%3Cdefs%3E%3Cg id='c' fill='none' stroke='%23000' stroke-linecap='round'%3E%3Cpath d='M2 20C2 10 10 2 20 2' stroke-width='1.3'/%3E%3Cpath d='M2 14C2 7 7 2 14 2' stroke-width='1'/%3E%3Cpath d='M7 21C7 14 14 7 21 7' stroke-width='.9'/%3E%3C/g%3E%3Cg id='d' fill='%23000'%3E%3Ccircle cx='11' cy='11' r='1.5'/%3E%3Cpath d='M16.5 16.5l2 2-2 2-2-2z'/%3E%3C/g%3E%3C/defs%3E%3Cg%3E%3Cuse href='%23c'/%3E%3Cuse href='%23d'/%3E%3Cuse href='%23c' transform='translate(1240,0) scale(-1,1)'/%3E%3Cuse href='%23d' transform='translate(1240,0) scale(-1,1)'/%3E%3Cuse href='%23c' transform='translate(0,720) scale(1,-1)'/%3E%3Cuse href='%23d' transform='translate(0,720) scale(1,-1)'/%3E%3Cuse href='%23c' transform='translate(1240,720) scale(-1,-1)'/%3E%3Cuse href='%23d' transform='translate(1240,720) scale(-1,-1)'/%3E%3C/g%3E%3C/svg%3E");
-  /* 人物框大花角：112×112 三层主弧 + 双卷叶 + 4 圆点 + 菱形，四角镜像（落在框内留白） */
-  --corner-lg:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 400'%3E%3Cdefs%3E%3Cg id='c' fill='none' stroke='%23000' stroke-linecap='round'%3E%3Cpath d='M112 0A112 112 0 0 1 0 112' stroke-width='1.9'/%3E%3Cpath d='M100 0A100 100 0 0 1 0 100' stroke-width='1'/%3E%3Cpath d='M88 0A88 88 0 0 1 0 88' stroke-width='1.5'/%3E%3Cpath d='M64 0A64 64 0 0 1 0 64' stroke-width='1'/%3E%3Cpath d='M96 0L108 0M92.7 24.8L104.5 28M83.1 48L93.7 54.1M67.9 67.9L76.6 76.6M48 83.1L54.1 93.7M24.8 92.7L28 104.5M0 96L0 108' stroke-width='.9'/%3E%3Cpath d='M64 0c6 0 10 4 10 9 0 3-2 6-5 6-2 0-4-2-4-4' stroke-width='1.1'/%3E%3Cpath d='M0 64c0 6 4 10 9 10 3 0 6-2 6-5 0-2-2-4-4-4' stroke-width='1.1'/%3E%3C/g%3E%3Cg id='d' fill='%23000'%3E%3Ccircle cx='56.9' cy='50.9' r='2.4'/%3E%3Ccircle cx='55.1' cy='55.1' r='2.4'/%3E%3Ccircle cx='50.9' cy='56.9' r='2.4'/%3E%3Ccircle cx='46.7' cy='55.1' r='2.4'/%3E%3Ccircle cx='44.9' cy='50.9' r='2.4'/%3E%3Ccircle cx='46.7' cy='46.7' r='2.4'/%3E%3Ccircle cx='50.9' cy='44.9' r='2.4'/%3E%3Ccircle cx='55.1' cy='46.7' r='2.4'/%3E%3Ccircle cx='50.9' cy='50.9' r='2.4'/%3E%3Cpath d='M30 30l5 5-5 5-5-5z'/%3E%3Cpath d='M76 76l4 4-4 4-4-4z'/%3E%3Ccircle cx='104' cy='52' r='1.4'/%3E%3Ccircle cx='52' cy='104' r='1.4'/%3E%3Ccircle cx='96' cy='18' r='1.2'/%3E%3Ccircle cx='18' cy='96' r='1.2'/%3E%3C/g%3E%3C/defs%3E%3Cg%3E%3Cuse href='%23c'/%3E%3Cuse href='%23d'/%3E%3Cuse href='%23c' transform='translate(320,0) scale(-1,1)'/%3E%3Cuse href='%23d' transform='translate(320,0) scale(-1,1)'/%3E%3Cuse href='%23c' transform='translate(0,400) scale(1,-1)'/%3E%3Cuse href='%23d' transform='translate(0,400) scale(1,-1)'/%3E%3Cuse href='%23c' transform='translate(320,400) scale(-1,-1)'/%3E%3Cuse href='%23d' transform='translate(320,400) scale(-1,-1)'/%3E%3C/g%3E%3C/svg%3E");
-  --knot:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='10'%3E%3Cg fill='none' stroke='%23000' stroke-width='1'%3E%3Cpath d='M0 5h40M80 5h120'/%3E%3Cpath d='M44 5c4-6 10-6 10 0s-6 6-10 0'/%3E%3Cpath d='M76 5c-4 6-10 6-10 0s6-6 10 0'/%3E%3C/g%3E%3Cg fill='%23000'%3E%3Cpath d='M60 1l5 4-5 4-5-4z'/%3E%3Ccircle cx='50' cy='5' r='1.4'/%3E%3Ccircle cx='70' cy='5' r='1.4'/%3E%3C/g%3E%3C/svg%3E");
+  /* ---- 低多边形母题（全部直角多边形，无曲线；单色 mask，颜色由 --pat-ink / --frame 决定） ---- */
+  /* 阶梯折线 16×16：横竖分段，读作台阶 */
+  --pat-step:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Cpath d='M0 12h6V6h4V0M10 16v-4h6' fill='none' stroke='%23000' stroke-width='1'/%3E%3C/svg%3E");
+  /* 三角齿带 16×12：一正一倒的实心三角 + 底边 */
+  --pat-teeth:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='12'%3E%3Cpath d='M0 11h16' stroke='%23000' stroke-width='1'/%3E%3Cpath d='M0 11l4-8 4 8zM8 11l4-8 4 8z' fill='%23000'/%3E%3C/svg%3E");
+  /* 菱形串（竖排）20×24：大菱形 + 小菱形 + 连线 */
+  --pat-dia:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='24'%3E%3Cpath d='M10 1.5l5 5-5 5-5-5z' fill='%23000'/%3E%3Cpath d='M10 13.5l3 3-3 3-3-3z' fill='%23000'/%3E%3Cpath d='M10 11.5v2M10 19.5v4' stroke='%23000' stroke-width='1'/%3E%3C/svg%3E");
+  /* 分隔线：菱形串 28×10（两端短线 + 中心菱形 + 两个小方块） */
+  --rule-dia:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='10'%3E%3Cpath d='M0 5h7M21 5h28' stroke='%23000' stroke-width='1'/%3E%3Cpath d='M14 1.4l3.6 3.6-3.6 3.6-3.6-3.6z' fill='%23000'/%3E%3Cpath d='M8 3.4h3v3H8zM17 3.4h3v3h-3z' fill='%23000'/%3E%3C/svg%3E");
+  /* 页框：1240×720 八角描边（22px 45° 切角）+ 四角阶梯刻度 + 45° 折线 + 菱形，四角镜像 */
+  --corner:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1240 720'%3E%3Cdefs%3E%3Cg id='c' fill='none' stroke='%23000'%3E%3Cpath d='M28 6H1212L1234 28V692L1212 714H28L6 692V28Z' stroke-width='2'/%3E%3Cpath d='M14 108h12M14 124h20M14 140h28' stroke-width='1'/%3E%3Cpath d='M108 14v12M124 14v20M140 14v28' stroke-width='1'/%3E%3Cpath d='M24 60L60 24' stroke-width='1'/%3E%3Cpath d='M46 46l8 8-8 8-8-8z' stroke-width='1'/%3E%3C/g%3E%3C/defs%3E%3Cg%3E%3Cuse href='%23c'/%3E%3Cuse href='%23c' transform='translate(1240,0) scale(-1,1)'/%3E%3Cuse href='%23c' transform='translate(0,720) scale(1,-1)'/%3E%3Cuse href='%23c' transform='translate(1240,720) scale(-1,-1)'/%3E%3C/g%3E%3C/svg%3E");
+  /* 人物框：320×400 三层 45° 折线 + 台阶刻度 + 菱形 + 底部三角齿带，四角镜像 */
+  --corner-lg:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 400'%3E%3Cdefs%3E%3Cg id='c' fill='none' stroke='%23000'%3E%3Cpath d='M34 128L128 34' stroke-width='2'/%3E%3Cpath d='M34 110L110 34' stroke-width='1'/%3E%3Cpath d='M34 92L92 34' stroke-width='1.5'/%3E%3Cpath d='M36 150h12M36 164h20M36 178h28' stroke-width='1'/%3E%3C/g%3E%3Cg id='d' fill='%23000'%3E%3Cpath d='M66 66l9 9-9 9-9-9z'/%3E%3Cpath d='M50 50l5 5-5 5-5-5z'/%3E%3C/g%3E%3C/defs%3E%3Cg%3E%3Cuse href='%23c'/%3E%3Cuse href='%23d'/%3E%3Cuse href='%23c' transform='translate(320,0) scale(-1,1)'/%3E%3Cuse href='%23d' transform='translate(320,0) scale(-1,1)'/%3E%3Cuse href='%23c' transform='translate(0,400) scale(1,-1)'/%3E%3Cuse href='%23d' transform='translate(0,400) scale(1,-1)'/%3E%3Cuse href='%23c' transform='translate(320,400) scale(-1,-1)'/%3E%3Cuse href='%23d' transform='translate(320,400) scale(-1,-1)'/%3E%3C/g%3E%3C/svg%3E");
 
-  /* ===== 配色 1 · 铜锈（默认）：铜绿 → 深铜 的地纹，字深褐近墨 ===== */
-  --g1:#C6D9BC; --g2:#AECBA4; --g3:#93AF8B; --glow:rgba(168,104,44,.6);
-  --paper:#AECBA4; --paper-2:#CFE2C6; --paper-3:#BCD6B2;
-  --panel-1:#D8E9CE; --panel-2:#BAD3AE;
-  --slot-1:#BED6B4; --slot-2:#A2BD97;
-  --cell-1:#CDE1C3; --cell-2:#B4CEA9;
-  --ink:#1A120C; --ink-soft:#24312A; --ink-muted:#2A3B31; --ink-faint:#34473C; --note:#293C32;
-  --gold:#A9843C; --gold-hi:#EBD79A; --gold-dim:#7A5C22; --gold-line:#8A6B2C;
-  --brass:#4A3309; --brass-light:#C9A14F; --brass-wash:rgba(85,59,11,.14); --brass-edge:rgba(122,94,36,.6);
-  --rule:rgba(26,18,12,.26); --row-rule:rgba(122,94,36,.45);
-  --edge-12:rgba(26,18,12,.18); --edge-16:rgba(26,18,12,.24); --edge-22:rgba(26,18,12,.3);
-  --track:rgba(26,18,12,.24); --outline:#CDE1C3; --hover:rgba(255,255,255,.14);
-  --hi:rgba(255,255,255,.34); --lo:rgba(0,0,0,.3); --badge-bg:rgba(242,249,244,.92);
-  --dash:rgba(26,18,12,.38); --ph-1:#D8E9CE; --ph-2:#AECBA4;
-  --desk:#23271F; --pat-ink:#1A120C;
-  --c-hp:#8C1F1A; --c-hunger:#835112; --c-thirst:#154C7A; --c-warmth:#A03A13; --alert:#7B1210;
-  --armor-straw:#7A5814; --armor-hide:#6B3D26; --armor-iron:#42545E; --armor-obsidian:#382F46;
+  /* ===== 配色 1 · 沙岩（默认）：C_SOIL #6A5138 / C_CLAY_D #4F4337 / C_STONE_W_D #564E43 一族，暖调低明度 ===== */
+  --g1:#4E4130; --g2:#473B2C; --g3:#3F3427; --glow:rgba(0,0,0,0);
+  --paper:#4B3F2F; --paper-2:#463A2B; --paper-3:#3E3325;
+  --panel-1:#4F4232; --panel-2:#463A2B; --panel-3:#3A3024;
+  --slot-1:#3A3124; --slot-2:#342C20;
+  --cell-1:#3C3325; --cell-2:#362E21;
+  --ink:#EDE7DA; --ink-soft:#D5CCBB; --ink-muted:#C6BDAC; --ink-faint:#C2B9A7; --note:#CFC6B5;
+  --gold:#C8A44B; --gold-hi:#EAD79C; --gold-dim:#8E7038; --gold-line:#A98440;
+  --brass:#E8BB6C; --brass-light:#F2D69C; --brass-wash:rgba(232,187,108,.14); --brass-edge:rgba(232,187,108,.5);
+  --frame:#8F7336; --frame-line:#B08B45; --pat-ink:#C09A50;
+  --bevel:rgba(255,255,255,.09); --bevel-edge:rgba(0,0,0,.5); --slot-edge:rgba(0,0,0,.4);
+  --facet-1:rgba(255,255,255,.05); --facet-2:rgba(0,0,0,.18); --facet-glow:rgba(232,187,108,.10);
+  --rule:rgba(237,231,218,.14); --row-rule:rgba(200,164,75,.25);
+  --edge-12:rgba(0,0,0,.30); --edge-16:rgba(0,0,0,.38); --edge-22:rgba(0,0,0,.5);
+  --track:rgba(0,0,0,.36); --outline:#362E21; --hover:rgba(255,255,255,.06);
+  --hi:rgba(255,255,255,.10); --lo:rgba(0,0,0,.34); --badge-bg:#221C12;
+  --dash:rgba(237,231,218,.24); --ph-1:#4C4031; --ph-2:#3D3325;
+  --desk:#2A2418;
+  --c-hp:#E7817E; --c-hunger:#EEC478; --c-thirst:#86BFEA; --c-warmth:#F3A385; --alert:#F07E77;
+  --armor-straw:#C9B27A; --armor-hide:#C09071; --armor-iron:#94A6B4; --armor-obsidian:#938FB4;
 }
-[data-theme="jade"]{             /* ===== 配色 2 · 青玉：玉青 → 灰绿，字墨绿 ===== */
-  --g1:#C8E0E2; --g2:#AECFD2; --g3:#93B5B9; --glow:rgba(52,104,112,.45);
-  --paper:#AECFD2; --paper-2:#D2E6E8; --paper-3:#BBD7DA;
-  --panel-1:#D8EAEC; --panel-2:#BCD9DB;
-  --slot-1:#C0DADB; --slot-2:#A5C6C8;
-  --cell-1:#CDE3E5; --cell-2:#B3D2D5;
-  --ink:#0F231F; --ink-soft:#1C332F; --ink-muted:#28443F; --ink-faint:#34524C; --note:#223C37;
-  --gold:#B9CBCE; --gold-hi:#F4FBFB; --gold-dim:#7E9699; --gold-line:#93A9AC;
-  --brass:#1C3B36; --brass-light:#CFE4DF; --brass-wash:rgba(28,59,54,.14); --brass-edge:rgba(107,136,133,.65);
-  --rule:rgba(15,35,31,.26); --row-rule:rgba(107,136,133,.5);
-  --edge-12:rgba(15,35,31,.18); --edge-16:rgba(15,35,31,.24); --edge-22:rgba(15,35,31,.3);
-  --track:rgba(15,35,31,.24); --outline:#CDE3E5; --hover:rgba(255,255,255,.16);
-  --hi:rgba(255,255,255,.4); --lo:rgba(0,20,18,.3); --badge-bg:rgba(240,250,248,.92);
-  --dash:rgba(15,35,31,.38); --ph-1:#D8EAEC; --ph-2:#AECFD2;
-  --desk:#1E2523; --pat-ink:#0F231F;
-  --c-hp:#8A1E1C; --c-hunger:#7B5712; --c-thirst:#14496F; --c-warmth:#973A16; --alert:#781210;
-  --armor-straw:#77642F; --armor-hide:#6A4231; --armor-iron:#3F5560; --armor-obsidian:#363A4C;
+[data-theme="moss"]{             /* ===== 配色 2 · 苔原：C_LICHEN #767C61 / C_LICHEN_D #5A6049 / C_LEAF_D #27463A 一族 ===== */
+  --g1:#414B37; --g2:#3A4430; --g3:#333C2A; --glow:rgba(0,0,0,0);
+  --paper:#3E4734; --paper-2:#3A4230; --paper-3:#333C2A;
+  --panel-1:#424C38; --panel-2:#394330; --panel-3:#2F3827;
+  --slot-1:#2F3726; --slot-2:#2A3121;
+  --cell-1:#303926; --cell-2:#2B3322;
+  --ink:#EDE7DA; --ink-soft:#D5CCBB; --ink-muted:#C6BDAC; --ink-faint:#C2B9A7; --note:#CFC6B5;
+  --gold:#C8A44B; --gold-hi:#EAD79C; --gold-dim:#8A7136; --gold-line:#A98440;
+  --brass:#E8BB6C; --brass-light:#F2D69C; --brass-wash:rgba(232,187,108,.13); --brass-edge:rgba(232,187,108,.46);
+  --frame:#857A3C; --frame-line:#A9924A; --pat-ink:#B49B52;
+  --bevel:rgba(255,255,255,.09); --bevel-edge:rgba(0,0,0,.5); --slot-edge:rgba(0,0,0,.42);
+  --facet-1:rgba(255,255,255,.05); --facet-2:rgba(0,0,0,.2); --facet-glow:rgba(232,187,108,.09);
+  --rule:rgba(237,231,218,.13); --row-rule:rgba(200,164,75,.24);
+  --edge-12:rgba(0,0,0,.32); --edge-16:rgba(0,0,0,.4); --edge-22:rgba(0,0,0,.52);
+  --track:rgba(0,0,0,.38); --outline:#2B3322; --hover:rgba(255,255,255,.06);
+  --hi:rgba(255,255,255,.10); --lo:rgba(0,0,0,.36); --badge-bg:#1D2118;
+  --dash:rgba(237,231,218,.22); --ph-1:#3F4835; --ph-2:#333C2A;
+  --desk:#232A1D;
+  --c-hp:#E7817E; --c-hunger:#EEC478; --c-thirst:#86BFEA; --c-warmth:#F3A385; --alert:#F07E77;
+  --armor-straw:#C9B27A; --armor-hide:#C09071; --armor-iron:#94A6B4; --armor-obsidian:#938FB4;
 }
-[data-theme="vermilion"]{        /* ===== 配色 3 · 朱漆：漆红 → 暗赭，浅米字（深底浅字，非纯黑） ===== */
-  --g1:#74321F; --g2:#5E2718; --g3:#4B1E14; --glow:rgba(224,150,80,.32);
-  --paper:#632A1A; --paper-2:#542013; --paper-3:#5E2517;
-  --panel-1:#5E2416; --panel-2:#48190E;
-  --slot-1:#54200F; --slot-2:#44180B;
-  --cell-1:#7E5236; --cell-2:#663F28;
-  --ink:#F6E7CB; --ink-soft:#E7D0AC; --ink-muted:#D6BA93; --ink-faint:#C9AB83; --note:#DFC7A2;
-  --gold:#C79A4E; --gold-hi:#F6E3AF; --gold-dim:#8A6428; --gold-line:#B4863B;
-  --brass:#EBCB8E; --brass-light:#F6E3AF; --brass-wash:rgba(235,203,142,.14); --brass-edge:rgba(199,154,78,.6);
-  --rule:rgba(246,231,203,.2); --row-rule:rgba(199,154,78,.45);
-  --edge-12:rgba(0,0,0,.35); --edge-16:rgba(0,0,0,.42); --edge-22:rgba(0,0,0,.5);
-  --track:rgba(0,0,0,.36); --outline:#5E2517; --hover:rgba(255,220,160,.12);
-  --hi:rgba(255,214,160,.26); --lo:rgba(0,0,0,.45); --badge-bg:rgba(28,11,6,.86);
-  --dash:rgba(246,231,203,.36); --ph-1:#5E2416; --ph-2:#3C1408;
-  --desk:#1A0F0A; --pat-ink:#F2DCA4;
-  --c-hp:#FF8E7D; --c-hunger:#F2BC66; --c-thirst:#84C8F2; --c-warmth:#FFA06B; --alert:#FF8271;
-  --armor-straw:#E2C078; --armor-hide:#D29268; --armor-iron:#AFC2CC; --armor-obsidian:#A697C0;
+[data-theme="stone"]{            /* ===== 配色 3 · 岩灰：C_STONE #767585 / C_STONE_D #4E4E5C / C_STONE_W #887358 一族 ===== */
+  --g1:#45454F; --g2:#3E3E48; --g3:#373741; --glow:rgba(0,0,0,0);
+  --paper:#41414B; --paper-2:#3D3D47; --paper-3:#363640;
+  --panel-1:#464650; --panel-2:#3D3D47; --panel-3:#33333C;
+  --slot-1:#32323C; --slot-2:#2C2C36;
+  --cell-1:#33333D; --cell-2:#2E2E38;
+  --ink:#EDE7DA; --ink-soft:#D5CCBB; --ink-muted:#C6BDAC; --ink-faint:#C2B9A7; --note:#CFC6B5;
+  --gold:#C8A44B; --gold-hi:#EAD79C; --gold-dim:#8A7040; --gold-line:#A98440;
+  --brass:#E8BB6C; --brass-light:#F2D69C; --brass-wash:rgba(232,187,108,.13); --brass-edge:rgba(232,187,108,.48);
+  --frame:#8A7F53; --frame-line:#AA9A62; --pat-ink:#BCA75E;
+  --bevel:rgba(255,255,255,.09); --bevel-edge:rgba(0,0,0,.5); --slot-edge:rgba(0,0,0,.42);
+  --facet-1:rgba(255,255,255,.05); --facet-2:rgba(0,0,0,.18); --facet-glow:rgba(232,187,108,.08);
+  --rule:rgba(237,231,218,.13); --row-rule:rgba(200,164,75,.24);
+  --edge-12:rgba(0,0,0,.30); --edge-16:rgba(0,0,0,.38); --edge-22:rgba(0,0,0,.5);
+  --track:rgba(0,0,0,.36); --outline:#2E2E38; --hover:rgba(255,255,255,.06);
+  --hi:rgba(255,255,255,.10); --lo:rgba(0,0,0,.34); --badge-bg:#1E1E26;
+  --dash:rgba(237,231,218,.22); --ph-1:#43434D; --ph-2:#373741;
+  --desk:#24242C;
+  --c-hp:#E7817E; --c-hunger:#EEC478; --c-thirst:#86BFEA; --c-warmth:#F3A385; --alert:#F07E77;
+  --armor-straw:#C9B27A; --armor-hide:#C09071; --armor-iron:#94A6B4; --armor-obsidian:#938FB4;
 }
 *{box-sizing:border-box;}
 html,body{margin:0;height:100%;background:var(--desk);}
@@ -224,84 +237,105 @@ body{font-family:var(--font-ui);color:var(--ink);line-height:1.34;overflow:hidde
 .flash{left:24px;top:698px;width:640px;font-size:var(--fs-tiny);color:var(--brass);}
 
 /* ===========================================================================
- * 装饰系统（三层纹样 + 浮雕框 + 凹刻槽位）
- *   · 平铺地纹：SVG <pattern>，回纹 28px / 云雷 40px / 缠枝 72×48
- *   · 多段花角：三层曲线 + 卷叶 + 圆点菱形，四角镜像对称（1240×720 一张 SVG）
- *   · 凹凸描金框：外金线 + 内高光 + 内暗线 + 底部内阴影
- *   · 分隔线：花结纹样线（120px 一个循环），不是一条直线
- *   所有装饰 pointer-events:none，不占盒子、不改坐标与点击区域
+ * 低多边形装饰系统（直角几何 / 平色阶 / 硬边）
+ *   切角：面板 45° 斜切 16px（clip-path 八角）；槽位用 45° 斜面三角（不裁剪点击区）
+ *   边框：2px 铜线 + 内侧 3px/11px 阶梯刻线；角部 2–3 个三角面拼高光
+ *   分隔线：菱形串 28px 一循环；页头带三角齿 16px；栏间菱形串 20×24
+ *   体积：受光面 / 侧面 / 暗面 三段平色，硬停，无连续渐变、无金属光、无羽化阴影
+ *   全部 pointer-events:none，不占盒子、不改坐标与点击区域
  * =========================================================================*/
+.stage{background:
+  linear-gradient(158deg,transparent 0 62%,rgba(0,0,0,.10) 62%),
+  linear-gradient(180deg,var(--g1) 0 46%,var(--g2) 46% 78%,var(--g3) 78% 100%);}
+.grain::after{display:none;}
+.stage::before{left:0;top:0;width:100%;height:2px;background:var(--frame);}
+
+/* 页框：八角 2px 铜线 + 四角阶梯刻度 + 45° 折线 + 菱形（1240×720 一张 SVG 四角镜像） */
 .deco{position:absolute;inset:0;pointer-events:none;z-index:0;}
-/* 四角花角：整张 SVG 一次铺满舞台，四角由同一组图形镜像得到 */
 .deco::before{content:"";position:absolute;inset:0;pointer-events:none;
-  background-color:var(--gold-line);opacity:.9;
+  background-color:var(--frame);opacity:.85;
   -webkit-mask-image:var(--corner);-webkit-mask-size:100% 100%;-webkit-mask-repeat:no-repeat;
   mask-image:var(--corner);mask-size:100% 100%;mask-repeat:no-repeat;}
-/* 凹凸描金外框：2px 金线 + 1px 高光 + 内暗线 + 外投影 */
-.deco::after{content:"";position:absolute;inset:4px;pointer-events:none;
-  border:2px solid var(--gold);
-  box-shadow:inset 0 0 0 1px var(--gold-hi),inset 0 0 0 3px rgba(0,0,0,.2),
-             0 0 0 1px rgba(0,0,0,.38),0 2px 8px rgba(0,0,0,.28);}
-.stage::before{height:3px;background:linear-gradient(90deg,transparent,var(--gold) 14%,var(--gold-hi) 50%,var(--gold) 86%,transparent);}
 
-/* ---- 页头地纹带：回纹 28px 平铺（x356–676 / y64–96，压在人物框上方留白） ---- */
-.hband{left:356px;top:64px;width:320px;height:34px;pointer-events:none;
-  border-top:1px solid var(--gold-dim);border-bottom:1px solid var(--gold-dim);
-  box-shadow:inset 0 1px 0 var(--hi),inset 0 -2px 5px var(--lo);}
-.hband::before{content:"";position:absolute;inset:1px 2px;pointer-events:none;
-  background-color:var(--pat-ink);opacity:.62;
-  -webkit-mask-image:var(--pat-cloud);-webkit-mask-size:32px 32px;-webkit-mask-repeat:repeat;
-  mask-image:var(--pat-cloud);mask-size:32px 32px;mask-repeat:repeat;}
+/* 面板：八角切角 + 2px 铜框 + 阶梯刻线 + 三段平色 + 角部三角面 */
+.detail,.charph{background:var(--frame);border:0;border-radius:0;box-shadow:none;
+  clip-path:polygon(16px 0,calc(100% - 16px) 0,100% 16px,100% calc(100% - 16px),calc(100% - 16px) 100%,16px 100%,0 calc(100% - 16px),0 16px);}
+.detail::before,.charph::before{content:"";position:absolute;inset:2px;pointer-events:none;
+  clip-path:polygon(15px 0,calc(100% - 15px) 0,100% 15px,100% calc(100% - 15px),calc(100% - 15px) 100%,15px 100%,0 calc(100% - 15px),0 15px);
+  background:
+    repeating-linear-gradient(90deg,var(--frame-line) 0 3px,transparent 3px 11px) top left/100% 1px no-repeat,
+    repeating-linear-gradient(90deg,var(--frame-line) 0 3px,transparent 3px 11px) bottom left/100% 1px no-repeat,
+    repeating-linear-gradient(180deg,var(--frame-line) 0 3px,transparent 3px 11px) top left/1px 100% no-repeat,
+    repeating-linear-gradient(180deg,var(--frame-line) 0 3px,transparent 3px 11px) top right/1px 100% no-repeat,
+    linear-gradient(135deg,var(--facet-1) 0 50%,transparent 50%) left top/56px 56px no-repeat,
+    linear-gradient(225deg,var(--facet-2) 0 50%,transparent 50%) right bottom/56px 56px no-repeat,
+    linear-gradient(180deg,var(--panel-1) 0 34px,var(--panel-2) 34px calc(100% - 26px),var(--panel-3) calc(100% - 26px));}
 
-/* ---- 栏间留白：缠枝卷草 72×48 竖条（x678–716 / y96–396） ---- */
-.grid::before{content:"";position:absolute;left:-42px;top:-40px;width:38px;height:300px;
-  pointer-events:none;background-color:var(--pat-ink);opacity:.26;
-  border-left:1px solid var(--gold-dim);border-right:1px solid var(--gold-dim);
-  -webkit-mask-image:var(--pat-vine);-webkit-mask-size:36px 40px;-webkit-mask-repeat:repeat;
-  mask-image:var(--pat-vine);mask-size:36px 40px;mask-repeat:repeat;}
-
-/* ---- 人物框内底：云雷纹 40px 带（落在占位文字下方的留白，y≈478–508） ---- */
-.charph::after{content:"";position:absolute;left:118px;right:118px;bottom:14px;height:24px;
-  pointer-events:none;background-color:var(--pat-ink);opacity:.34;
-  -webkit-mask-image:var(--pat-hui);-webkit-mask-size:24px 24px;-webkit-mask-repeat:repeat;
-  mask-image:var(--pat-hui);mask-size:24px 24px;mask-repeat:repeat;}
-
-/* ---- 面板：嵌进去的牌匾（顶面高光 + 底部内阴影 + 内嵌细线 + 描金边） ---- */
-.detail,.charph{
-  background:linear-gradient(180deg,var(--panel-1) 0%,var(--panel-2) 100%);
-  border:1px solid var(--gold-dim);
-  box-shadow:inset 0 0 0 1px var(--hi),inset 0 2px 0 var(--gold-hi),inset 0 -14px 22px var(--lo),
-             inset 0 0 0 4px rgba(0,0,0,.12),0 0 0 1px rgba(0,0,0,.45),0 6px 18px rgba(0,0,0,.28);}
-.charph{background:
-  radial-gradient(circle at 50% 40%,var(--ph-1) 0%,var(--ph-2) 100%);}
-
-.charph::before{content:"";position:absolute;inset:3px;pointer-events:none;
-  background-color:var(--gold);opacity:.8;
+/* 人物框：四角三层 45° 折线 + 台阶刻度（画在框内留白，不压字） */
+.charph::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background-color:var(--frame);opacity:.8;
   -webkit-mask-image:var(--corner-lg);-webkit-mask-size:100% 100%;-webkit-mask-repeat:no-repeat;
   mask-image:var(--corner-lg);mask-size:100% 100%;mask-repeat:no-repeat;}
 
-/* ---- 槽位：凹刻（上暗下亮的斜面 + 内阴影） ---- */
-.eq-row{background:linear-gradient(180deg,var(--slot-1),var(--slot-2));
-  box-shadow:inset 0 3px 7px var(--lo),inset 0 -1px 0 var(--hi);}
-.eq-row:hover{background:linear-gradient(180deg,var(--slot-1),var(--slot-2));filter:brightness(1.06);}
-.eq-row.on{background:linear-gradient(180deg,var(--slot-1),var(--slot-2));box-shadow:inset 2px 0 0 var(--gold),inset 0 2px 5px var(--lo);}
-.cell{background:linear-gradient(180deg,var(--cell-1),var(--cell-2));
-  box-shadow:inset 0 3px 6px var(--lo),inset 0 -1px 0 var(--hi);}
-.hb{background:linear-gradient(180deg,var(--slot-1),var(--slot-2));
-  box-shadow:inset 0 2px 5px var(--lo),inset 0 -1px 0 var(--hi);}
-.hb.off{background:linear-gradient(180deg,var(--slot-2),var(--slot-1));}
-.hb.on{box-shadow:inset 0 0 0 2px var(--gold),inset 0 2px 5px var(--lo);border-color:var(--gold);}
+/* 槽位：斜切内凹（左上 45° 斜面 + 受光窄带 + 暗面底），不做 clip，点击区不变 */
+.eq-row{border:0;border-radius:0;
+  background:
+    linear-gradient(135deg,var(--bevel) 0 calc(50% - .5px),var(--bevel-edge) calc(50% - .5px) calc(50% + .5px),transparent calc(50% + .5px)) left top/14px 14px no-repeat,
+    linear-gradient(45deg,var(--bevel) 0 calc(50% - .5px),var(--bevel-edge) calc(50% - .5px) calc(50% + .5px),transparent calc(50% + .5px)) left bottom/14px 14px no-repeat,
+    linear-gradient(180deg,var(--slot-1) 0 13px,var(--slot-2) 13px calc(100% - 1px),var(--slot-edge) calc(100% - 1px));
+  box-shadow:none;}
+.eq-row:hover{filter:brightness(1.07);}
+.eq-row.on{box-shadow:inset 2px 0 0 var(--brass);
+  background:
+    linear-gradient(var(--brass-wash),var(--brass-wash)),
+    linear-gradient(135deg,var(--bevel) 0 calc(50% - .5px),var(--bevel-edge) calc(50% - .5px) calc(50% + .5px),transparent calc(50% + .5px)) left top/14px 14px no-repeat,
+    linear-gradient(45deg,var(--bevel) 0 calc(50% - .5px),var(--bevel-edge) calc(50% - .5px) calc(50% + .5px),transparent calc(50% + .5px)) left bottom/14px 14px no-repeat,
+    linear-gradient(180deg,var(--slot-1) 0 13px,var(--slot-2) 13px calc(100% - 1px),var(--slot-edge) calc(100% - 1px));}
 
-/* ---- 分隔线：花结纹样线（120px 一循环），不是一条直线 ---- */
-.rule.orn{height:12px;margin-top:-5px;background:var(--gold-line);
-  -webkit-mask-image:var(--knot);-webkit-mask-size:120px 12px;-webkit-mask-repeat:repeat-x;
-  mask-image:var(--knot);mask-size:120px 12px;mask-repeat:repeat-x;opacity:1;}
+.cell{background:
+  linear-gradient(135deg,var(--bevel) 0 calc(50% - .5px),var(--bevel-edge) calc(50% - .5px) calc(50% + .5px),transparent calc(50% + .5px)) left top/12px 12px no-repeat,
+  linear-gradient(180deg,var(--cell-1) 0 12px,var(--cell-2) 12px);
+  box-shadow:none;border:1px solid var(--edge-16);border-radius:0;}
+.cell .glow{background:linear-gradient(225deg,var(--facet-glow) 0 50%,transparent 50%);mix-blend-mode:normal;}
 
-/* ---- 小件 token 化 ---- */
-.cell .bd{background:var(--badge-bg);}
+.hb{background:
+  linear-gradient(135deg,var(--bevel) 0 calc(50% - .5px),var(--bevel-edge) calc(50% - .5px) calc(50% + .5px),transparent calc(50% + .5px)) left top/12px 12px no-repeat,
+  linear-gradient(180deg,var(--slot-1) 0 11px,var(--slot-2) 11px);
+  box-shadow:none;border-radius:0;}
+.hb.off{background:
+  linear-gradient(135deg,var(--bevel) 0 calc(50% - .5px),var(--bevel-edge) calc(50% - .5px) calc(50% + .5px),transparent calc(50% + .5px)) left top/12px 12px no-repeat,
+  linear-gradient(180deg,var(--slot-2) 0 11px,var(--slot-1) 11px);}
+.hb.on{border-color:var(--brass);box-shadow:inset 0 0 0 2px var(--brass);}
+
+/* 页头地纹带：三角齿 16px 平铺（x356–676 / y64–98，人物框上方留白） */
+.hband{left:356px;top:64px;width:320px;height:34px;pointer-events:none;
+  border-top:1px solid var(--frame-line);border-bottom:1px solid var(--frame-line);box-shadow:none;}
+.hband::before{content:"";position:absolute;inset:2px 4px;pointer-events:none;
+  background-color:var(--pat-ink);opacity:.55;
+  -webkit-mask-image:var(--pat-teeth);-webkit-mask-size:16px 12px;-webkit-mask-repeat:repeat;
+  mask-image:var(--pat-teeth);mask-size:16px 12px;mask-repeat:repeat;}
+
+/* 栏间留白：菱形串 20×24 竖条（x678–716 / y96–396） */
+.grid::before{content:"";position:absolute;left:-42px;top:-40px;width:38px;height:300px;
+  pointer-events:none;background-color:var(--pat-ink);opacity:.3;
+  border-left:1px solid var(--frame-line);border-right:1px solid var(--frame-line);
+  -webkit-mask-image:var(--pat-dia);-webkit-mask-size:20px 24px;-webkit-mask-repeat:repeat;
+  mask-image:var(--pat-dia);mask-size:20px 24px;mask-repeat:repeat;}
+
+/* 分隔线：菱形串 28px 一循环，不是一条直线 */
+.rule.orn{height:10px;margin-top:-4px;background:var(--frame-line);opacity:.9;
+  -webkit-mask-image:var(--rule-dia);-webkit-mask-size:28px 10px;-webkit-mask-repeat:repeat-x;
+  mask-image:var(--rule-dia);mask-size:28px 10px;mask-repeat:repeat-x;}
+
+/* 小件直角化 */
+.cell .bd{background:var(--badge-bg);border:1px solid var(--tier);border-radius:0;color:var(--tier);}
 .pack .base{background:var(--slot-2);}
-.d-btn{box-shadow:inset 0 1px 0 var(--hi),inset 0 -2px 4px var(--lo);}
-.chip.on{box-shadow:inset 0 -2px 0 var(--gold),inset 0 1px 0 var(--hi);}
+.pack .trk{border-radius:0;}
+.d-btn{border-radius:0;box-shadow:none;}
+.pip{border-radius:0;}
+.card{border-radius:0;}
+.d-bar-trk,.d-bar-trk .fill{border-radius:0;}
+.chip.on{box-shadow:inset 0 -2px 0 var(--brass);}
 </style>
 </head>
 <body>
@@ -638,8 +672,8 @@ function renderSlotDetail(d,slot){
 P.fit($("#device"),1280,720);
 window.addEventListener("resize",()=>P.fit($("#device"),1280,720));
 const qs=new URLSearchParams(location.search);
-/* 配色：?theme=patina|jade|vermilion，缺省 patina（铜锈） */
-const THEMES=["patina","jade","vermilion"];
+/* 配色：?theme=sand|moss|stone，缺省 sand（沙岩） */
+const THEMES=["sand","moss","stone"];
 const th=qs.get("theme"),root=document.documentElement;
 if(THEMES.includes(th))root.dataset.theme=th;
 if(qs.get("slot"))P.state.selectedSlot=qs.get("slot");
