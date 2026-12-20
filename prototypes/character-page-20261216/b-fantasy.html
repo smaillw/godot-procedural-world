@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="rosewood">
 <head>
 <meta charset="utf-8">
 <title>B 玄幻 RPG（定稿）· 左属性/装备 · 中人物 · 右背包+候选 · 1240×720</title>
@@ -26,10 +26,46 @@
   --win-w:1280px; --win-h:720px; --stage-w:1240px; --stage-h:720px;
   /* 快捷栏（HOTBAR_* 口径：9 格，序号 1–9） */
   --hb-slot:44px; --hb-gap:6px; --hb-x0:748px; --hb-y:26px; --hb-icon:32px;
+  --row-rule:var(--rule);
+  --desk:#3F3C36; --dash:rgba(37,30,21,.45); --ph-1:#F9F4E7; --ph-2:#E0D5BD;
   --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='192' height='192'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='192' height='192' filter='url(%23n)'/%3E%3C/svg%3E");
 }
+/* ===========================================================================
+ * 三套配色：只换 token 与装饰层。骨架坐标、字号、信息块全部沿用上面的定义。
+ * 文字对比度（对 --paper）：正文 11.4–12.1、次级 8.0–8.6、次要 4.8–5.4、强调 4.9–5.7
+ * =========================================================================*/
+[data-theme="copper"]{            /* 1 暖铜羊皮 */
+  --paper:#E8DCBF; --paper-2:#F2E9D2; --paper-3:#DCCBA8;
+  --ink:#2B1D10; --ink-soft:#4A3320; --ink-muted:#6B5136; --ink-faint:#755B39; --note:#5C4630;
+  --rule:rgba(43,29,16,.18); --edge-12:rgba(43,29,16,.14); --edge-16:rgba(43,29,16,.18); --edge-22:rgba(43,29,16,.24);
+  --brass:#845112; --brass-light:#C08A3C; --brass-wash:rgba(132,81,18,.12); --brass-edge:rgba(132,81,18,.42);
+  --track:rgba(43,29,16,.18); --outline:rgba(242,233,210,.9); --hover:rgba(43,29,16,.06);
+  --row-rule:rgba(132,81,18,.36);
+  --desk:#403A2E; --dash:rgba(43,29,16,.42); --ph-1:#F5EDD8; --ph-2:#DFCEAC;
+  --armor-straw:#9A6A1F; --armor-hide:#8A5233; --armor-iron:#5F6A72; --armor-obsidian:#4A3F52;
+}
+[data-theme="jade"]{              /* 2 青墨玉 */
+  --paper:#E4EAE7; --paper-2:#EFF4F2; --paper-3:#D2DCD8;
+  --ink:#1D2A2E; --ink-soft:#33474C; --ink-muted:#55686D; --ink-faint:#5F7276; --note:#465B60;
+  --rule:rgba(29,42,46,.18); --edge-12:rgba(29,42,46,.14); --edge-16:rgba(29,42,46,.18); --edge-22:rgba(29,42,46,.24);
+  --brass:#445E63; --brass-light:#8FA2A7; --brass-wash:rgba(68,94,99,.12); --brass-edge:rgba(68,94,99,.4);
+  --track:rgba(29,42,46,.18); --outline:rgba(239,244,242,.9); --hover:rgba(29,42,46,.06);
+  --row-rule:rgba(68,94,99,.3);
+  --desk:#31383A; --dash:rgba(29,42,46,.4); --ph-1:#F1F5F3; --ph-2:#D5DFDB;
+  --armor-straw:#8E7A3A; --armor-hide:#8A5C46; --armor-iron:#566B75; --armor-obsidian:#3E4652;
+}
+[data-theme="rosewood"]{          /* 3 暗红木金 */
+  --paper:#E4D2B6; --paper-2:#EEE0C8; --paper-3:#CFB998;
+  --ink:#33201A; --ink-soft:#513229; --ink-muted:#71503E; --ink-faint:#77573F; --note:#5E3D2C;
+  --rule:rgba(51,32,26,.2); --edge-12:rgba(51,32,26,.15); --edge-16:rgba(51,32,26,.19); --edge-22:rgba(51,32,26,.25);
+  --brass:#7A500C; --brass-light:#C9A14F; --brass-wash:rgba(122,80,12,.12); --brass-edge:rgba(122,80,12,.45);
+  --track:rgba(51,32,26,.2); --outline:rgba(238,224,200,.9); --hover:rgba(51,32,26,.06);
+  --row-rule:rgba(169,124,42,.48);
+  --desk:#3B3128; --dash:rgba(51,32,26,.45); --ph-1:#F4E7D0; --ph-2:#DFC9A8;
+  --armor-straw:#A9761F; --armor-hide:#8A5233; --armor-iron:#5F6A72; --armor-obsidian:#4A3F52;
+}
 *{box-sizing:border-box;}
-html,body{margin:0;height:100%;background:#3F3C36;}
+html,body{margin:0;height:100%;background:var(--desk);}
 body{font-family:var(--font-ui);color:var(--ink);line-height:1.34;overflow:hidden;-webkit-font-smoothing:antialiased;}
 .viewport{position:fixed;inset:0;overflow:hidden;}
 .device{position:absolute;left:50%;top:50%;width:var(--win-w);height:var(--win-h);
@@ -82,8 +118,8 @@ body{font-family:var(--font-ui);color:var(--ink);line-height:1.34;overflow:hidde
 
 /* ---------- 中栏 ---------- */
 .charph{left:356px;top:120px;width:320px;height:400px;
-  background:radial-gradient(circle at 50% 40%,#F9F4E7 0%,#E0D5BD 100%);border:1px solid var(--edge-16);}
-.ph-dash{position:absolute;inset:0;border:1px dashed rgba(37,30,21,.45);}
+  background:radial-gradient(circle at 50% 40%,var(--ph-1) 0%,var(--ph-2) 100%);border:1px solid var(--edge-16);}
+.ph-dash{position:absolute;inset:0;border:1px dashed var(--dash);}
 .ph-axis-v{position:absolute;left:50%;top:0;height:100%;border-left:1px dashed var(--brass-edge);}
 .ph-axis-h{position:absolute;left:0;top:50%;width:100%;border-top:1px dashed var(--brass-edge);}
 .ph-tag{position:absolute;left:0;top:12px;width:100%;text-align:center;font-size:var(--fs-tiny);color:var(--ink-muted);}
@@ -163,12 +199,73 @@ body{font-family:var(--font-ui);color:var(--ink);line-height:1.34;overflow:hidde
 
 /* ---------- 底部操作反馈 ---------- */
 .flash{left:24px;top:698px;width:640px;font-size:var(--fs-tiny);color:var(--brass);}
+
+/* ===========================================================================
+ * 装饰层：全部 CSS / SVG，pointer-events:none
+ *   位置只在边框、分隔线、角部、页头与面板留白，压不到文字/图标
+ *   不加任何盒子尺寸，控件坐标与点击区域不变
+ * =========================================================================*/
+.deco{position:absolute;inset:0;pointer-events:none;z-index:0;}
+.deco i{position:absolute;display:none;width:16px;height:16px;pointer-events:none;}
+.deco .tl{left:6px;top:6px;border-left:1px solid var(--brass-edge);border-top:1px solid var(--brass-edge);}
+.deco .tr{right:6px;top:6px;border-right:1px solid var(--brass-edge);border-top:1px solid var(--brass-edge);}
+.deco .bl{left:6px;bottom:4px;border-left:1px solid var(--brass-edge);border-bottom:1px solid var(--brass-edge);}
+.deco .br{right:6px;bottom:4px;border-right:1px solid var(--brass-edge);border-bottom:1px solid var(--brass-edge);}
+[data-theme="copper"] .deco i,[data-theme="rosewood"] .deco i{display:block;}
+
+/* 装备行之间的细线：只换颜色 */
+[data-theme] .eq-row{border-bottom-color:var(--row-rule);}
+
+/* ---- 1 暖铜羊皮：人物框四角角花 + 标题侧卷草 + 详情标题下卷草分隔 ---- */
+[data-theme="copper"] .charph::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 400'%3E%3Cg fill='none' stroke='%23845112' stroke-width='1.3' stroke-linecap='round'%3E%3Cpath d='M10 46C10 24 24 10 46 10M10 33C10 19 19 10 33 10M46 10c9 0 14 3 19 8'/%3E%3Cpath d='M310 46C310 24 296 10 274 10M310 33C310 19 301 10 287 10M274 10c-9 0-14 3-19 8'/%3E%3Cpath d='M10 354C10 376 24 390 46 390M10 367C10 381 19 390 33 390M46 390c9 0 14-3 19-8'/%3E%3Cpath d='M310 354C310 376 296 390 274 390M310 367C310 381 301 390 287 390M274 390c-9 0-14-3-19-8'/%3E%3C/g%3E%3C/svg%3E")
+  no-repeat center/100% 100%;opacity:.55;}
+[data-theme="copper"] .h-title::after{content:"";position:absolute;left:134px;top:1px;width:120px;height:18px;
+  pointer-events:none;opacity:.65;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='18' viewBox='0 0 120 18'%3E%3Cg fill='none' stroke='%23845112' stroke-width='1.1' stroke-linecap='round'%3E%3Cpath d='M2 9h40M78 9h40'/%3E%3Cpath d='M54 9c0-5-8-5-8 0s8 5 8 0'/%3E%3Cpath d='M66 9c0 5 8 5 8 0s-8-5-8 0'/%3E%3Ccircle cx='60' cy='9' r='1.4'/%3E%3C/g%3E%3C/svg%3E") no-repeat center/contain;}
+[data-theme="copper"] .d-head-rule{background:transparent;}
+[data-theme="copper"] .detail::before{content:"";position:absolute;left:14px;top:58px;width:444px;height:8px;
+  pointer-events:none;opacity:.6;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='444' height='10' viewBox='0 0 444 10'%3E%3Cg fill='none' stroke='%23845112' stroke-width='1' stroke-linecap='round'%3E%3Cpath d='M0 5h186M258 5h186'/%3E%3Cpath d='M200 5c0-4-6-4-6 0s6 4 6 0'/%3E%3Cpath d='M244 5c0 4 6 4 6 0s-6-4-6 0'/%3E%3Cpath d='M222 1.6l3.6 3.4-3.6 3.4-3.6-3.4z'/%3E%3C/g%3E%3C/svg%3E") no-repeat center/100% 100%;}
+
+/* ---- 2 青墨玉：云雷纹平铺（页头/人物框上檐与两肋/栏间留白）+ 面板双线细框 ---- */
+[data-theme="jade"] .deco i{display:none;}
+[data-theme="jade"] .detail{box-shadow:inset 0 0 0 3px var(--paper-2),inset 0 0 0 4px var(--brass-edge);}
+[data-theme="jade"] .charph{box-shadow:inset 0 0 0 3px rgba(68,94,99,.14);}
+/* 两肋竖条：贴在人物框左右内边，避开居中的占位文字（默认不启用，避免三列竖纹压住画面） */
+[data-theme="jade"] .charph::before{content:none;}
+/* 上檐横条：落在人物框与页头之间的留白带（y 100–112），不压框内文字 */
+[data-theme="jade"] .charph::after{content:"";position:absolute;left:0;top:-20px;width:320px;height:12px;
+  pointer-events:none;opacity:.4;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M2 14V2h12v10H6V6h6' fill='none' stroke='%23445E63' stroke-width='1' stroke-linecap='square'/%3E%3C/svg%3E") 0 0/12px 12px repeat-x;}
+/* 栏间留白竖条：只占 x680–700，两侧面板都不覆盖 */
+[data-theme="jade"] .grid::before{content:"";position:absolute;left:-40px;top:4px;width:20px;height:252px;
+  pointer-events:none;opacity:.24;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M2 14V2h12v10H6V6h6' fill='none' stroke='%23445E63' stroke-width='1' stroke-linecap='square'/%3E%3C/svg%3E") 0 0/16px 16px repeat;}
+[data-theme="jade"] .h-title::after{content:"";position:absolute;left:134px;top:4px;width:120px;height:12px;
+  pointer-events:none;opacity:.45;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M2 14V2h12v10H6V6h6' fill='none' stroke='%23445E63' stroke-width='1' stroke-linecap='square'/%3E%3C/svg%3E") 0 0/12px 12px repeat-x;}
+
+/* ---- 3 暗红木金：页面金线细框 + 四角金角 + 人物框金角花 + 顶部暗红细带 ---- */
+[data-theme="rosewood"] .deco::before{content:"";position:absolute;inset:3px 3px 2px 3px;
+  border:2px solid var(--brass-edge);pointer-events:none;}
+[data-theme="rosewood"] .deco::after{content:"";position:absolute;left:3px;right:3px;top:5px;height:3px;
+  pointer-events:none;
+  background:linear-gradient(90deg,rgba(123,42,32,.10),rgba(123,42,32,.6),rgba(123,42,32,.10));}
+[data-theme="rosewood"] .card{border-color:rgba(122,80,12,.3);}
+[data-theme="rosewood"] .deco i{width:16px;height:16px;border-width:2px;}
+[data-theme="rosewood"] .charph::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.6;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 400'%3E%3Cg fill='none' stroke='%237F540E' stroke-width='1.2'%3E%3Cpath d='M8 40V8h32M8 26V8h18'/%3E%3Cpath d='M312 40V8h-32M312 26V8h-18'/%3E%3Cpath d='M8 360v32h32M8 374v18h18'/%3E%3Cpath d='M312 360v32h-32M312 374v18h-18'/%3E%3C/g%3E%3C/svg%3E")
+  no-repeat center/100% 100%;}
+[data-theme="rosewood"] .h-title::after{content:"";position:absolute;left:134px;top:6px;width:120px;height:8px;
+  pointer-events:none;opacity:.7;
+  background:linear-gradient(var(--brass-edge),var(--brass-edge)) 0 1px/120px 1px no-repeat,
+             linear-gradient(var(--brass-edge),var(--brass-edge)) 0 6px/120px 1px no-repeat;}
 </style>
 </head>
 <body>
 <div class="viewport">
   <div class="device" id="device">
     <div class="stage grain">
+      <div class="deco" aria-hidden="true"><i class="tl"></i><i class="tr"></i><i class="bl"></i><i class="br"></i></div>
 
       <div class="abs h-title">角色 · 背包</div>
       <div class="abs h-sub">B 定稿 · 左属性 / 中人物 / 右背包</div>
@@ -396,7 +493,7 @@ function renderDetail(){
       :"点左侧装备行看同类候选 · 点背包格看物品");
   mk("div","d d-title",d).textContent=title;
   mk("div","d d-sub",d).textContent=sub;
-  const r=mk("div","rule",d);
+  const r=mk("div","rule d-head-rule",d);
   r.style.left="14px";r.style.top="62px";r.style.width="444px";
   if(isSlot)return renderSlotDetail(d,P.state.selectedSlot);
   if(isItem)return renderItemDetail(d,P.state.selectedItem);
@@ -497,6 +594,11 @@ function renderSlotDetail(d,slot){
 P.fit($("#device"),1280,720);
 window.addEventListener("resize",()=>P.fit($("#device"),1280,720));
 const qs=new URLSearchParams(location.search);
+/* 配色：只换 token 与装饰层。?theme=copper|jade|rosewood，缺省 copper；paper 回到旧纸白 */
+const THEMES=["copper","jade","rosewood"];
+const th=qs.get("theme"),root=document.documentElement;
+if(th==="paper")root.removeAttribute("data-theme");
+else if(THEMES.includes(th))root.dataset.theme=th;
 if(qs.get("slot"))P.state.selectedSlot=qs.get("slot");
 if(qs.get("item"))P.state.selectedItem=qs.get("item");
 if(qs.get("filter"))P.state.filter=qs.get("filter");

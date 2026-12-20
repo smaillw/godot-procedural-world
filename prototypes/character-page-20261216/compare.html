@@ -26,6 +26,11 @@ body{font-family:var(--font-ui);color:var(--text);-webkit-font-smoothing:antiali
 .tab.on{background:var(--brass-wash);border-color:var(--brass);color:var(--brass);}
 .tab i{font-style:normal;color:var(--text-dim);margin-left:6px;font-size:var(--fs-tiny);}
 .tab.on i{color:var(--brass);}
+.themes{display:flex;gap:6px;margin-left:10px;padding-left:10px;border-left:1px solid #3A3026;}
+.tb{height:28px;padding:0 10px;font-family:inherit;font-size:var(--fs-tiny);cursor:pointer;
+  color:var(--text-dim);background:#241E18;border:1px solid #3E3327;border-radius:3px;}
+.tb:hover{color:var(--text);}
+.tb.on{color:var(--brass);border-color:var(--brass);background:var(--brass-wash);}
 .meta{margin-left:auto;font-size:var(--fs-tiny);color:#7E7060;text-align:right;line-height:18px;}
 .wrap{position:fixed;left:0;right:0;top:var(--bar-h);bottom:0;overflow:hidden;background:#0F0C0A;}
 .win{position:absolute;left:50%;top:50%;width:1280px;height:720px;
@@ -42,30 +47,38 @@ body{font-family:var(--font-ui);color:var(--text);-webkit-font-smoothing:antiali
     <button class="tab" data-page="index.html">纸色版<i>备选</i></button>
     <button class="tab" data-page="a-legend.html">A 传奇式<i>备选</i></button>
   </div>
+  <div class="themes" id="themes">
+    <button class="tb" data-theme="rosewood">暗红木金</button>
+    <button class="tb" data-theme="copper">暖铜羊皮</button>
+    <button class="tb" data-theme="jade">青墨玉</button>
+  </div>
   <div class="meta">
-    1 / 2 / 3 键切换 · 默认打开 B；纸色版与 A 只作对照备选<br>
-    等级 / 经验 / 法力为占位，不编数值
+    1 / 2 / 3 切页 · 配色只作用于 B
   </div>
 </div>
 <div class="wrap">
-  <div class="win" id="win"><iframe id="frame" src="b-fantasy.html" title="角色页原型"></iframe></div>
+  <div class="win" id="win"><iframe id="frame" src="b-fantasy.html?theme=rosewood" title="角色页原型"></iframe></div>
 </div>
 <script>
 "use strict";
 const PAGES=["b-fantasy.html","index.html","a-legend.html"];
+let theme="rosewood";
 const frame=document.getElementById("frame"),win=document.getElementById("win");
-const tabs=[...document.querySelectorAll(".tab")];
+const tabs=[...document.querySelectorAll(".tab")],tbs=[...document.querySelectorAll(".tb")];
 function fit(){
   const s=Math.min(window.innerWidth/1280,(window.innerHeight-60)/720);
   win.style.transform="translate(-50%,-50%) scale("+s+")";
 }
 window.addEventListener("resize",fit);fit();
-function show(page){
-  frame.src=page;
+function show(page,th){
+  if(th)theme=th;
+  frame.src=page==="b-fantasy.html"?page+"?theme="+theme:page;
   tabs.forEach(t=>t.classList.toggle("on",t.dataset.page===page));
+  tbs.forEach(t=>t.classList.toggle("on",t.dataset.theme===theme));
   if(location.hash.slice(1)!==page)history.replaceState(null,"","#"+page);
 }
 tabs.forEach(t=>t.addEventListener("click",()=>show(t.dataset.page)));
+tbs.forEach(t=>t.addEventListener("click",()=>show("b-fantasy.html",t.dataset.theme)));
 window.addEventListener("keydown",e=>{const i=["1","2","3"].indexOf(e.key);if(i>=0)show(PAGES[i]);});
 const start=location.hash.slice(1);
 if(PAGES.includes(start))show(start);else show(PAGES[0]);
