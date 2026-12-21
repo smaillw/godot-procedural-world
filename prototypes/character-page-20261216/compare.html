@@ -41,28 +41,33 @@ body{font-family:var(--font-ui);color:var(--text);-webkit-font-smoothing:antiali
 </head>
 <body>
 <div class="bar">
-  <div class="brand">角色页原型<span>B 玄幻定稿 · 同源数据 · 1240×720</span></div>
+  <div class="brand">角色页原型<span>B 玄幻定稿 · 群落随动配色 · 1240×720</span></div>
   <div class="tabs">
     <button class="tab" data-page="b-fantasy.html">B 玄幻 RPG<i>定稿</i></button>
     <button class="tab" data-page="index.html">纸色版<i>备选</i></button>
     <button class="tab" data-page="a-legend.html">A 传奇式<i>备选</i></button>
   </div>
   <div class="themes" id="themes">
-    <button class="tb" data-theme="sand">沙岩</button>
-    <button class="tb" data-theme="moss">苔原</button>
-    <button class="tb" data-theme="stone">岩灰</button>
+    <button class="tb" data-biome="lake">湖畔</button>
+    <button class="tb" data-biome="plain">草原</button>
+    <button class="tb" data-biome="forest">密林</button>
+    <button class="tb" data-biome="highland">高山</button>
+    <button class="tb" data-biome="snow">雪线</button>
+    <button class="tb" data-biome="desert">沙漠</button>
+    <button class="tb" data-biome="mine">矿区</button>
+    <a class="tb" href="palette-card.html" target="_blank" style="text-decoration:none;line-height:26px;">色卡</a>
   </div>
   <div class="meta">
     1 / 2 / 3 切页 · 配色只作用于 B
   </div>
 </div>
 <div class="wrap">
-  <div class="win" id="win"><iframe id="frame" src="b-fantasy.html?theme=sand" title="角色页原型"></iframe></div>
+  <div class="win" id="win"><iframe id="frame" src="b-fantasy.html?biome=plain" title="角色页原型"></iframe></div>
 </div>
 <script>
 "use strict";
 const PAGES=["b-fantasy.html","index.html","a-legend.html"];
-let theme="sand";
+let biome="plain";
 const frame=document.getElementById("frame"),win=document.getElementById("win");
 const tabs=[...document.querySelectorAll(".tab")],tbs=[...document.querySelectorAll(".tb")];
 function fit(){
@@ -70,15 +75,15 @@ function fit(){
   win.style.transform="translate(-50%,-50%) scale("+s+")";
 }
 window.addEventListener("resize",fit);fit();
-function show(page,th){
-  if(th)theme=th;
-  frame.src=page==="b-fantasy.html"?page+"?theme="+theme:page;
+function show(page,b){
+  if(b)biome=b;
+  frame.src=page==="b-fantasy.html"?page+"?biome="+biome:page;
   tabs.forEach(t=>t.classList.toggle("on",t.dataset.page===page));
-  tbs.forEach(t=>t.classList.toggle("on",t.dataset.theme===theme));
+  tbs.forEach(t=>t.classList.toggle("on",t.dataset.biome===biome));
   if(location.hash.slice(1)!==page)history.replaceState(null,"","#"+page);
 }
 tabs.forEach(t=>t.addEventListener("click",()=>show(t.dataset.page)));
-tbs.forEach(t=>t.addEventListener("click",()=>show("b-fantasy.html",t.dataset.theme)));
+tbs.forEach(t=>{if(t.dataset.biome)t.addEventListener("click",()=>show("b-fantasy.html",t.dataset.biome));});
 window.addEventListener("keydown",e=>{const i=["1","2","3"].indexOf(e.key);if(i>=0)show(PAGES[i]);});
 const start=location.hash.slice(1);
 if(PAGES.includes(start))show(start);else show(PAGES[0]);

@@ -13,9 +13,13 @@
  * 真值：character_page.gd / tools.gd（b8 七槽分支）/ bag_filter.gd / creature.gd
  * 等级、经验、法力游戏里没有 → 不出现，或只标占位。
  * ==========================================================================*/
+@property --bh{syntax:"<number>";inherits:true;initial-value:34.5;}
+@property --bs{syntax:"<number>";inherits:true;initial-value:0.235;}
 :root{
   /* ---- 结构 token（与配色无关，坐标/字号一律沿用） ---- */
-  --font-ui:"Noto Sans SC","Noto Sans CJK SC","Source Han Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+    --bh:34.5; --bs:0.235;
+  transition:--bh 360ms linear,--bs 360ms linear;
+--font-ui:"Noto Sans SC","Noto Sans CJK SC","Source Han Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
   --fs-tiny:13px; --fs-body:16px; --fs-emph:20px; --fs-num:36px;
   --win-w:1280px; --win-h:720px; --stage-w:1240px; --stage-h:720px;
   /* 快捷栏（HOTBAR_* 口径：9 格，序号 1–9） */
@@ -35,66 +39,48 @@
   /* 人物框：320×400 三层 45° 折线 + 台阶刻度 + 菱形 + 底部三角齿带，四角镜像 */
   --corner-lg:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 400'%3E%3Cdefs%3E%3Cg id='c' fill='none' stroke='%23000'%3E%3Cpath d='M34 128L128 34' stroke-width='2'/%3E%3Cpath d='M34 110L110 34' stroke-width='1'/%3E%3Cpath d='M34 92L92 34' stroke-width='1.5'/%3E%3Cpath d='M36 150h12M36 164h20M36 178h28' stroke-width='1'/%3E%3C/g%3E%3Cg id='d' fill='%23000'%3E%3Cpath d='M66 66l9 9-9 9-9-9z'/%3E%3Cpath d='M50 50l5 5-5 5-5-5z'/%3E%3C/g%3E%3C/defs%3E%3Cg%3E%3Cuse href='%23c'/%3E%3Cuse href='%23d'/%3E%3Cuse href='%23c' transform='translate(320,0) scale(-1,1)'/%3E%3Cuse href='%23d' transform='translate(320,0) scale(-1,1)'/%3E%3Cuse href='%23c' transform='translate(0,400) scale(1,-1)'/%3E%3Cuse href='%23d' transform='translate(0,400) scale(1,-1)'/%3E%3Cuse href='%23c' transform='translate(320,400) scale(-1,-1)'/%3E%3Cuse href='%23d' transform='translate(320,400) scale(-1,-1)'/%3E%3C/g%3E%3C/svg%3E");
 
-  /* ===== 配色 1 · 沙岩（默认）：C_SOIL #6A5138 / C_CLAY_D #4F4337 / C_STONE_W_D #564E43 一族，暖调低明度 ===== */
-  --g1:#4E4130; --g2:#473B2C; --g3:#3F3427; --glow:rgba(0,0,0,0);
-  --paper:#4B3F2F; --paper-2:#463A2B; --paper-3:#3E3325;
-  --panel-1:#4F4232; --panel-2:#463A2B; --panel-3:#3A3024;
-  --slot-1:#3A3124; --slot-2:#342C20;
-  --cell-1:#3C3325; --cell-2:#362E21;
+  /* ============================================================================
+   * 群落配色（算法派生，不是手配七套）：明度阶梯锁死，每个群落只换色相 / 饱和度
+   *   基准 = 沙岩阶梯 H 34.5° / S 0.235（上一版定稿）
+   *   色相来源 = 各群落 quad 主色到基准色的最短角差 ×(10/180)，压到 ±10°
+   *   饱和度  = 主色色度(max−min)与基准色度 .114 之差 ×0.5，压到 ±0.05
+   *   L 阶梯（七套共用，逐层锁死）：受光 .253 / 侧 .222 / 暗 .184 / 槽 .184·.165 / 格 .190·.171
+   *   --bh / --bs 注册为 <number>，360ms 线性过渡：硬边色阶随 var 逐帧重算，不瞬切
+   * ==========================================================================*/
+  --glow:rgba(0,0,0,0);
+  --g1:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 24.7%);
+  --g2:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 22.5%);
+  --g3:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 20.0%);
+  --paper:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 23.9%);
+  --paper-2:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 22.2%);
+  --paper-3:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 19.2%);
+  --panel-1:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 25.3%);
+  --panel-2:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 22.2%);
+  --panel-3:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 18.4%);
+  --slot-1:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 18.4%);
+  --slot-2:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 16.5%);
+  --cell-1:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 19.0%);
+  --cell-2:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 17.1%);
+  --ph-1:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 24.5%);
+  --ph-2:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 19.2%);
+  --desk:hsl(calc(var(--bh)*1deg) calc(var(--bs)*50%) 13.0%);
+  /* 铜线：L 锁死，色相跟基准 +5~7°，饱和 +.18~.20（ui_theme GOLD / GOLD_DIM 同档） */
+  --frame:hsl(calc((var(--bh) + 7)*1deg) calc((var(--bs) + .20)*100%) 39%);
+  --frame-line:hsl(calc((var(--bh) + 5)*1deg) calc((var(--bs) + .20)*100%) 48%);
+  --pat-ink:hsl(calc((var(--bh) + 5)*1deg) calc((var(--bs) + .18)*100%) 54%);
+  --outline:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 17.1%);
+  /* 文字与点缀锁死不随群落动，保证图标/护甲四档不撞色 */
   --ink:#EDE7DA; --ink-soft:#D5CCBB; --ink-muted:#C6BDAC; --ink-faint:#C2B9A7; --note:#CFC6B5;
   --gold:#C8A44B; --gold-hi:#EAD79C; --gold-dim:#8E7038; --gold-line:#A98440;
   --brass:#E8BB6C; --brass-light:#F2D69C; --brass-wash:rgba(232,187,108,.14); --brass-edge:rgba(232,187,108,.5);
-  --frame:#8F7336; --frame-line:#B08B45; --pat-ink:#C09A50;
   --bevel:rgba(255,255,255,.09); --bevel-edge:rgba(0,0,0,.5); --slot-edge:rgba(0,0,0,.4);
-  --facet-1:rgba(255,255,255,.05); --facet-2:rgba(0,0,0,.18); --facet-glow:rgba(232,187,108,.10);
+  --facet-1:rgba(255,255,255,.05); --facet-2:rgba(0,0,0,.18);
+  --facet-glow:hsl(calc((var(--bh) + 6)*1deg) calc((var(--bs) + .20)*100%) 62% / .09);
   --rule:rgba(237,231,218,.14); --row-rule:rgba(200,164,75,.25);
   --edge-12:rgba(0,0,0,.30); --edge-16:rgba(0,0,0,.38); --edge-22:rgba(0,0,0,.5);
-  --track:rgba(0,0,0,.36); --outline:#362E21; --hover:rgba(255,255,255,.06);
+  --track:rgba(0,0,0,.36); --hover:rgba(255,255,255,.06);
   --hi:rgba(255,255,255,.10); --lo:rgba(0,0,0,.34); --badge-bg:#221C12;
-  --dash:rgba(237,231,218,.24); --ph-1:#4C4031; --ph-2:#3D3325;
-  --desk:#2A2418;
-  --c-hp:#E7817E; --c-hunger:#EEC478; --c-thirst:#86BFEA; --c-warmth:#F3A385; --alert:#F07E77;
-  --armor-straw:#C9B27A; --armor-hide:#C09071; --armor-iron:#94A6B4; --armor-obsidian:#938FB4;
-}
-[data-theme="moss"]{             /* ===== 配色 2 · 苔原：C_LICHEN #767C61 / C_LICHEN_D #5A6049 / C_LEAF_D #27463A 一族 ===== */
-  --g1:#414B37; --g2:#3A4430; --g3:#333C2A; --glow:rgba(0,0,0,0);
-  --paper:#3E4734; --paper-2:#3A4230; --paper-3:#333C2A;
-  --panel-1:#424C38; --panel-2:#394330; --panel-3:#2F3827;
-  --slot-1:#2F3726; --slot-2:#2A3121;
-  --cell-1:#303926; --cell-2:#2B3322;
-  --ink:#EDE7DA; --ink-soft:#D5CCBB; --ink-muted:#C6BDAC; --ink-faint:#C2B9A7; --note:#CFC6B5;
-  --gold:#C8A44B; --gold-hi:#EAD79C; --gold-dim:#8A7136; --gold-line:#A98440;
-  --brass:#E8BB6C; --brass-light:#F2D69C; --brass-wash:rgba(232,187,108,.13); --brass-edge:rgba(232,187,108,.46);
-  --frame:#857A3C; --frame-line:#A9924A; --pat-ink:#B49B52;
-  --bevel:rgba(255,255,255,.09); --bevel-edge:rgba(0,0,0,.5); --slot-edge:rgba(0,0,0,.42);
-  --facet-1:rgba(255,255,255,.05); --facet-2:rgba(0,0,0,.2); --facet-glow:rgba(232,187,108,.09);
-  --rule:rgba(237,231,218,.13); --row-rule:rgba(200,164,75,.24);
-  --edge-12:rgba(0,0,0,.32); --edge-16:rgba(0,0,0,.4); --edge-22:rgba(0,0,0,.52);
-  --track:rgba(0,0,0,.38); --outline:#2B3322; --hover:rgba(255,255,255,.06);
-  --hi:rgba(255,255,255,.10); --lo:rgba(0,0,0,.36); --badge-bg:#1D2118;
-  --dash:rgba(237,231,218,.22); --ph-1:#3F4835; --ph-2:#333C2A;
-  --desk:#232A1D;
-  --c-hp:#E7817E; --c-hunger:#EEC478; --c-thirst:#86BFEA; --c-warmth:#F3A385; --alert:#F07E77;
-  --armor-straw:#C9B27A; --armor-hide:#C09071; --armor-iron:#94A6B4; --armor-obsidian:#938FB4;
-}
-[data-theme="stone"]{            /* ===== 配色 3 · 岩灰：C_STONE #767585 / C_STONE_D #4E4E5C / C_STONE_W #887358 一族 ===== */
-  --g1:#45454F; --g2:#3E3E48; --g3:#373741; --glow:rgba(0,0,0,0);
-  --paper:#41414B; --paper-2:#3D3D47; --paper-3:#363640;
-  --panel-1:#464650; --panel-2:#3D3D47; --panel-3:#33333C;
-  --slot-1:#32323C; --slot-2:#2C2C36;
-  --cell-1:#33333D; --cell-2:#2E2E38;
-  --ink:#EDE7DA; --ink-soft:#D5CCBB; --ink-muted:#C6BDAC; --ink-faint:#C2B9A7; --note:#CFC6B5;
-  --gold:#C8A44B; --gold-hi:#EAD79C; --gold-dim:#8A7040; --gold-line:#A98440;
-  --brass:#E8BB6C; --brass-light:#F2D69C; --brass-wash:rgba(232,187,108,.13); --brass-edge:rgba(232,187,108,.48);
-  --frame:#8A7F53; --frame-line:#AA9A62; --pat-ink:#BCA75E;
-  --bevel:rgba(255,255,255,.09); --bevel-edge:rgba(0,0,0,.5); --slot-edge:rgba(0,0,0,.42);
-  --facet-1:rgba(255,255,255,.05); --facet-2:rgba(0,0,0,.18); --facet-glow:rgba(232,187,108,.08);
-  --rule:rgba(237,231,218,.13); --row-rule:rgba(200,164,75,.24);
-  --edge-12:rgba(0,0,0,.30); --edge-16:rgba(0,0,0,.38); --edge-22:rgba(0,0,0,.5);
-  --track:rgba(0,0,0,.36); --outline:#2E2E38; --hover:rgba(255,255,255,.06);
-  --hi:rgba(255,255,255,.10); --lo:rgba(0,0,0,.34); --badge-bg:#1E1E26;
-  --dash:rgba(237,231,218,.22); --ph-1:#43434D; --ph-2:#373741;
-  --desk:#24242C;
+  --dash:rgba(237,231,218,.24);
   --c-hp:#E7817E; --c-hunger:#EEC478; --c-thirst:#86BFEA; --c-warmth:#F3A385; --alert:#F07E77;
   --armor-straw:#C9B27A; --armor-hide:#C09071; --armor-iron:#94A6B4; --armor-obsidian:#938FB4;
 }
@@ -336,6 +322,26 @@ body{font-family:var(--font-ui);color:var(--ink);line-height:1.34;overflow:hidde
 .card{border-radius:0;}
 .d-bar-trk,.d-bar-trk .fill{border-radius:0;}
 .chip.on{box-shadow:inset 0 -2px 0 var(--brass);}
+/* ---------- 群落切换：名称浮条 + 调试条（新增层，不改原有坐标与点击区） ---------- */
+.bt{position:absolute;left:500px;top:6px;width:242px;height:38px;pointer-events:none;
+  display:flex;align-items:center;gap:8px;padding:0 13px;
+  background:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 18.4%);
+  border:2px solid var(--frame);
+  clip-path:polygon(10px 0,calc(100% - 10px) 0,100% 10px,100% calc(100% - 10px),calc(100% - 10px) 100%,10px 100%,0 calc(100% - 10px),0 10px);
+  opacity:0;transition:opacity 320ms linear;}
+.bt.on{opacity:1;}
+.bt .bt-k{font-size:var(--fs-tiny);color:var(--brass);white-space:nowrap;}
+.bt .bt-n{font-size:20px;color:var(--ink);white-space:nowrap;line-height:24px;}
+
+.dbg{left:700px;top:692px;width:492px;height:24px;display:flex;align-items:center;gap:8px;
+  font-size:var(--fs-tiny);color:var(--ink-faint);}
+.dbg .dbg-v{color:var(--brass);min-width:112px;}
+.dbg-btn{height:22px;padding:0 9px;background:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 18.4%);
+  border:1px solid var(--frame-line);border-radius:0;color:var(--ink-soft);
+  font-family:inherit;font-size:var(--fs-tiny);cursor:pointer;
+  clip-path:polygon(6px 0,100% 0,100% 100%,6px 100%,0 calc(100% - 6px),0 6px);}
+.dbg-btn:hover{background:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 22.2%);}
+.dbg-btn.on{border-color:var(--brass);color:var(--brass);}
 </style>
 </head>
 <body>
@@ -380,6 +386,12 @@ body{font-family:var(--font-ui);color:var(--ink);line-height:1.34;overflow:hidde
       <div class="abs card detail" id="detail"></div>
 
       <div class="abs flash" id="flash"></div>
+      <div class="bt" id="biomeToast" aria-live="polite"><span class="bt-k">进入群落</span><span class="bt-n">苍翠草原</span></div>
+      <div class="abs dbg" id="dbg">
+        <span>群落</span><span class="dbg-v" id="dbgName">苍翠草原</span>
+        <button class="dbg-btn" id="btnBiome" type="button">切换群落</button>
+        <button class="dbg-btn" id="btnLock" type="button">锁定配色</button>
+      </div>
     </div>
   </div>
 </div>
@@ -672,13 +684,79 @@ function renderSlotDetail(d,slot){
 P.fit($("#device"),1280,720);
 window.addEventListener("resize",()=>P.fit($("#device"),1280,720));
 const qs=new URLSearchParams(location.search);
-/* 配色：?theme=sand|moss|stone，缺省 sand（沙岩） */
-const THEMES=["sand","moss","stone"];
-const th=qs.get("theme"),root=document.documentElement;
-if(THEMES.includes(th))root.dataset.theme=th;
+/* ?notrans=1：截图/回归用，关掉 360ms 过渡，直接落到目标色 */
+if(qs.get("notrans"))document.documentElement.style.transition="none";
+/* ---------- 群落配色引擎 ----------
+ * 群落 id / 名字：godot/scripts/play/biome_table.gd BIOMES（7 个，2026-11-23 定稿）
+ * q：该群落在 quad 色板里的主色（quad-procedural/scripts/build_quad_set.py）
+ * 派生：基准 H34.5 / S0.235 → 最短角差×(10/180) 限幅 ±10°，
+ *       色度差×0.5 限幅 ±0.05；L 阶梯一律不动（见 :root 注释）
+ * ------------------------------------------------------------------------ */
+const BIOMES={
+  lake:    {name:"湖畔湿地",      q:"#767C61", src:"C_LICHEN 湿苔"},
+  plain:   {name:"苍翠草原",      q:"#5C7F35", src:"C_GRASS"},
+  forest:  {name:"密林/谷地",     q:"#3C6B4C", src:"C_LEAF"},
+  highland:{name:"高山/台地/峡谷", q:"#887358", src:"C_STONE_W"},
+  snow:    {name:"雪线",          q:"#DCE6EC", src:"C_SNOW"},
+  desert:  {name:"沙漠",          q:"#B8A05E", src:"C_DRY_M"},
+  mine:    {name:"矿区",          q:"#767585", src:"C_STONE"},
+};
+const BIOME_IDS=["lake","plain","forest","highland","snow","desert","mine"];
+const BASE_H=34.5,BASE_S=0.235,BASE_C=0.114;   /* 基准色度：沙岩面板 #4F4232 的 (max−min)/255 */
+function _rgb(h){const s=h.replace("#","");return [0,2,4].map(function(i){return parseInt(s.substr(i,2),16);});}
+function _chroma(c){return (Math.max.apply(null,c)-Math.min.apply(null,c))/255;}
+function _hue(c){
+  const r=c[0]/255,g=c[1]/255,b=c[2]/255,mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn;
+  if(!d)return 0;
+  let h=mx===r?((g-b)/d)%6:mx===g?(b-r)/d+2:(r-g)/d+4;
+  return (h*60+360)%360;
+}
+/* 排序摊开：按群落 quad 主色的最短角差 / 色度排序，在 ±10°、±5pp 窗口内等距排开
+ * （直接按角差比例压幅会让 desert 与 plain 挤在一起，ΔE 只有 0.8） */
+function _ang(q){var d=_hue(_rgb(q))-BASE_H;return ((d%360)+540)%360-180;}
+var _ORD_H=BIOME_IDS.slice().sort(function(a,b){return _ang(BIOMES[a].q)-_ang(BIOMES[b].q);});
+var _ORD_S=BIOME_IDS.slice().sort(function(a,b){return _chroma(_rgb(BIOMES[a].q))-_chroma(_rgb(BIOMES[b].q));});
+var _DH={},_DS={};
+_ORD_H.forEach(function(id,i){_DH[id]=-10+i*20/(BIOME_IDS.length-1);});
+_ORD_S.forEach(function(id,i){_DS[id]=-0.05+i*0.10/(BIOME_IDS.length-1);});
+function biomeHS(id){return {h:BASE_H+_DH[id],s:BASE_S+_DS[id],dh:_DH[id],ds:_DS[id]};}
+let curBiome="plain",locked=false,dwellT=0,toastT=0;
+const HOLD_TOAST=qs.get("toast")==="hold";   /* 截图用：浮条常驻 */
+function applyBiome(id){
+  const p=biomeHS(id),r=document.documentElement;
+  r.style.setProperty("--bh",p.h.toFixed(2));
+  r.style.setProperty("--bs",p.s.toFixed(3));
+  $("#dbgName").textContent=BIOMES[id].name+(locked?"（锁定）":"");
+}
+function showBanner(id){
+  const t=$("#biomeToast");
+  t.querySelector(".bt-n").textContent=BIOMES[id].name;
+  t.classList.add("on");
+  clearTimeout(toastT);
+  if(!HOLD_TOAST)toastT=setTimeout(function(){t.classList.remove("on");},1800);
+}
+/* 进群落 → 浮条立刻出现；同群落驻留 1.5s 才换色，来回横跳不闪 */
+function enterBiome(id,instant){
+  if(!BIOMES[id])return;
+  curBiome=id;
+  showBanner(id);
+  clearTimeout(dwellT);
+  if(instant){applyBiome(id);return;}
+  dwellT=setTimeout(function(){if(!locked)applyBiome(id);},1500);
+}
+$("#btnBiome").addEventListener("click",function(){
+  enterBiome(BIOME_IDS[(BIOME_IDS.indexOf(curBiome)+1)%BIOME_IDS.length]);
+});
+$("#btnLock").addEventListener("click",function(){
+  locked=!locked;
+  $("#btnLock").classList.toggle("on",locked);
+  $("#dbgName").textContent=BIOMES[curBiome].name+(locked?"（锁定）":"");
+  if(!locked)applyBiome(curBiome);
+});
 if(qs.get("slot"))P.state.selectedSlot=qs.get("slot");
 if(qs.get("item"))P.state.selectedItem=qs.get("item");
 if(qs.get("filter"))P.state.filter=qs.get("filter");
+enterBiome(BIOMES[qs.get("biome")]?qs.get("biome"):"plain",true);
 renderHotbar();renderLeft();renderMiddle();renderChips();renderGrid();renderDetail();
 </script>
 </body>
