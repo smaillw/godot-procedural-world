@@ -2,69 +2,69 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>群落配色对照 · 七套派生色卡</title>
+<title>群落配色对照 · 七套派生色卡 + ΔE 矩阵</title>
 <style>
 :root{
-  --bg:#1B1813; --plate:#242018; --line:#3C3426; --text:#EDE7DA; --dim:#A8A091; --brass:#E8BB6C;
+  --bg:#1B1813; --line:#3C3426; --text:#EDE7DA; --dim:#A8A091;
   --font-ui:"Noto Sans SC","Noto Sans CJK SC","Source Han Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
 }
 *{box-sizing:border-box;}
-html,body{margin:0;width:1280px;height:720px;background:var(--bg);overflow:hidden;}
+html,body{margin:0;width:1280px;height:900px;background:var(--bg);overflow:hidden;}
 body{font-family:var(--font-ui);color:var(--text);-webkit-font-smoothing:antialiased;}
-.hd{height:52px;display:flex;align-items:baseline;gap:14px;padding:12px 22px 0;}
+.hd{height:50px;display:flex;align-items:baseline;gap:14px;padding:11px 22px 0;}
 .hd h1{margin:0;font-size:19px;font-weight:400;}
 .hd .sub{font-size:13px;color:var(--dim);}
 .hd .rule{flex:1;height:1px;background:var(--line);margin-bottom:6px;}
-.cols,.row{display:grid;grid-template-columns:222px 120px 86px 86px 86px 188px 80px 80px 128px;gap:10px;align-items:center;}
-.cols{padding:4px 22px 6px;font-size:13px;color:var(--dim);}
-.row{padding:11px 22px;border-top:1px solid #2C261C;}
+.cols,.row{display:grid;grid-template-columns:196px 116px 84px 84px 84px 180px 74px 74px 120px;gap:9px;align-items:center;}
+.cols{padding:3px 22px 5px;font-size:13px;color:var(--dim);}
+.row{padding:6px 22px;border-top:1px solid #2C261C;}
 .id{font-size:15px;}
 .id b{font-weight:400;color:var(--text);}
-.id i{font-style:normal;font-size:13px;color:var(--dim);margin-left:6px;}
+.id i{font-style:normal;font-size:12px;color:var(--dim);margin-left:6px;}
 .q{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dim);}
-.q s{display:block;width:16px;height:16px;text-decoration:none;}
-.sw{padding:4px 6px 3px;font-size:12px;line-height:14px;}
-.sw i{display:block;height:34px;margin-bottom:3px;font-style:normal;}
+.q s{display:block;width:15px;height:15px;text-decoration:none;}
+.sw{padding:2px 5px 2px;font-size:12px;line-height:14px;}
+.sw i{display:block;height:28px;margin-bottom:2px;font-style:normal;}
 .sw span{color:var(--dim);}
-.tx{height:40px;display:flex;align-items:center;justify-content:center;font-size:15px;}
-.cr{font-size:15px;font-variant-numeric:tabular-nums;}
-.cr s{display:block;font-size:12px;text-decoration:none;color:var(--dim);}
+.tx{height:34px;display:flex;align-items:center;justify-content:center;font-size:14px;}
+.cr{font-size:14px;font-variant-numeric:tabular-nums;}
+.cr s{display:block;font-size:11px;text-decoration:none;color:var(--dim);}
 .ok{color:#9FD08A;}
-.hs{font-size:12px;color:var(--dim);line-height:16px;}
+.hs{font-size:12px;color:var(--dim);line-height:15px;}
 .hs b{font-weight:400;color:var(--text);}
-.ft{position:absolute;left:0;right:0;bottom:10px;padding:0 22px;font-size:12px;color:#7E7565;}
+.mat{margin:8px 22px 0;border-top:1px solid var(--line);padding-top:8px;display:flex;gap:18px;}
+.mat table{border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums;}
+.mat td,.mat th{padding:2px 7px;text-align:right;color:var(--dim);font-weight:400;}
+.mat th{color:var(--text);}
+.mat tr.hd2 td{color:var(--text);border-bottom:1px solid var(--line);}
+.mat .mn{color:#F0A66B;}
+.mat .note{font-size:12px;color:var(--dim);line-height:18px;max-width:520px;}
+.mat .note b{color:var(--text);font-weight:400;}
+.ft{position:absolute;left:0;right:0;bottom:8px;padding:0 22px;font-size:12px;color:#7E7565;}
 </style>
 </head>
 <body>
-<div class="hd"><h1>群落配色对照</h1><div class="sub">同一套明度阶梯 · 只换色相 / 饱和度（算法派生）</div><div class="rule"></div></div>
-<div class="cols"><div>群落（id）</div><div>quad 主色</div><div>底</div><div>面板</div><div>槽位</div><div>文字样张</div><div>正文/底</div><div>次要/底</div><div>偏移</div></div>
+<div class="hd"><h1>群落配色对照</h1><div class="sub">明度阶梯锁死 · 放宽色相窗口 + 雪线破例</div><div class="rule"></div></div>
+<div class="cols"><div>群落（id）</div><div>quad 主色</div><div>底</div><div>面板</div><div>槽位</div><div>文字样张</div><div>正文/面板</div><div>次要/面板</div><div>H / S（quad）</div></div>
 <div id="rows"></div>
+<div class="mat"><table id="matrix"></table><div class="note" id="note"></div></div>
 <div class="ft" id="ft"></div>
 <script>
 const BIOMES={
-  lake:    {name:"湖畔湿地",      q:"#767C61", src:"C_LICHEN 湿苔"},
-  plain:   {name:"苍翠草原",      q:"#5C7F35", src:"C_GRASS"},
-  forest:  {name:"密林/谷地",     q:"#3C6B4C", src:"C_LEAF"},
-  highland:{name:"高山/台地/峡谷", q:"#887358", src:"C_STONE_W"},
-  snow:    {name:"雪线",          q:"#DCE6EC", src:"C_SNOW"},
-  desert:  {name:"沙漠",          q:"#B8A05E", src:"C_DRY_M"},
-  mine:    {name:"矿区",          q:"#767585", src:"C_STONE"},
+  lake:    {name:"湖畔湿地",      q:"#767C61", src:"C_LICHEN 湿苔", h:120, s:0.280, qh:73},
+  plain:   {name:"苍翠草原",      q:"#5C7F35", src:"C_GRASS",      h: 86, s:0.200, qh:88},
+  forest:  {name:"密林/谷地",     q:"#3C6B4C", src:"C_LEAF",       h:160, s:0.260, qh:141},
+  highland:{name:"高山/台地/峡谷", q:"#887358", src:"C_STONE_W",    h: 10, s:0.240, qh:34},
+  snow:    {name:"雪线",          q:"#DCE6EC", src:"C_SNOW",       h:214, s:0.080, qh:202},
+  desert:  {name:"沙漠",          q:"#B8A05E", src:"C_DRY_M",      h: 38, s:0.300, qh:44},
+  mine:    {name:"矿区",          q:"#767585", src:"C_STONE",      h:246, s:0.175, qh:244},
 };
 const IDS=["lake","plain","forest","highland","snow","desert","mine"];
-const BASE_H=34.5,BASE_S=0.235,BASE_C=0.114,INK="#EDE7DA",SOFT="#D5CCBB";
+const INK="#EDE7DA",SOFT="#D5CCBB";
+const L={stage:0.247,panel:0.253,slot:0.184};
 function _rgb(h){const s=h.replace("#","");return [0,2,4].map(i=>parseInt(s.substr(i,2),16));}
-function _chroma(c){return (Math.max.apply(null,c)-Math.min.apply(null,c))/255;}
-function _hue(c){const r=c[0]/255,g=c[1]/255,b=c[2]/255,mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn;
-  if(!d)return 0;let h=mx===r?((g-b)/d)%6:mx===g?(b-r)/d+2:(r-g)/d+4;return (h*60+360)%360;}
-function _ang(q){var d=_hue(_rgb(q))-BASE_H;return ((d%360)+540)%360-180;}
-const _ORD_H=IDS.slice().sort((a,b)=>_ang(BIOMES[a].q)-_ang(BIOMES[b].q));
-const _ORD_S=IDS.slice().sort((a,b)=>_chroma(_rgb(BIOMES[a].q))-_chroma(_rgb(BIOMES[b].q)));
-const _DH={},_DS={};
-_ORD_H.forEach((id,i)=>{_DH[id]=-10+i*20/(IDS.length-1);});
-_ORD_S.forEach((id,i)=>{_DS[id]=-0.05+i*0.10/(IDS.length-1);});
-function hs(id){return {h:BASE_H+_DH[id],s:BASE_S+_DS[id],dh:_DH[id],ds:_DS[id]};}
-function hslHex(h,s,l){ // hsl -> hex
-  const k=n=>(n+h/30)%12, a=s*Math.min(l,1-l);
+function hslHex(h,s,l){
+  const k=n=>(n+h/30)%12,a=s*Math.min(l,1-l);
   const f=n=>l-a*Math.max(-1,Math.min(k(n)-3,Math.min(9-k(n),1)));
   const to=x=>Math.round(255*x).toString(16).padStart(2,"0").toUpperCase();
   return "#"+to(f(0))+to(f(8))+to(f(4));
@@ -72,11 +72,15 @@ function hslHex(h,s,l){ // hsl -> hex
 function lum(hex){const c=_rgb(hex).map(v=>{v/=255;return v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4);});
   return .2126*c[0]+.7152*c[1]+.0722*c[2];}
 function cr(a,b){const la=lum(a),lb=lum(b),hi=Math.max(la,lb),lo=Math.min(la,lb);return (hi+.05)/(lo+.05);}
-const L={stage:0.247,panel:0.253,slot:0.184};
-const box=document.getElementById("rows");
+function lab(hex){const c=_rgb(hex).map(v=>{v/=255;return v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4);});
+  const X=(.4124*c[0]+.3576*c[1]+.1805*c[2])/.95047,Y=.2126*c[0]+.7152*c[1]+.0722*c[2],Z=(.0193*c[0]+.1192*c[1]+.9505*c[2])/1.08883;
+  const f=t=>t>.008856?Math.pow(t,1/3):7.787*t+16/116;
+  return [116*f(Y)-16,500*(f(X)-f(Y)),200*(f(Y)-f(Z))];}
+function de(a,b){const A=lab(a),B=lab(b);return Math.hypot(A[0]-B[0],A[1]-B[1],A[2]-B[2]);}
+const box=document.getElementById("rows"),P={};
 IDS.forEach(id=>{
-  const p=hs(id), b=BIOMES[id];
-  const cStage=hslHex(p.h,p.s,L.stage), cPanel=hslHex(p.h,p.s,L.panel), cSlot=hslHex(p.h,p.s,L.slot);
+  const b=BIOMES[id], cStage=hslHex(b.h,b.s,L.stage), cPanel=hslHex(b.h,b.s,L.panel), cSlot=hslHex(b.h,b.s,L.slot);
+  P[id]=cPanel;
   const r1=cr(INK,cPanel), r2=cr(SOFT,cPanel);
   const row=document.createElement("div");row.className="row";
   row.innerHTML=
@@ -88,10 +92,26 @@ IDS.forEach(id=>{
     '<div class="tx" style="background:'+cPanel+';color:'+INK+'">角色 · 背包 8.2</div>'+
     '<div class="cr '+(r1>=7?'ok':'')+'">'+r1.toFixed(2)+'<s>≥7.0</s></div>'+
     '<div class="cr '+(r2>=4.5?'ok':'')+'">'+r2.toFixed(2)+'<s>≥4.5</s></div>'+
-    '<div class="hs">H <b>'+(p.h).toFixed(1)+'°</b>（'+(p.dh>=0?'+':'')+p.dh.toFixed(1)+'）<br>S <b>'+(p.s*100).toFixed(1)+'%</b>（'+(p.ds>=0?'+':'')+(p.ds*100).toFixed(1)+'）</div>';
+    '<div class="hs"><b>H '+b.h+'°</b> S '+(b.s*100).toFixed(0)+'%<br>quad '+b.qh+'°'+(b.h-b.qh>=0?' +':' ')+(b.h-b.qh)+'</div>';
   box.appendChild(row);
 });
-document.getElementById("ft").textContent="L 阶梯锁死：底 24.7% / 面板 25.3% / 槽位 18.4%（七套同一组）。基准 H 34.5° S 23.5%。七个群落按 quad 主色的最短角差 / 色度排序，在 ±10° 与 ±5pp 窗口内等距摊开（不是逐套手配）。文字锁死 #EDE7DA / #D5CCBB。";
+// ΔE 矩阵
+let minP=null,maxP=null;
+const M=IDS.map(a=>IDS.map(b=>{const d=de(P[a],P[b]);return d;}));
+IDS.forEach((a,i)=>IDS.forEach((b,j)=>{if(i<j){const d=M[i][j];if(!minP||d<minP.d)minP={d,a,b};if(!maxP||d>maxP.d)maxP={d,a,b};}}));
+const tb=document.getElementById("matrix");
+let html='<tr class="hd2"><td>ΔE76</td>'+IDS.map(i=>'<th>'+i+'</th>').join("")+'</tr>';
+IDS.forEach((a,i)=>{html+='<tr><td style="color:#EDE7DA">'+a+'</td>'+IDS.map((b,j)=>{
+  const d=M[i][j];
+  const cls=(i!==j&&d===minP.d)?' class="mn"':'';
+  return '<td'+cls+'>'+(i===j?'—':d.toFixed(1))+'</td>';}).join("")+'</tr>';});
+tb.innerHTML=html;
+document.getElementById("note").innerHTML=
+  '面板色两两 ΔE76：<b>最小 '+minP.d.toFixed(1)+'</b>（'+minP.a+' / '+minP.b+'），<b>最大 '+maxP.d.toFixed(1)+'</b>（'+maxP.a+' / '+maxP.b+'）。<br>'+
+  '约束：L 阶梯锁死（底 24.7% / 面板 25.3% / 槽位 18.4%），七套同一组；<br>'+
+  '雪线是唯一破例：H 214°、S 8%，不受暖调窗口约束。<br>'+
+  '若某套对比度不足，只收窄该套饱和度，一律不动明度。';
+document.getElementById("ft").textContent="色相起点 = 各群落 quad 主色（build_quad_set.py），为达到 ΔE ≥12 做了最小位移；文字 #EDE7DA / #D5CCBB 七套通用。";
 </script>
 </body>
 </html>

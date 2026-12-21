@@ -702,24 +702,21 @@ const BIOMES={
   mine:    {name:"矿区",          q:"#767585", src:"C_STONE"},
 };
 const BIOME_IDS=["lake","plain","forest","highland","snow","desert","mine"];
-const BASE_H=34.5,BASE_S=0.235,BASE_C=0.114;   /* 基准色度：沙岩面板 #4F4232 的 (max−min)/255 */
-function _rgb(h){const s=h.replace("#","");return [0,2,4].map(function(i){return parseInt(s.substr(i,2),16);});}
-function _chroma(c){return (Math.max.apply(null,c)-Math.min.apply(null,c))/255;}
-function _hue(c){
-  const r=c[0]/255,g=c[1]/255,b=c[2]/255,mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn;
-  if(!d)return 0;
-  let h=mx===r?((g-b)/d)%6:mx===g?(b-r)/d+2:(r-g)/d+4;
-  return (h*60+360)%360;
-}
-/* 排序摊开：按群落 quad 主色的最短角差 / 色度排序，在 ±10°、±5pp 窗口内等距排开
- * （直接按角差比例压幅会让 desert 与 plain 挤在一起，ΔE 只有 0.8） */
-function _ang(q){var d=_hue(_rgb(q))-BASE_H;return ((d%360)+540)%360-180;}
-var _ORD_H=BIOME_IDS.slice().sort(function(a,b){return _ang(BIOMES[a].q)-_ang(BIOMES[b].q);});
-var _ORD_S=BIOME_IDS.slice().sort(function(a,b){return _chroma(_rgb(BIOMES[a].q))-_chroma(_rgb(BIOMES[b].q));});
-var _DH={},_DS={};
-_ORD_H.forEach(function(id,i){_DH[id]=-10+i*20/(BIOME_IDS.length-1);});
-_ORD_S.forEach(function(id,i){_DS[id]=-0.05+i*0.10/(BIOME_IDS.length-1);});
-function biomeHS(id){return {h:BASE_H+_DH[id],s:BASE_S+_DS[id],dh:_DH[id],ds:_DS[id]};}
+/* 群落配色定稿（放宽窗口 + 雪线破例）
+ * 起点 = 各群落 quad 主色色相；为满足面板色两两 ΔE ≥12 做最小位移，L 阶梯照旧锁死
+ * 雪线破例：C_SNOW 202° → 214°、饱和压到 8%，不受暖调窗口约束
+ * 实测：七套面板色 ΔE 最小 12.2 / 最大 40.7；正文 7.11–9.56，次要 5.50–7.40
+ */
+const PALETTE={
+  lake:    {h:120,s:0.280,qh: 73},   /* quad C_LICHEN 湿苔 → 湿塘绿 */
+  plain:   {h: 86,s:0.200,qh: 88},   /* quad C_GRASS → 草甸黄绿 */
+  forest:  {h:160,s:0.260,qh:141},   /* quad C_LEAF → 林下青绿 */
+  highland:{h: 10,s:0.240,qh: 34},   /* quad C_STONE_W → 岩红 */
+  snow:    {h:214,s:0.080,qh:202},   /* quad C_SNOW → 冷端破例 */
+  desert:  {h: 38,s:0.300,qh: 44},   /* quad C_DRY_M → 沙金 */
+  mine:    {h:246,s:0.175,qh:244},   /* quad C_STONE → 矿紫 */
+};
+function biomeHS(id){var p=PALETTE[id];return {h:p.h,s:p.s,dh:p.h-p.qh,ds:p.s};}
 let curBiome="plain",locked=false,dwellT=0,toastT=0;
 const HOLD_TOAST=qs.get("toast")==="hold";   /* 截图用：浮条常驻 */
 function applyBiome(id){
