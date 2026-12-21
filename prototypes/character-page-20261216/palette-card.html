@@ -1,109 +1,24 @@
-<!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="utf-8">
-<title>群落配色对照 · 环境色派生</title>
-<style>
-:root{--bg:#1B1813;--line:#3C3426;--text:#EDE7DA;--dim:#A8A091;
- --font-ui:"Noto Sans SC","Noto Sans CJK SC","Source Han Sans SC","PingFang SC","Microsoft YaHei",sans-serif;}
-*{box-sizing:border-box;}
-html,body{margin:0;width:1280px;height:600px;background:var(--bg);overflow:hidden;}
-body{font-family:var(--font-ui);color:var(--text);-webkit-font-smoothing:antialiased;}
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>群落配色对照</title>
+<style>:root{--bg:#1B1813;--line:#3C3426;--text:#EDE7DA;--dim:#A8A091;--f:"Noto Sans SC","Noto Sans CJK SC","PingFang SC",sans-serif;}
+*{box-sizing:border-box;}html,body{margin:0;width:1280px;height:600px;background:var(--bg);overflow:hidden;}
+body{font-family:var(--f);color:var(--text);-webkit-font-smoothing:antialiased;}
 .hd{height:50px;display:flex;align-items:baseline;gap:14px;padding:11px 22px 0;}
-.hd h1{margin:0;font-size:19px;font-weight:400;}
-.hd .sub{font-size:13px;color:var(--dim);}
+.hd h1{margin:0;font-size:19px;font-weight:400;}.hd .sub{font-size:13px;color:var(--dim);}
 .hd .rule{flex:1;height:1px;background:var(--line);margin-bottom:6px;}
-.cols,.row{display:grid;grid-template-columns:186px 132px 76px 80px 80px 80px 176px 78px 78px 104px;gap:8px;align-items:center;}
+.cols,.row{display:grid;grid-template-columns:170px 120px 72px 76px 76px 76px 168px 74px 74px 128px;gap:8px;align-items:center;}
 .cols{padding:3px 22px 5px;font-size:13px;color:var(--dim);}
 .row{padding:7px 22px;border-top:1px solid #2C261C;}
-.id{font-size:15px;} .id b{font-weight:400;} .id i{font-style:normal;font-size:12px;color:var(--dim);margin-left:6px;}
+.id{font-size:15px;}.id i{font-style:normal;font-size:12px;color:var(--dim);margin-left:6px;}
 .q{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dim);}
-.q s{display:block;width:15px;height:15px;text-decoration:none;}
+.q s{display:block;width:14px;height:14px;text-decoration:none;}
 .pol{font-size:12px;color:var(--dim);}
-.sw{padding:2px 5px 2px;font-size:12px;line-height:14px;}
-.sw i{display:block;height:28px;margin-bottom:2px;font-style:normal;}
+.sw{padding:2px 5px;font-size:12px;line-height:14px;}.sw i{display:block;height:26px;margin-bottom:2px;font-style:normal;}
 .sw span{color:var(--dim);}
-.tx{height:36px;display:flex;align-items:center;justify-content:center;font-size:14px;}
-.cr{font-size:14px;font-variant-numeric:tabular-nums;} .cr s{display:block;font-size:11px;text-decoration:none;color:var(--dim);}
-.ok{color:#9FD08A;}
-.hs{font-size:12px;color:var(--dim);line-height:15px;} .hs b{font-weight:400;color:var(--text);}
+.tx{height:34px;display:flex;align-items:center;justify-content:center;font-size:14px;}
+.cr{font-size:14px;font-variant-numeric:tabular-nums;}.cr s{display:block;font-size:11px;text-decoration:none;color:var(--dim);}
+.ok{color:#9FD08A;}.hs{font-size:12px;color:var(--dim);line-height:15px;}.hs b{font-weight:400;color:var(--text);}
 .ft{position:absolute;left:0;right:0;bottom:0;padding:8px 22px;font-size:12px;color:#8A8171;line-height:17px;border-top:1px solid var(--line);}
 </style></head><body>
-<div class="hd"><h1>群落配色对照</h1><div class="sub">色相 / 饱和度取各群落 quad 地表主色 · 只调明度 · 极性逐套自选</div><div class="rule"></div></div>
-<div class="cols"><div>群落（id）</div><div>quad 常量</div><div>极性</div><div>底</div><div>面板</div><div>槽位</div><div>文字样张</div><div>正文/面板</div><div>次要/面板</div><div>明度偏移</div></div>
-<div class="row">
-<div class="id"><b>湖畔湿地</b><i>lake</i></div>
-<div class="q"><s style="background:#767C61"></s><span>C_LICHEN</span></div>
-<div class="pol">深底浅米</div>
-<div class="sw"><i style="background:#3F4334"></i><span>#3F4334</span></div>
-<div class="sw"><i style="background:#35372B"></i><span>#35372B</span></div>
-<div class="sw"><i style="background:#2C2F24"></i><span>#2C2F24</span></div>
-<div class="tx" style="background:#35372B;color:#EDE7DA">角色 · 背包 8.2</div>
-<div class="cr ok">9.82<s>≥7.0</s></div>
-<div class="cr ok">7.30<s>≥4.5</s></div>
-<div class="hs"><b>ΔL -20.0</b><br>H 73 S 12%</div>
-</div><div class="row">
-<div class="id"><b>苍翠草原</b><i>plain</i></div>
-<div class="q"><s style="background:#5C7F35"></s><span>C_GRASS</span></div>
-<div class="pol">深底浅米</div>
-<div class="sw"><i style="background:#32451D"></i><span>#32451D</span></div>
-<div class="sw"><i style="background:#283717"></i><span>#283717</span></div>
-<div class="sw"><i style="background:#202C12"></i><span>#202C12</span></div>
-<div class="tx" style="background:#283717;color:#EDE7DA">角色 · 背包 8.2</div>
-<div class="cr ok">10.33<s>≥7.0</s></div>
-<div class="cr ok">7.68<s>≥4.5</s></div>
-<div class="hs"><b>ΔL -16.0</b><br>H 88 S 41%</div>
-</div><div class="row">
-<div class="id"><b>密林/谷地</b><i>forest</i></div>
-<div class="q"><s style="background:#3C6B4C"></s><span>C_LEAF</span></div>
-<div class="pol">深底浅米</div>
-<div class="sw"><i style="background:#284732"></i><span>#284732</span></div>
-<div class="sw"><i style="background:#203A29"></i><span>#203A29</span></div>
-<div class="sw"><i style="background:#1B3022"></i><span>#1B3022</span></div>
-<div class="tx" style="background:#203A29;color:#EDE7DA">角色 · 背包 8.2</div>
-<div class="cr ok">10.04<s>≥7.0</s></div>
-<div class="cr ok">7.47<s>≥4.5</s></div>
-<div class="hs"><b>ΔL -11.0</b><br>H 140 S 28%</div>
-</div><div class="row">
-<div class="id"><b>高山/台地/峡谷</b><i>highland</i></div>
-<div class="q"><s style="background:#887358"></s><span>C_STONE_W</span></div>
-<div class="pol">浅底深墨</div>
-<div class="sw"><i style="background:#BDAD99"></i><span>#BDAD99</span></div>
-<div class="sw"><i style="background:#C9BCAB"></i><span>#C9BCAB</span></div>
-<div class="sw"><i style="background:#AF9C83"></i><span>#AF9C83</span></div>
-<div class="tx" style="background:#C9BCAB;color:#1E1913">角色 · 背包 8.2</div>
-<div class="cr ok">9.36<s>≥7.0</s></div>
-<div class="cr ok">5.62<s>≥4.5</s></div>
-<div class="hs"><b>ΔL +23.1</b><br>H 34 S 21%</div>
-</div><div class="row">
-<div class="id"><b>雪线</b><i>snow</i></div>
-<div class="q"><s style="background:#DCE6EC"></s><span>C_SNOW</span></div>
-<div class="pol">浅底深墨</div>
-<div class="sw"><i style="background:#DCE6EC"></i><span>#DCE6EC</span></div>
-<div class="sw"><i style="background:#EBF1F4"></i><span>#EBF1F4</span></div>
-<div class="sw"><i style="background:#C5D5DF"></i><span>#C5D5DF</span></div>
-<div class="tx" style="background:#EBF1F4;color:#1E1913">角色 · 背包 8.2</div>
-<div class="cr ok">15.30<s>≥7.0</s></div>
-<div class="cr ok">9.18<s>≥4.5</s></div>
-<div class="hs"><b>ΔL -0.0</b><br>H 202 S 30%</div>
-</div><div class="row">
-<div class="id"><b>沙漠</b><i>desert</i></div>
-<div class="q"><s style="background:#B8A05E"></s><span>C_DRY_M</span></div>
-<div class="pol">浅底深墨</div>
-<div class="sw"><i style="background:#C2AE75"></i><span>#C2AE75</span></div>
-<div class="sw"><i style="background:#CCBA8A"></i><span>#CCBA8A</span></div>
-<div class="sw"><i style="background:#B79F5C"></i><span>#B79F5C</span></div>
-<div class="tx" style="background:#CCBA8A;color:#1E1913">角色 · 背包 8.2</div>
-<div class="cr ok">9.10<s>≥7.0</s></div>
-<div class="cr ok">5.46<s>≥4.5</s></div>
-<div class="hs"><b>ΔL +6.5</b><br>H 44 S 39%</div>
-</div><div class="row">
-<div class="id"><b>矿区</b><i>mine</i></div>
-<div class="q"><s style="background:#767585"></s><span>C_STONE</span></div>
-<div class="pol">深底浅米</div>
-<div class="sw"><i style="background:#414049"></i><span>#414049</span></div>
-<div class="sw"><i style="background:#37373E"></i><span>#37373E</span></div>
-<div class="sw"><i style="background:#303036"></i><span>#303036</span></div>
-<div class="tx" style="background:#37373E;color:#EDE7DA">角色 · 背包 8.2</div>
-<div class="cr ok">9.58<s>≥7.0</s></div>
-<div class="cr ok">7.12<s>≥4.5</s></div>
-<div class="hs"><b>ΔL -22.0</b><br>H 244 S 6%</div>
-</div><div class="ft">最近的两套：lake / forest ΔE 12.2；plain / forest ΔE 12.6；最远 plain / snow ΔE 70.2。环境色本身的明暗跨度就这么大，不设 ΔE 下限。<br>文字：浅底 #1E1913（次要 #4A3D2F），深底 #EDE7DA（次要 #D6C8AA）。图标格统一 16% 中性托底 + 1px 内暗边；角标底色固定深墨 #221C12，护甲四档色是提亮版。</div></body></html>
+<div class="hd"><h1>群落配色对照</h1><div class="sub">环境色派生 · 饱和度 −8% · 暖色文字 · 每套专属纹理</div><div class="rule"></div></div>
+<div class="cols"><div>群落（id）</div><div>quad 常量</div><div>极性</div><div>底</div><div>面板</div><div>槽位</div><div>文字样张</div><div>正文/面板</div><div>次要/面板</div><div>纹理 / 饱和</div></div>
+<div class="row"><div class="id"><b>湖畔湿地</b><i>lake</i></div><div class="q"><s style="background:#767C61"></s><span>C_LICHEN</span></div><div class="pol">深底浅米</div><div class="sw"><i style="background:#3F4235"></i><span>#3F4235</span></div><div class="sw"><i style="background:#34372C"></i><span>#34372C</span></div><div class="sw"><i style="background:#2C2E25"></i><span>#2C2E25</span></div><div class="tx" style="background:#34372C;color:#E0D6C2">角色 · 背包 8.2</div><div class="cr ok">8.44<s>≥7.0</s></div><div class="cr ok">6.12<s>≥4.5</s></div><div class="hs"><b>细水波横划</b><br>S 11%</div></div><div class="row"><div class="id"><b>苍翠草原</b><i>plain</i></div><div class="q"><s style="background:#5C7F35"></s><span>C_GRASS</span></div><div class="pol">深底浅米</div><div class="sw"><i style="background:#32441F"></i><span>#32441F</span></div><div class="sw"><i style="background:#283618"></i><span>#283618</span></div><div class="sw"><i style="background:#202B14"></i><span>#202B14</span></div><div class="tx" style="background:#283618;color:#E0D6C2">角色 · 背包 8.2</div><div class="cr ok">8.96<s>≥7.0</s></div><div class="cr ok">6.50<s>≥4.5</s></div><div class="hs"><b>草茎短划</b><br>S 38%</div></div><div class="row"><div class="id"><b>密林/谷地</b><i>forest</i></div><div class="q"><s style="background:#3C6B4C"></s><span>C_LEAF</span></div><div class="pol">深底浅米</div><div class="sw"><i style="background:#294633"></i><span>#294633</span></div><div class="sw"><i style="background:#213929"></i><span>#213929</span></div><div class="sw"><i style="background:#1C2F22"></i><span>#1C2F22</span></div><div class="tx" style="background:#213929;color:#E0D6C2">角色 · 背包 8.2</div><div class="cr ok">8.67<s>≥7.0</s></div><div class="cr ok">6.29<s>≥4.5</s></div><div class="hs"><b>木纹 + 叶脉短枝</b><br>S 26%</div></div><div class="row"><div class="id"><b>高山/台地/峡谷</b><i>highland</i></div><div class="q"><s style="background:#887358"></s><span>C_STONE_W</span></div><div class="pol">浅底深墨</div><div class="sw"><i style="background:#BBAD9A"></i><span>#BBAD9A</span></div><div class="sw"><i style="background:#C8BCAD"></i><span>#C8BCAD</span></div><div class="sw"><i style="background:#AD9C85"></i><span>#AD9C85</span></div><div class="tx" style="background:#C8BCAD;color:#272420">角色 · 背包 8.2</div><div class="cr ok">8.28<s>≥7.0</s></div><div class="cr ok">4.86<s>≥4.5</s></div><div class="hs"><b>石片拼缝</b><br>S 20%</div></div><div class="row"><div class="id"><b>雪线</b><i>snow</i></div><div class="q"><s style="background:#DCE6EC"></s><span>C_SNOW</span></div><div class="pol">浅底深墨</div><div class="sw"><i style="background:#DDE6EB"></i><span>#DDE6EB</span></div><div class="sw"><i style="background:#ECF1F4"></i><span>#ECF1F4</span></div><div class="sw"><i style="background:#C6D5DE"></i><span>#C6D5DE</span></div><div class="tx" style="background:#ECF1F4;color:#272420">角色 · 背包 8.2</div><div class="cr ok">13.57<s>≥7.0</s></div><div class="cr ok">7.97<s>≥4.5</s></div><div class="hs"><b>细雪粒 + 六向冰晶</b><br>S 27%</div></div><div class="row"><div class="id"><b>沙漠</b><i>desert</i></div><div class="q"><s style="background:#B8A05E"></s><span>C_DRY_M</span></div><div class="pol">浅底深墨</div><div class="sw"><i style="background:#BFAC78"></i><span>#BFAC78</span></div><div class="sw"><i style="background:#C9B98D"></i><span>#C9B98D</span></div><div class="sw"><i style="background:#B49D60"></i><span>#B49D60</span></div><div class="tx" style="background:#C9B98D;color:#272420">角色 · 背包 8.2</div><div class="cr ok">7.96<s>≥7.0</s></div><div class="cr ok">4.67<s>≥4.5</s></div><div class="hs"><b>沙粒横纹（错位短划）</b><br>S 36%</div></div><div class="row"><div class="id"><b>矿区</b><i>mine</i></div><div class="q"><s style="background:#767585"></s><span>C_STONE</span></div><div class="pol">深底浅米</div><div class="sw"><i style="background:#414149"></i><span>#414149</span></div><div class="sw"><i style="background:#38373E"></i><span>#38373E</span></div><div class="sw"><i style="background:#303036"></i><span>#303036</span></div><div class="tx" style="background:#38373E;color:#E0D6C2">角色 · 背包 8.2</div><div class="cr ok">8.15<s>≥7.0</s></div><div class="cr ok">5.92<s>≥4.5</s></div><div class="hs"><b>石纹裂纹 + 碎屑</b><br>S 6%</div></div><div class="ft">七套共用：饱和度较环境色 −8%，文字统一暖色（浅底 #272420 / 深底 #E0D6C2，均非纯黑纯白）；强调两档 = 交互铜色 + 警示红。纹理 96×96 平铺，透明度 6–7.5%。最近两套 lake/forest ΔE 12.2，最远 plain/snow ΔE 70.2。</div></body></html>
