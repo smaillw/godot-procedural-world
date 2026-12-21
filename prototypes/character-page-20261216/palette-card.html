@@ -1,117 +1,109 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<title>群落配色对照 · 七套派生色卡 + ΔE 矩阵</title>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<title>群落配色对照 · 环境色派生</title>
 <style>
-:root{
-  --bg:#1B1813; --line:#3C3426; --text:#EDE7DA; --dim:#A8A091;
-  --font-ui:"Noto Sans SC","Noto Sans CJK SC","Source Han Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
-}
+:root{--bg:#1B1813;--line:#3C3426;--text:#EDE7DA;--dim:#A8A091;
+ --font-ui:"Noto Sans SC","Noto Sans CJK SC","Source Han Sans SC","PingFang SC","Microsoft YaHei",sans-serif;}
 *{box-sizing:border-box;}
-html,body{margin:0;width:1280px;height:900px;background:var(--bg);overflow:hidden;}
+html,body{margin:0;width:1280px;height:600px;background:var(--bg);overflow:hidden;}
 body{font-family:var(--font-ui);color:var(--text);-webkit-font-smoothing:antialiased;}
 .hd{height:50px;display:flex;align-items:baseline;gap:14px;padding:11px 22px 0;}
 .hd h1{margin:0;font-size:19px;font-weight:400;}
 .hd .sub{font-size:13px;color:var(--dim);}
 .hd .rule{flex:1;height:1px;background:var(--line);margin-bottom:6px;}
-.cols,.row{display:grid;grid-template-columns:196px 116px 84px 84px 84px 180px 74px 74px 120px;gap:9px;align-items:center;}
+.cols,.row{display:grid;grid-template-columns:186px 132px 76px 80px 80px 80px 176px 78px 78px 104px;gap:8px;align-items:center;}
 .cols{padding:3px 22px 5px;font-size:13px;color:var(--dim);}
-.row{padding:6px 22px;border-top:1px solid #2C261C;}
-.id{font-size:15px;}
-.id b{font-weight:400;color:var(--text);}
-.id i{font-style:normal;font-size:12px;color:var(--dim);margin-left:6px;}
+.row{padding:7px 22px;border-top:1px solid #2C261C;}
+.id{font-size:15px;} .id b{font-weight:400;} .id i{font-style:normal;font-size:12px;color:var(--dim);margin-left:6px;}
 .q{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dim);}
 .q s{display:block;width:15px;height:15px;text-decoration:none;}
+.pol{font-size:12px;color:var(--dim);}
 .sw{padding:2px 5px 2px;font-size:12px;line-height:14px;}
 .sw i{display:block;height:28px;margin-bottom:2px;font-style:normal;}
 .sw span{color:var(--dim);}
-.tx{height:34px;display:flex;align-items:center;justify-content:center;font-size:14px;}
-.cr{font-size:14px;font-variant-numeric:tabular-nums;}
-.cr s{display:block;font-size:11px;text-decoration:none;color:var(--dim);}
+.tx{height:36px;display:flex;align-items:center;justify-content:center;font-size:14px;}
+.cr{font-size:14px;font-variant-numeric:tabular-nums;} .cr s{display:block;font-size:11px;text-decoration:none;color:var(--dim);}
 .ok{color:#9FD08A;}
-.hs{font-size:12px;color:var(--dim);line-height:15px;}
-.hs b{font-weight:400;color:var(--text);}
-.mat{margin:8px 22px 0;border-top:1px solid var(--line);padding-top:8px;display:flex;gap:18px;}
-.mat table{border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums;}
-.mat td,.mat th{padding:2px 7px;text-align:right;color:var(--dim);font-weight:400;}
-.mat th{color:var(--text);}
-.mat tr.hd2 td{color:var(--text);border-bottom:1px solid var(--line);}
-.mat .mn{color:#F0A66B;}
-.mat .note{font-size:12px;color:var(--dim);line-height:18px;max-width:520px;}
-.mat .note b{color:var(--text);font-weight:400;}
-.ft{position:absolute;left:0;right:0;bottom:8px;padding:0 22px;font-size:12px;color:#7E7565;}
-</style>
-</head>
-<body>
-<div class="hd"><h1>群落配色对照</h1><div class="sub">明度阶梯锁死 · 放宽色相窗口 + 雪线破例</div><div class="rule"></div></div>
-<div class="cols"><div>群落（id）</div><div>quad 主色</div><div>底</div><div>面板</div><div>槽位</div><div>文字样张</div><div>正文/面板</div><div>次要/面板</div><div>H / S（quad）</div></div>
-<div id="rows"></div>
-<div class="mat"><table id="matrix"></table><div class="note" id="note"></div></div>
-<div class="ft" id="ft"></div>
-<script>
-const BIOMES={
-  lake:    {name:"湖畔湿地",      q:"#767C61", src:"C_LICHEN 湿苔", h:120, s:0.280, qh:73},
-  plain:   {name:"苍翠草原",      q:"#5C7F35", src:"C_GRASS",      h: 86, s:0.200, qh:88},
-  forest:  {name:"密林/谷地",     q:"#3C6B4C", src:"C_LEAF",       h:160, s:0.260, qh:141},
-  highland:{name:"高山/台地/峡谷", q:"#887358", src:"C_STONE_W",    h: 10, s:0.240, qh:34},
-  snow:    {name:"雪线",          q:"#DCE6EC", src:"C_SNOW",       h:214, s:0.080, qh:202},
-  desert:  {name:"沙漠",          q:"#B8A05E", src:"C_DRY_M",      h: 38, s:0.300, qh:44},
-  mine:    {name:"矿区",          q:"#767585", src:"C_STONE",      h:246, s:0.175, qh:244},
-};
-const IDS=["lake","plain","forest","highland","snow","desert","mine"];
-const INK="#EDE7DA",SOFT="#D5CCBB";
-const L={stage:0.247,panel:0.253,slot:0.184};
-function _rgb(h){const s=h.replace("#","");return [0,2,4].map(i=>parseInt(s.substr(i,2),16));}
-function hslHex(h,s,l){
-  const k=n=>(n+h/30)%12,a=s*Math.min(l,1-l);
-  const f=n=>l-a*Math.max(-1,Math.min(k(n)-3,Math.min(9-k(n),1)));
-  const to=x=>Math.round(255*x).toString(16).padStart(2,"0").toUpperCase();
-  return "#"+to(f(0))+to(f(8))+to(f(4));
-}
-function lum(hex){const c=_rgb(hex).map(v=>{v/=255;return v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4);});
-  return .2126*c[0]+.7152*c[1]+.0722*c[2];}
-function cr(a,b){const la=lum(a),lb=lum(b),hi=Math.max(la,lb),lo=Math.min(la,lb);return (hi+.05)/(lo+.05);}
-function lab(hex){const c=_rgb(hex).map(v=>{v/=255;return v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4);});
-  const X=(.4124*c[0]+.3576*c[1]+.1805*c[2])/.95047,Y=.2126*c[0]+.7152*c[1]+.0722*c[2],Z=(.0193*c[0]+.1192*c[1]+.9505*c[2])/1.08883;
-  const f=t=>t>.008856?Math.pow(t,1/3):7.787*t+16/116;
-  return [116*f(Y)-16,500*(f(X)-f(Y)),200*(f(Y)-f(Z))];}
-function de(a,b){const A=lab(a),B=lab(b);return Math.hypot(A[0]-B[0],A[1]-B[1],A[2]-B[2]);}
-const box=document.getElementById("rows"),P={};
-IDS.forEach(id=>{
-  const b=BIOMES[id], cStage=hslHex(b.h,b.s,L.stage), cPanel=hslHex(b.h,b.s,L.panel), cSlot=hslHex(b.h,b.s,L.slot);
-  P[id]=cPanel;
-  const r1=cr(INK,cPanel), r2=cr(SOFT,cPanel);
-  const row=document.createElement("div");row.className="row";
-  row.innerHTML=
-    '<div class="id"><b>'+b.name+'</b><i>'+id+'</i></div>'+
-    '<div class="q"><s style="background:'+b.q+'"></s><span>'+b.src+'</span></div>'+
-    '<div class="sw"><i style="background:'+cStage+'"></i><span>'+cStage+'</span></div>'+
-    '<div class="sw"><i style="background:'+cPanel+'"></i><span>'+cPanel+'</span></div>'+
-    '<div class="sw"><i style="background:'+cSlot+'"></i><span>'+cSlot+'</span></div>'+
-    '<div class="tx" style="background:'+cPanel+';color:'+INK+'">角色 · 背包 8.2</div>'+
-    '<div class="cr '+(r1>=7?'ok':'')+'">'+r1.toFixed(2)+'<s>≥7.0</s></div>'+
-    '<div class="cr '+(r2>=4.5?'ok':'')+'">'+r2.toFixed(2)+'<s>≥4.5</s></div>'+
-    '<div class="hs"><b>H '+b.h+'°</b> S '+(b.s*100).toFixed(0)+'%<br>quad '+b.qh+'°'+(b.h-b.qh>=0?' +':' ')+(b.h-b.qh)+'</div>';
-  box.appendChild(row);
-});
-// ΔE 矩阵
-let minP=null,maxP=null;
-const M=IDS.map(a=>IDS.map(b=>{const d=de(P[a],P[b]);return d;}));
-IDS.forEach((a,i)=>IDS.forEach((b,j)=>{if(i<j){const d=M[i][j];if(!minP||d<minP.d)minP={d,a,b};if(!maxP||d>maxP.d)maxP={d,a,b};}}));
-const tb=document.getElementById("matrix");
-let html='<tr class="hd2"><td>ΔE76</td>'+IDS.map(i=>'<th>'+i+'</th>').join("")+'</tr>';
-IDS.forEach((a,i)=>{html+='<tr><td style="color:#EDE7DA">'+a+'</td>'+IDS.map((b,j)=>{
-  const d=M[i][j];
-  const cls=(i!==j&&d===minP.d)?' class="mn"':'';
-  return '<td'+cls+'>'+(i===j?'—':d.toFixed(1))+'</td>';}).join("")+'</tr>';});
-tb.innerHTML=html;
-document.getElementById("note").innerHTML=
-  '面板色两两 ΔE76：<b>最小 '+minP.d.toFixed(1)+'</b>（'+minP.a+' / '+minP.b+'），<b>最大 '+maxP.d.toFixed(1)+'</b>（'+maxP.a+' / '+maxP.b+'）。<br>'+
-  '约束：L 阶梯锁死（底 24.7% / 面板 25.3% / 槽位 18.4%），七套同一组；<br>'+
-  '雪线是唯一破例：H 214°、S 8%，不受暖调窗口约束。<br>'+
-  '若某套对比度不足，只收窄该套饱和度，一律不动明度。';
-document.getElementById("ft").textContent="色相起点 = 各群落 quad 主色（build_quad_set.py），为达到 ΔE ≥12 做了最小位移；文字 #EDE7DA / #D5CCBB 七套通用。";
-</script>
-</body>
-</html>
+.hs{font-size:12px;color:var(--dim);line-height:15px;} .hs b{font-weight:400;color:var(--text);}
+.ft{position:absolute;left:0;right:0;bottom:0;padding:8px 22px;font-size:12px;color:#8A8171;line-height:17px;border-top:1px solid var(--line);}
+</style></head><body>
+<div class="hd"><h1>群落配色对照</h1><div class="sub">色相 / 饱和度取各群落 quad 地表主色 · 只调明度 · 极性逐套自选</div><div class="rule"></div></div>
+<div class="cols"><div>群落（id）</div><div>quad 常量</div><div>极性</div><div>底</div><div>面板</div><div>槽位</div><div>文字样张</div><div>正文/面板</div><div>次要/面板</div><div>明度偏移</div></div>
+<div class="row">
+<div class="id"><b>湖畔湿地</b><i>lake</i></div>
+<div class="q"><s style="background:#767C61"></s><span>C_LICHEN</span></div>
+<div class="pol">深底浅米</div>
+<div class="sw"><i style="background:#3F4334"></i><span>#3F4334</span></div>
+<div class="sw"><i style="background:#35372B"></i><span>#35372B</span></div>
+<div class="sw"><i style="background:#2C2F24"></i><span>#2C2F24</span></div>
+<div class="tx" style="background:#35372B;color:#EDE7DA">角色 · 背包 8.2</div>
+<div class="cr ok">9.82<s>≥7.0</s></div>
+<div class="cr ok">7.30<s>≥4.5</s></div>
+<div class="hs"><b>ΔL -20.0</b><br>H 73 S 12%</div>
+</div><div class="row">
+<div class="id"><b>苍翠草原</b><i>plain</i></div>
+<div class="q"><s style="background:#5C7F35"></s><span>C_GRASS</span></div>
+<div class="pol">深底浅米</div>
+<div class="sw"><i style="background:#32451D"></i><span>#32451D</span></div>
+<div class="sw"><i style="background:#283717"></i><span>#283717</span></div>
+<div class="sw"><i style="background:#202C12"></i><span>#202C12</span></div>
+<div class="tx" style="background:#283717;color:#EDE7DA">角色 · 背包 8.2</div>
+<div class="cr ok">10.33<s>≥7.0</s></div>
+<div class="cr ok">7.68<s>≥4.5</s></div>
+<div class="hs"><b>ΔL -16.0</b><br>H 88 S 41%</div>
+</div><div class="row">
+<div class="id"><b>密林/谷地</b><i>forest</i></div>
+<div class="q"><s style="background:#3C6B4C"></s><span>C_LEAF</span></div>
+<div class="pol">深底浅米</div>
+<div class="sw"><i style="background:#284732"></i><span>#284732</span></div>
+<div class="sw"><i style="background:#203A29"></i><span>#203A29</span></div>
+<div class="sw"><i style="background:#1B3022"></i><span>#1B3022</span></div>
+<div class="tx" style="background:#203A29;color:#EDE7DA">角色 · 背包 8.2</div>
+<div class="cr ok">10.04<s>≥7.0</s></div>
+<div class="cr ok">7.47<s>≥4.5</s></div>
+<div class="hs"><b>ΔL -11.0</b><br>H 140 S 28%</div>
+</div><div class="row">
+<div class="id"><b>高山/台地/峡谷</b><i>highland</i></div>
+<div class="q"><s style="background:#887358"></s><span>C_STONE_W</span></div>
+<div class="pol">浅底深墨</div>
+<div class="sw"><i style="background:#BDAD99"></i><span>#BDAD99</span></div>
+<div class="sw"><i style="background:#C9BCAB"></i><span>#C9BCAB</span></div>
+<div class="sw"><i style="background:#AF9C83"></i><span>#AF9C83</span></div>
+<div class="tx" style="background:#C9BCAB;color:#1E1913">角色 · 背包 8.2</div>
+<div class="cr ok">9.36<s>≥7.0</s></div>
+<div class="cr ok">5.62<s>≥4.5</s></div>
+<div class="hs"><b>ΔL +23.1</b><br>H 34 S 21%</div>
+</div><div class="row">
+<div class="id"><b>雪线</b><i>snow</i></div>
+<div class="q"><s style="background:#DCE6EC"></s><span>C_SNOW</span></div>
+<div class="pol">浅底深墨</div>
+<div class="sw"><i style="background:#DCE6EC"></i><span>#DCE6EC</span></div>
+<div class="sw"><i style="background:#EBF1F4"></i><span>#EBF1F4</span></div>
+<div class="sw"><i style="background:#C5D5DF"></i><span>#C5D5DF</span></div>
+<div class="tx" style="background:#EBF1F4;color:#1E1913">角色 · 背包 8.2</div>
+<div class="cr ok">15.30<s>≥7.0</s></div>
+<div class="cr ok">9.18<s>≥4.5</s></div>
+<div class="hs"><b>ΔL -0.0</b><br>H 202 S 30%</div>
+</div><div class="row">
+<div class="id"><b>沙漠</b><i>desert</i></div>
+<div class="q"><s style="background:#B8A05E"></s><span>C_DRY_M</span></div>
+<div class="pol">浅底深墨</div>
+<div class="sw"><i style="background:#C2AE75"></i><span>#C2AE75</span></div>
+<div class="sw"><i style="background:#CCBA8A"></i><span>#CCBA8A</span></div>
+<div class="sw"><i style="background:#B79F5C"></i><span>#B79F5C</span></div>
+<div class="tx" style="background:#CCBA8A;color:#1E1913">角色 · 背包 8.2</div>
+<div class="cr ok">9.10<s>≥7.0</s></div>
+<div class="cr ok">5.46<s>≥4.5</s></div>
+<div class="hs"><b>ΔL +6.5</b><br>H 44 S 39%</div>
+</div><div class="row">
+<div class="id"><b>矿区</b><i>mine</i></div>
+<div class="q"><s style="background:#767585"></s><span>C_STONE</span></div>
+<div class="pol">深底浅米</div>
+<div class="sw"><i style="background:#414049"></i><span>#414049</span></div>
+<div class="sw"><i style="background:#37373E"></i><span>#37373E</span></div>
+<div class="sw"><i style="background:#303036"></i><span>#303036</span></div>
+<div class="tx" style="background:#37373E;color:#EDE7DA">角色 · 背包 8.2</div>
+<div class="cr ok">9.58<s>≥7.0</s></div>
+<div class="cr ok">7.12<s>≥4.5</s></div>
+<div class="hs"><b>ΔL -22.0</b><br>H 244 S 6%</div>
+</div><div class="ft">最近的两套：lake / forest ΔE 12.2；plain / forest ΔE 12.6；最远 plain / snow ΔE 70.2。环境色本身的明暗跨度就这么大，不设 ΔE 下限。<br>文字：浅底 #1E1913（次要 #4A3D2F），深底 #EDE7DA（次要 #D6C8AA）。图标格统一 16% 中性托底 + 1px 内暗边；角标底色固定深墨 #221C12，护甲四档色是提亮版。</div></body></html>

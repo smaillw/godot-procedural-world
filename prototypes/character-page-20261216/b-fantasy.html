@@ -13,12 +13,20 @@
  * 真值：character_page.gd / tools.gd（b8 七槽分支）/ bag_filter.gd / creature.gd
  * 等级、经验、法力游戏里没有 → 不出现，或只标占位。
  * ==========================================================================*/
-@property --bh{syntax:"<number>";inherits:true;initial-value:34.5;}
-@property --bs{syntax:"<number>";inherits:true;initial-value:0.235;}
+@property --po{syntax:"<number>";inherits:true;initial-value:-4;}
+@property --bh{syntax:"<number>";inherits:true;initial-value:88.4;}
+@property --bs{syntax:"<number>";inherits:true;initial-value:0.411;}
+@property --bl{syntax:"<number>";inherits:true;initial-value:19.3;}
+@property --ih{syntax:"<number>";inherits:true;initial-value:40;}
+@property --isv{syntax:"<number>";inherits:true;initial-value:0.47;}
+@property --il{syntax:"<number>";inherits:true;initial-value:85;}
+@property --idir{syntax:"<number>";inherits:true;initial-value:-1;}
+@property --fl{syntax:"<number>";inherits:true;initial-value:54;}
+@property --bal{syntax:"<number>";inherits:true;initial-value:66;}
 :root{
   /* ---- 结构 token（与配色无关，坐标/字号一律沿用） ---- */
-    --bh:34.5; --bs:0.235;
-  transition:--bh 360ms linear,--bs 360ms linear;
+    --bh:88.4; --bs:0.411; --bl:19.3; --ih:40; --isv:0.47; --il:85; --idir:-1; --fl:54; --bal:66; --po:-4;
+  transition:--bh 380ms linear,--bs 380ms linear,--bl 380ms linear,--ih 380ms linear,--isv 380ms linear,--il 380ms linear,--idir 380ms linear,--po 380ms linear,--fl 380ms linear,--bal 380ms linear;
 --font-ui:"Noto Sans SC","Noto Sans CJK SC","Source Han Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
   --fs-tiny:13px; --fs-body:16px; --fs-emph:20px; --fs-num:36px;
   --win-w:1280px; --win-h:720px; --stage-w:1240px; --stage-h:720px;
@@ -40,47 +48,59 @@
   --corner-lg:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 400'%3E%3Cdefs%3E%3Cg id='c' fill='none' stroke='%23000'%3E%3Cpath d='M34 128L128 34' stroke-width='2'/%3E%3Cpath d='M34 110L110 34' stroke-width='1'/%3E%3Cpath d='M34 92L92 34' stroke-width='1.5'/%3E%3Cpath d='M36 150h12M36 164h20M36 178h28' stroke-width='1'/%3E%3C/g%3E%3Cg id='d' fill='%23000'%3E%3Cpath d='M66 66l9 9-9 9-9-9z'/%3E%3Cpath d='M50 50l5 5-5 5-5-5z'/%3E%3C/g%3E%3C/defs%3E%3Cg%3E%3Cuse href='%23c'/%3E%3Cuse href='%23d'/%3E%3Cuse href='%23c' transform='translate(320,0) scale(-1,1)'/%3E%3Cuse href='%23d' transform='translate(320,0) scale(-1,1)'/%3E%3Cuse href='%23c' transform='translate(0,400) scale(1,-1)'/%3E%3Cuse href='%23d' transform='translate(0,400) scale(1,-1)'/%3E%3Cuse href='%23c' transform='translate(320,400) scale(-1,-1)'/%3E%3Cuse href='%23d' transform='translate(320,400) scale(-1,-1)'/%3E%3C/g%3E%3C/svg%3E");
 
   /* ============================================================================
-   * 群落配色（算法派生，不是手配七套）：明度阶梯锁死，每个群落只换色相 / 饱和度
-   *   基准 = 沙岩阶梯 H 34.5° / S 0.235（上一版定稿）
-   *   色相来源 = 各群落 quad 主色到基准色的最短角差 ×(10/180)，压到 ±10°
-   *   饱和度  = 主色色度(max−min)与基准色度 .114 之差 ×0.5，压到 ±0.05
-   *   L 阶梯（七套共用，逐层锁死）：受光 .253 / 侧 .222 / 暗 .184 / 槽 .184·.165 / 格 .190·.171
-   *   --bh / --bs 注册为 <number>，360ms 线性过渡：硬边色阶随 var 逐帧重算，不瞬切
+   * 群落配色（环境色派生）：色相 / 饱和度直接取各群落 quad 地表主色，只动明度
+   *   起点 = quad 常量 HSL；明度只调到“刚好过 7:1”为止，不为了统一去改色相
+   *   文字极性逐套自选：浅底深墨（雪线 / 沙漠 / 高山）· 深底浅米（其余四套）
+   *   数值 token 全部注册为 <number>，380ms 线性过渡 → 硬边色阶逐帧重算，不瞬切
+   *   L 偏移（相对环境色）：底 = --bl；面板 +3/−1/−6；槽 −7/−9；格 −8/−10
    * ==========================================================================*/
+  --bh:88.4; --bs:0.411; --bl:19.3; --ih:41.1; --isv:0.345; --il:89.2; --idir:-1; --fl:54; --bal:66; --po:-4;
   --glow:rgba(0,0,0,0);
-  --g1:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 24.7%);
-  --g2:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 22.5%);
-  --g3:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 20.0%);
-  --paper:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 23.9%);
-  --paper-2:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 22.2%);
-  --paper-3:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 19.2%);
-  --panel-1:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 25.3%);
-  --panel-2:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 22.2%);
-  --panel-3:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 18.4%);
-  --slot-1:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 18.4%);
-  --slot-2:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 16.5%);
-  --cell-1:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 19.0%);
-  --cell-2:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 17.1%);
-  --ph-1:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 24.5%);
-  --ph-2:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 19.2%);
-  --desk:hsl(calc(var(--bh)*1deg) calc(var(--bs)*50%) 13.0%);
-  /* 铜线：L 锁死，色相跟基准 +5~7°，饱和 +.18~.20（ui_theme GOLD / GOLD_DIM 同档） */
-  --frame:hsl(calc((var(--bh) + 7)*1deg) calc((var(--bs) + .20)*100%) 39%);
-  --frame-line:hsl(calc((var(--bh) + 5)*1deg) calc((var(--bs) + .20)*100%) 48%);
-  --pat-ink:hsl(calc((var(--bh) + 5)*1deg) calc((var(--bs) + .18)*100%) 54%);
-  --outline:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 17.1%);
-  /* 文字与点缀锁死不随群落动，保证图标/护甲四档不撞色 */
-  --ink:#EDE7DA; --ink-soft:#D5CCBB; --ink-muted:#C6BDAC; --ink-faint:#C2B9A7; --note:#CFC6B5;
-  --gold:#C8A44B; --gold-hi:#EAD79C; --gold-dim:#8E7038; --gold-line:#A98440;
-  --brass:#E8BB6C; --brass-light:#F2D69C; --brass-wash:rgba(232,187,108,.14); --brass-edge:rgba(232,187,108,.5);
-  --bevel:rgba(255,255,255,.09); --bevel-edge:rgba(0,0,0,.5); --slot-edge:rgba(0,0,0,.4);
-  --facet-1:rgba(255,255,255,.05); --facet-2:rgba(0,0,0,.18);
-  --facet-glow:hsl(calc((var(--bh) + 6)*1deg) calc((var(--bs) + .20)*100%) 62% / .09);
-  --rule:rgba(237,231,218,.14); --row-rule:rgba(200,164,75,.25);
-  --edge-12:rgba(0,0,0,.30); --edge-16:rgba(0,0,0,.38); --edge-22:rgba(0,0,0,.5);
-  --track:rgba(0,0,0,.36); --hover:rgba(255,255,255,.06);
-  --hi:rgba(255,255,255,.10); --lo:rgba(0,0,0,.34); --badge-bg:#221C12;
-  --dash:rgba(237,231,218,.24);
+  --g1:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) calc((var(--bl) + 2)*1%));
+  --g2:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) calc((var(--bl) - 1)*1%));
+  --g3:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) calc((var(--bl) - 4)*1%));
+  --paper:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) calc((var(--bl) + 1)*1%));
+  --paper-2:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) calc((var(--bl) - 2)*1%));
+  --paper-3:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) calc((var(--bl) - 5)*1%));
+  --panel-1:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) calc(min(var(--bl) + var(--po),94)*1%));
+  --panel-2:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) calc((var(--bl) - 1)*1%));
+  --panel-3:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) calc((var(--bl) - 8)*1%));
+  --slot-1:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) calc((var(--bl) - 7)*1%));
+  --slot-2:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) calc((var(--bl) - 9)*1%));
+  --cell-1:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) calc((var(--bl) - 8)*1%));
+  --cell-2:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) calc((var(--bl) - 10)*1%));
+  --ph-1:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) calc((var(--bl) + 2)*1%));
+  --ph-2:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) calc((var(--bl) - 8)*1%));
+  --outline:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) calc((var(--bl) - 10)*1%));
+  --desk:#1B1813;
+  /* 文字：极性与明度逐套切换，正文/次要/三级都由 --ih/--isv/--il/--idir 派生 */
+  --ink:hsl(calc(var(--ih)*1deg) calc(var(--isv)*100%) calc(var(--il)*1%));
+  --ink-soft:hsl(calc(var(--ih)*1deg) calc(var(--isv)*100%) calc((var(--il) + var(--idir)*14)*1%));
+  --ink-muted:hsl(calc(var(--ih)*1deg) calc(var(--isv)*100%) calc((var(--il) + var(--idir)*18)*1%));
+  --ink-faint:hsl(calc(var(--ih)*1deg) calc(var(--isv)*100%) calc((var(--il) + var(--idir)*24)*1%));
+  --note:hsl(calc(var(--ih)*1deg) calc(var(--isv)*100%) calc((var(--il) + var(--idir)*16)*1%));
+  /* 铜线 / 强调：明度跟着极性走（浅底压深、深底提亮），色相不变 */
+  --frame:hsl(calc((var(--bh) + 8)*1deg) calc((var(--bs) + .18)*100%) calc(var(--fl)*1%));
+  --frame-line:hsl(calc((var(--bh) + 8)*1deg) calc((var(--bs) + .18)*100%) calc((var(--fl) + 9)*1%));
+  --pat-ink:hsl(calc((var(--bh) + 8)*1deg) calc((var(--bs) + .18)*100%) calc((var(--fl) + 15)*1%));
+  --brass:hsl(36 60% calc(var(--bal)*1%));
+  --brass-light:hsl(38 62% calc((var(--bal) + 9)*1%));
+  --gold:hsl(38 55% calc((var(--bal) + 2)*1%));
+  --gold-hi:hsl(40 62% calc((var(--bal) + 12)*1%));
+  --gold-dim:hsl(36 45% calc((var(--bal) - 12)*1%));
+  --gold-line:hsl(36 48% calc((var(--bal) - 6)*1%));
+  --brass-wash:color-mix(in srgb,var(--brass) 14%,transparent);
+  --brass-edge:color-mix(in srgb,var(--brass) 55%,transparent);
+  --bevel:rgba(255,255,255,.09); --bevel-edge:rgba(0,0,0,.42); --slot-edge:rgba(0,0,0,.34);
+  --facet-1:rgba(255,255,255,.05); --facet-2:rgba(0,0,0,.16);
+  --facet-glow:color-mix(in srgb,var(--frame-line) 10%,transparent);
+  --rule:color-mix(in srgb,var(--ink) 14%,transparent);
+  --row-rule:color-mix(in srgb,var(--frame) 38%,transparent);
+  --edge-12:rgba(0,0,0,.18); --edge-16:rgba(0,0,0,.26); --edge-22:rgba(0,0,0,.34);
+  --track:color-mix(in srgb,var(--ink) 24%,transparent);
+  --hover:color-mix(in srgb,var(--ink) 8%,transparent);
+  --hi:rgba(255,255,255,.12); --lo:rgba(0,0,0,.30); --badge-bg:#221C12;
+  --dash:color-mix(in srgb,var(--ink) 26%,transparent);
   --c-hp:#E7817E; --c-hunger:#EEC478; --c-thirst:#86BFEA; --c-warmth:#F3A385; --alert:#F07E77;
   --armor-straw:#C9B27A; --armor-hide:#C09071; --armor-iron:#94A6B4; --armor-obsidian:#938FB4;
 }
@@ -282,8 +302,9 @@ body{font-family:var(--font-ui);color:var(--ink);line-height:1.34;overflow:hidde
   linear-gradient(135deg,var(--bevel) 0 calc(50% - .5px),var(--bevel-edge) calc(50% - .5px) calc(50% + .5px),transparent calc(50% + .5px)) left top/12px 12px no-repeat,
   linear-gradient(180deg,var(--cell-1) 0 12px,var(--cell-2) 12px);
   box-shadow:none;border:1px solid var(--edge-16);border-radius:0;}
-.cell .glow{background:linear-gradient(225deg,var(--facet-glow) 0 50%,transparent 50%);mix-blend-mode:normal;}
+.cell .glow{background:rgba(0,0,0,.16);box-shadow:inset 0 0 0 1px rgba(0,0,0,.30);mix-blend-mode:normal;}
 
+.hb::before{content:"";position:absolute;inset:3px;pointer-events:none;background:rgba(0,0,0,.16);box-shadow:inset 0 0 0 1px rgba(0,0,0,.28);}
 .hb{background:
   linear-gradient(135deg,var(--bevel) 0 calc(50% - .5px),var(--bevel-edge) calc(50% - .5px) calc(50% + .5px),transparent calc(50% + .5px)) left top/12px 12px no-repeat,
   linear-gradient(180deg,var(--slot-1) 0 11px,var(--slot-2) 11px);
@@ -325,7 +346,7 @@ body{font-family:var(--font-ui);color:var(--ink);line-height:1.34;overflow:hidde
 /* ---------- 群落切换：名称浮条 + 调试条（新增层，不改原有坐标与点击区） ---------- */
 .bt{position:absolute;left:500px;top:6px;width:242px;height:38px;pointer-events:none;
   display:flex;align-items:center;gap:8px;padding:0 13px;
-  background:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 18.4%);
+  background:var(--slot-1);
   border:2px solid var(--frame);
   clip-path:polygon(10px 0,calc(100% - 10px) 0,100% 10px,100% calc(100% - 10px),calc(100% - 10px) 100%,10px 100%,0 calc(100% - 10px),0 10px);
   opacity:0;transition:opacity 320ms linear;}
@@ -336,11 +357,11 @@ body{font-family:var(--font-ui);color:var(--ink);line-height:1.34;overflow:hidde
 .dbg{left:700px;top:692px;width:492px;height:24px;display:flex;align-items:center;gap:8px;
   font-size:var(--fs-tiny);color:var(--ink-faint);}
 .dbg .dbg-v{color:var(--brass);min-width:112px;}
-.dbg-btn{height:22px;padding:0 9px;background:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 18.4%);
+.dbg-btn{height:22px;padding:0 9px;background:var(--slot-1);
   border:1px solid var(--frame-line);border-radius:0;color:var(--ink-soft);
   font-family:inherit;font-size:var(--fs-tiny);cursor:pointer;
   clip-path:polygon(6px 0,100% 0,100% 100%,6px 100%,0 calc(100% - 6px),0 6px);}
-.dbg-btn:hover{background:hsl(calc(var(--bh)*1deg) calc(var(--bs)*100%) 22.2%);}
+.dbg-btn:hover{background:var(--slot-2);}
 .dbg-btn.on{border-color:var(--brass);color:var(--brass);}
 </style>
 </head>
@@ -702,27 +723,35 @@ const BIOMES={
   mine:    {name:"矿区",          q:"#767585", src:"C_STONE"},
 };
 const BIOME_IDS=["lake","plain","forest","highland","snow","desert","mine"];
-/* 群落配色定稿（放宽窗口 + 雪线破例）
- * 起点 = 各群落 quad 主色色相；为满足面板色两两 ΔE ≥12 做最小位移，L 阶梯照旧锁死
- * 雪线破例：C_SNOW 202° → 214°、饱和压到 8%，不受暖调窗口约束
- * 实测：七套面板色 ΔE 最小 12.2 / 最大 40.7；正文 7.11–9.56，次要 5.50–7.40
+/* 群落配色（环境色派生，2026-12-21 定稿）
+ * 色相 / 饱和度 = 各群落 quad 地表主色原值，一律不改；只调明度到刚好可读
+ * 文字极性逐套自选：snow/desert/highland 浅底深墨，其余深底浅米
+ * dh = 相对环境色的明度偏移；dwell 1.5s、过渡 380ms
  */
 const PALETTE={
-  lake:    {h:120,s:0.280,qh: 73},   /* quad C_LICHEN 湿苔 → 湿塘绿 */
-  plain:   {h: 86,s:0.200,qh: 88},   /* quad C_GRASS → 草甸黄绿 */
-  forest:  {h:160,s:0.260,qh:141},   /* quad C_LEAF → 林下青绿 */
-  highland:{h: 10,s:0.240,qh: 34},   /* quad C_STONE_W → 岩红 */
-  snow:    {h:214,s:0.080,qh:202},   /* quad C_SNOW → 冷端破例 */
-  desert:  {h: 38,s:0.300,qh: 44},   /* quad C_DRY_M → 沙金 */
-  mine:    {h:246,s:0.175,qh:244},   /* quad C_STONE → 矿紫 */
+  lake:     {h:73.3,s:0.122,bl:23.3,ih:41.1,isv:0.345,il:89.2,idir:-1,fl:54,bal:66},  /* C_LICHEN 深底浅字 */
+  plain:    {h:88.4,s:0.411,bl:19.3,ih:41.1,isv:0.345,il:89.2,idir:-1,fl:54,bal:66},  /* C_GRASS 深底浅字 */
+  forest:   {h:140.4,s:0.281,bl:21.7,ih:41.1,isv:0.345,il:89.2,idir:-1,fl:54,bal:66},  /* C_LEAF 深底浅字 */
+  highland: {h:33.8,s:0.214,bl:67.0,ih:32.7,isv:0.224,il:9.6,idir:1,fl:40,bal:32},  /* C_STONE_W 浅底深字 */
+  snow:     {h:202.5,s:0.296,bl:89.4,ih:32.7,isv:0.224,il:9.6,idir:1,fl:40,bal:32},  /* C_SNOW 浅底深字 */
+  desert:   {h:44.0,s:0.388,bl:61.0,ih:32.7,isv:0.224,il:9.6,idir:1,fl:40,bal:32},  /* C_DRY_M 浅底深字 */
+  mine:     {h:243.8,s:0.064,bl:27.0,ih:41.1,isv:0.345,il:89.2,idir:-1,fl:54,bal:66},  /* C_STONE 深底浅字 */
 };
-function biomeHS(id){var p=PALETTE[id];return {h:p.h,s:p.s,dh:p.h-p.qh,ds:p.s};}
+function biomeHS(id){var p=PALETTE[id];return p;}
 let curBiome="plain",locked=false,dwellT=0,toastT=0;
 const HOLD_TOAST=qs.get("toast")==="hold";   /* 截图用：浮条常驻 */
 function applyBiome(id){
   const p=biomeHS(id),r=document.documentElement;
-  r.style.setProperty("--bh",p.h.toFixed(2));
-  r.style.setProperty("--bs",p.s.toFixed(3));
+  r.style.setProperty("--bh",p.h);
+  r.style.setProperty("--bs",p.s);
+  r.style.setProperty("--bl",p.bl);
+  r.style.setProperty("--ih",p.ih);
+  r.style.setProperty("--isv",p.isv);
+  r.style.setProperty("--il",p.il);
+  r.style.setProperty("--idir",p.idir);
+  r.style.setProperty("--fl",p.fl);
+  r.style.setProperty("--bal",p.bal);
+  r.style.setProperty("--po",p.idir>0?6:-4);
   $("#dbgName").textContent=BIOMES[id].name+(locked?"（锁定）":"");
 }
 function showBanner(id){
