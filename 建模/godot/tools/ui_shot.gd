@@ -89,41 +89,38 @@ func _initialize() -> void:
 		{"at": 10, "free_home": true},
 		{"at": 12, "key": KEY_I},
 		{"at": 18, "shot": "02_focus.png"},
-		{"at": 20, "click_slot": "body"},
-		{"at": 34, "shot": "03_manage_armor.png"},
-		{"at": 36, "filter": "all"},
-		{"at": 38, "pick": "wood"},
-		{"at": 44, "shot": "04_cat_all.png"},
-		{"at": 46, "filter": "equip"},
-		{"at": 52, "shot": "05_cat_equip.png"},
-		{"at": 54, "filter": "material"},
-		{"at": 60, "shot": "06_cat_material.png"},
-		{"at": 62, "filter": "prop"},
-		{"at": 68, "shot": "07_cat_prop.png"},
-		{"at": 70, "purge_prop": true},
-		{"at": 80, "shot": "08_cat_empty.png"},
-		{"at": 84, "click_belt": true},
-		{"at": 100, "shot": "09_focus_back.png"},
-		{"at": 104, "key": KEY_TAB},
-		{"at": 120, "key": KEY_TAB},
-		{"at": 132, "shot": "10_focus_tab.png"},
-		{"at": 136, "key": KEY_ESCAPE},
-		{"at": 142, "shot": "11_hud.png"},
-		{"at": 144, "key": KEY_J},
-		{"at": 152, "shot": "12_catalog.png"},
-		{"at": 154, "key": KEY_ESCAPE},
-		{"at": 156, "craft": true},
-		{"at": 162, "shot": "13_craft.png"},
-		{"at": 164, "craft_close": true},
-		{"at": 166, "chest": true},
-		{"at": 172, "shot": "14_chest.png"},
-		{"at": 174, "chest_close": true},
-		{"at": 176, "loading": true},
-		{"at": 182, "shot": "15_loading.png"},
-		{"at": 184, "free_loading": true},
-		{"at": 186, "death": true},
-		{"at": 192, "shot": "16_death.png"},
-		{"at": 196, "quit": true},
+		{"at": 20, "slot": "body"},
+		{"at": 30, "shot": "03_slot.png"},
+		{"at": 32, "filter": "equip"},
+		{"at": 38, "shot": "04_equip.png"},
+		{"at": 40, "filter": "all"},
+		{"at": 42, "pick": "wood"},
+		{"at": 48, "shot": "05_item.png"},
+		{"at": 50, "biome": "snow"},
+		{"at": 58, "shot": "06_snow.png"},
+		{"at": 60, "biome": "desert"},
+		{"at": 68, "shot": "07_desert.png"},
+		{"at": 70, "biome": "mine"},
+		{"at": 78, "shot": "08_mine.png"},
+		{"at": 80, "biome": "plain"},
+		{"at": 86, "shot": "09_plain.png"},
+		{"at": 88, "key": KEY_ESCAPE},
+		{"at": 94, "shot": "10_hud.png"},
+		{"at": 96, "key": KEY_J},
+		{"at": 104, "shot": "11_catalog.png"},
+		{"at": 106, "key": KEY_ESCAPE},
+		{"at": 108, "craft": true},
+		{"at": 114, "shot": "12_craft.png"},
+		{"at": 116, "craft_close": true},
+		{"at": 118, "chest": true},
+		{"at": 124, "shot": "13_chest.png"},
+		{"at": 126, "chest_close": true},
+		{"at": 128, "loading": true},
+		{"at": 134, "shot": "14_loading.png"},
+		{"at": 136, "free_loading": true},
+		{"at": 138, "death": true},
+		{"at": 142, "shot": "15_death.png"},
+		{"at": 146, "quit": true},
 	]
 
 func _process(_delta: float) -> bool:
@@ -215,6 +212,14 @@ func _process(_delta: float) -> bool:
 			if pg3 != null and pg3.has_method("set_filter"):
 				pg3.call("set_filter", "prop")
 			print("%s PURGE prop removed=%d" % [TAG, removed])
+		if s.has("biome"):
+			# B 版：换群落配色 + 顶部 242×38 浮条（1.8 s 后淡出）。
+			var pg5 = (_menu.get("_pages") as Dictionary).get("character", null)
+			if pg5 != null and pg5.has_method("set_biome"):
+				pg5.call("set_biome", String(s["biome"]))
+				if pg5.has_method("show_biome_toast"):
+					pg5.call("show_biome_toast")
+				print("%s BIOME %s" % [TAG, String(s["biome"])])
 		if s.has("click_belt"):
 			# 真鼠标点第 8 槽（背包槽）：装备带固定不动，验证命中测试与开合。
 			_click_belt("bag", "")
