@@ -90,6 +90,12 @@ var _pal := {}
 var _biome := "plain"
 ## 调试/截图可以直接锁一套配色；不锁时跟随 survival 的当前群落。
 var _biome_locked := false
+## 群落驻留：切换后稳定 1.5 s 才生效，来回走动不反复闪。
+var _pending_biome := ""
+var _pending_since := 0.0
+var _cand_index := 0
+var _cand_btn: Button
+var _lock_btn: Button
 
 var _preview_model: Node3D = null
 var _gear_tick := 0.0
@@ -148,11 +154,32 @@ func _current_biome() -> String:
 func set_biome(id: String) -> void:
 	var key := id if THEME.has(id) else "plain"
 	_biome_locked = true
+	_switch_to(key)
+
+## 群落切换：先抓一帧旧配色做 380 ms 交叉淡出，再重建新配色。
+func _switch_to(key: String) -> void:
 	if key == _biome and not _pal.is_empty():
 		return
+	var snap: Image = null
+	if DisplayServer.get_name() != "headless":
+		var vp := get_viewport()
+		if vp != null and vp.get_texture() != null:
+			snap = vp.get_texture().get_image()
 	_biome = key
 	_pal = THEME.palette(key)
 	_rebuild()
+	if snap != null:
+		var ov := TextureRect.new()
+		ov.texture = ImageTexture.create_from_image(snap)
+		ov.position = -global_position
+		ov.size = get_viewport_rect().size
+		ov.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ov.stretch_mode = TextureRect.STRETCH_SCALE
+		ov.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(ov)
+		var tw := create_tween()
+		tw.tween_property(ov, "modulate:a", 0.0, 0.38)
+		tw.tween_callback(ov.queue_free)
 
 func unlock_biome() -> void:
 	_biome_locked = false
@@ -257,6 +284,11 @@ func _build_left() -> void:
 	_left.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_left)
 	_panel(_left, Vector2.ZERO, Vector2(LEFT_W, LEFT_H), _pal["panel2"], Color(0, 0, 0, 0), 0)
+	var deco: Control = UIPanelDeco.new()
+	deco.position = Vector2.ZERO
+	deco.size = Vector2(LEFT_W, LEFT_H)
+	_left.add_child(deco)
+	(deco as UIPanelDeco).setup(_pal, 12.0, true)
 	_lbl(_left, "状态", Vector2(12, 4), Vector2(80, 18), FS_TINY, _pal["brass"])
 	# 四维状态：44 高一行，图标 18 / 标签 13 / 数值 20 / 底部 2 px 条
 	var defs := [
@@ -340,8 +372,13 @@ func _build_middle() -> void:
 	bg.stretch_mode = TextureRect.STRETCH_SCALE
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_middle.add_child(bg)
-	var frame := _panel(_middle, CHAR_POS, CHAR_SIZE, Color(0, 0, 0, 0), _pal["frame"], 2)
+	var frame := _panel(_middle, CHAR_POS, CHAR_SIZE, Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0)
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var cdeco: Control = UIPanelDeco.new()
+	cdeco.position = CHAR_POS
+	cdeco.size = CHAR_SIZE
+	_middle.add_child(cdeco)
+	(cdeco as UIPanelDeco).setup(_pal, 16.0, false)
 	_add_character_view(_middle, CHAR_POS, CHAR_SIZE)
 	# 行囊
 	var pack_icon := Control.new()
@@ -398,9 +435,8 @@ func _build_right() -> void:
 	_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_grid)
 	for i in BAG_CAP_MAX:
-		var cell := _cell_button()
+		var cell := _cell_button(i)
 		cell.position = Vector2(float(i % BAG_COLS) * CELL_STEP, float(i / BAG_COLS) * CELL_STEP)
-		cell.pressed.connect(_on_cell_index.bind(i))
 		_grid.add_child(cell)
 	_grid_empty = _lbl(self, "这个分类没有物品", GRID_POS + Vector2(0, 126),
 			Vector2(BAG_COLS * CELL_STEP, 20), FS_TINY, _pal["ink_muted"],
@@ -411,7 +447,11 @@ func _build_right() -> void:
 	_detail.size = DETAIL_SIZE
 	_detail.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_detail)
-	_panel(_detail, Vector2.ZERO, DETAIL_SIZE, _pal["panel2"], _pal["frame"], 2)
+	var ddeco: Control = UIPanelDeco.new()
+	ddeco.position = Vector2.ZERO
+	ddeco.size = DETAIL_SIZE
+	_detail.add_child(ddeco)
+	(ddeco as UIPanelDeco).setup(_pal, 16.0, true)
 	_detail_body = Control.new()
 	_detail_body.size = DETAIL_SIZE
 	_detail_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -424,6 +464,38 @@ func _build_flash() -> void:
 	_flash_timer.wait_time = 2.2
 	_flash_timer.timeout.connect(_clear_flash)
 	add_child(_flash_timer)
+	# 锁定配色开关：锁定后不再跟随 survival 的群落，便于截图/对比。
+	_lock_btn = Button.new()
+	_lock_btn.position = Vector2(1010, 694)
+	_lock_btn.size = Vector2(206, 22)
+	_lock_btn.focus_mode = Control.FOCUS_NONE
+	_lock_btn.add_theme_font_size_override("font_size", FS_TINY)
+	_lock_btn.add_theme_color_override("font_color", _pal["ink_faint"])
+	_lock_btn.add_theme_stylebox_override("normal", _box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0))
+	_lock_btn.add_theme_stylebox_override("hover", _box(_pal["hover"], Color(0, 0, 0, 0), 0, 0))
+	_lock_btn.pressed.connect(_on_lock_pressed)
+	add_child(_lock_btn)
+	_refresh_lock_btn()
+
+func _on_lock_pressed() -> void:
+	_biome_locked = not _biome_locked
+	_refresh_lock_btn()
+	if not _biome_locked:
+		_pending_biome = ""
+		_tick_biome()
+
+func _refresh_lock_btn() -> void:
+	if _lock_btn == null:
+		return
+	_lock_btn.text = "配色：已锁定（%s）" % THEME.name_of(_biome) if _biome_locked else "配色：跟随群落"
+	_lock_btn.add_theme_color_override("font_color",
+			_pal["brass"] if _biome_locked else _pal["ink_faint"])
+
+func _on_cand_pressed(n: int) -> void:
+	if n <= 0:
+		return
+	_cand_index = (_cand_index + 1) % n
+	_render_detail()
 
 func _build_toast() -> void:
 	_toast = Control.new()
@@ -462,6 +534,23 @@ func refresh() -> void:
 	_refresh_filters()
 	_rebuild_grid()
 	_render_detail()
+	_tick_biome()
+
+## 驻留 1.5 s：期间来回换群落只重置计时，不来回闪。
+func _tick_biome() -> void:
+	if _biome_locked or _biome == "":
+		return
+	var live := _current_biome()
+	if live == _biome:
+		_pending_biome = ""
+		return
+	if live != _pending_biome:
+		_pending_biome = live
+		_pending_since = Time.get_ticks_msec()
+		return
+	if Time.get_ticks_msec() - _pending_since >= 1500:
+		_pending_biome = ""
+		_switch_to(live)
 
 func refresh_stats() -> void:
 	_refresh_stats()
@@ -588,6 +677,7 @@ func _on_eq_pressed(key: String) -> void:
 func select_slot(slot: String) -> void:
 	_selected_slot = slot
 	_selected_item = ""
+	_cand_index = 0
 	_refresh_left()
 	_rebuild_grid()
 	_render_detail()
@@ -697,7 +787,7 @@ func set_filter(cat: String) -> void:
 	_rebuild_grid()
 	_render_detail()
 
-func _cell_button() -> Button:
+func _cell_button(i: int) -> Button:
 	var b := Button.new()
 	b.size = Vector2(CELL, CELL)
 	b.focus_mode = Control.FOCUS_NONE
@@ -705,6 +795,36 @@ func _cell_button() -> Button:
 	b.add_theme_stylebox_override("hover", _box(_pal["cell2"], _pal["brass"], 1, 0))
 	b.add_theme_stylebox_override("pressed", _box(_pal["cell2"], _pal["brass"], 2, 0))
 	b.add_theme_stylebox_override("disabled", _box(_pal["cell1"], _pal["edge16"], 1, 0))
+	if not b.has_meta(&"wired"):
+		b.set_meta(&"wired", true)
+		b.pressed.connect(_on_cell_index.bind(i))
+	# 图标格缺口：奇数格右上 6 / 偶数格左下 6 / 5n 右上 5 / 7n 右下 4（四档缺口）
+	var size_n := 6.0
+	var top := true
+	var left := false
+	if i % 2 == 1:
+		top = false
+		left = true
+	if (i + 1) % 5 == 0:
+		size_n = 5.0
+		top = true
+		left = false
+	if (i + 1) % 7 == 0:
+		size_n = 4.0
+		top = false
+		left = false
+	var notch := Polygon2D.new()
+	if top and not left:
+		notch.polygon = PackedVector2Array([Vector2(CELL - size_n, 0), Vector2(CELL, 0),
+			Vector2(CELL, size_n)])
+	elif left and not top:
+		notch.polygon = PackedVector2Array([Vector2(0, CELL - size_n), Vector2(size_n, CELL),
+			Vector2(0, CELL)])
+	else:
+		notch.polygon = PackedVector2Array([Vector2(CELL - size_n, CELL), Vector2(CELL, CELL),
+			Vector2(CELL, CELL - size_n)])
+	notch.color = _pal["panel3"]
+	b.add_child(notch)
 	return b
 
 func _on_cell_index(i: int) -> void:
@@ -928,15 +1048,32 @@ func _render_slot_detail(slot: String) -> void:
 			Vector2(444, 18), FS_TINY, _pal["ink_muted"])
 	_panel(_detail_body, Vector2(14, 62), Vector2(444, 1), _pal["row_rule"], Color(0, 0, 0, 0), 0)
 	var cands := _armor_candidates(slot, cur)
-	var cand := String(cands[0]) if not cands.is_empty() else ""
+	var cand := String(cands[_cand_index % cands.size()]) if not cands.is_empty() else ""
 	_lbl(_detail_body, "当前", Vector2(90, 68), Vector2(150, 18), FS_TINY, _pal["ink_muted"])
 	_lbl(_detail_body, "候选", Vector2(250, 68), Vector2(150, 18), FS_TINY, _pal["ink_muted"])
 	_lbl(_detail_body, "差值", Vector2(380, 68), Vector2(78, 18), FS_TINY, _pal["ink_muted"],
 			HORIZONTAL_ALIGNMENT_RIGHT)
 	_lbl(_detail_body, "空置" if cur == "" else ItemDB.item_name(cur), Vector2(90, 84),
 			Vector2(150, 22), FS_BODY, _pal["ink_muted"] if cur == "" else _pal["ink"])
-	_lbl(_detail_body, "无备件" if cand == "" else ItemDB.item_name(cand), Vector2(250, 84),
-			Vector2(126, 22), FS_BODY, _pal["ink_muted"] if cand == "" else _pal["ink_soft"])
+	if cand != "" and cands.size() > 1:
+		# 候选可点：点名字换下一件备件（当前选择下标回绕）。
+		var cb := Button.new()
+		cb.position = Vector2(250, 82)
+		cb.size = Vector2(126, 22)
+		cb.text = ItemDB.item_name(cand)
+		cb.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		cb.focus_mode = Control.FOCUS_NONE
+		cb.add_theme_font_size_override("font_size", FS_BODY)
+		cb.add_theme_color_override("font_color", _pal["ink_soft"])
+		cb.add_theme_stylebox_override("normal", _box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0))
+		cb.add_theme_stylebox_override("hover", _box(_pal["hover"], Color(0, 0, 0, 0), 0, 0))
+		cb.tooltip_text = "点击换看下一件同类备件（共 %d 件）" % cands.size()
+		cb.pressed.connect(_on_cand_pressed.bind(cands.size()))
+		_detail_body.add_child(cb)
+		_cand_btn = cb
+	else:
+		_lbl(_detail_body, "无备件" if cand == "" else ItemDB.item_name(cand), Vector2(250, 84),
+				Vector2(126, 22), FS_BODY, _pal["ink_muted"] if cand == "" else _pal["ink_soft"])
 	_lbl(_detail_body, "已拥有 %d 件" % (cands.size() + (0 if cur == "" else 1)),
 			Vector2(380, 86), Vector2(78, 18), FS_TINY, _pal["ink_muted"],
 			HORIZONTAL_ALIGNMENT_RIGHT)
@@ -1309,6 +1446,7 @@ func _process(delta: float) -> void:
 		return
 	_gear_tick = 0.0
 	_refresh_stats()
+	_tick_biome()
 	if _gear_signature() != _gear_sig:
 		_rebuild_preview_gear()
 		_refresh_left()

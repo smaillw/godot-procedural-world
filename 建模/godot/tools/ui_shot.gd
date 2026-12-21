@@ -90,37 +90,57 @@ func _initialize() -> void:
 		{"at": 12, "key": KEY_I},
 		{"at": 18, "shot": "02_focus.png"},
 		{"at": 20, "slot": "body"},
-		{"at": 30, "shot": "03_slot.png"},
-		{"at": 32, "filter": "equip"},
+		{"at": 28, "shot": "03_slot.png"},
+		{"at": 30, "cand": true},
+		{"at": 34, "shot": "03b_cand.png"},
+		{"at": 36, "filter": "equip"},
 		{"at": 38, "shot": "04_equip.png"},
 		{"at": 40, "filter": "all"},
 		{"at": 42, "pick": "wood"},
 		{"at": 48, "shot": "05_item.png"},
-		{"at": 50, "biome": "snow"},
-		{"at": 58, "shot": "06_snow.png"},
-		{"at": 60, "biome": "desert"},
-		{"at": 68, "shot": "07_desert.png"},
-		{"at": 70, "biome": "mine"},
+		{"at": 50, "hotbar": 0},
+		{"at": 52, "report": true},
+		{"at": 54, "shot": "05b_hotbar.png"},
+		{"at": 56, "biome": "snow"},
+		{"at": 62, "shot": "06_snow.png"},
+		{"at": 64, "biome": "desert"},
+		{"at": 70, "shot": "07_desert.png"},
+		{"at": 72, "biome": "mine"},
 		{"at": 78, "shot": "08_mine.png"},
 		{"at": 80, "biome": "plain"},
 		{"at": 86, "shot": "09_plain.png"},
-		{"at": 88, "key": KEY_ESCAPE},
-		{"at": 94, "shot": "10_hud.png"},
-		{"at": 96, "key": KEY_J},
-		{"at": 104, "shot": "11_catalog.png"},
-		{"at": 106, "key": KEY_ESCAPE},
-		{"at": 108, "craft": true},
-		{"at": 114, "shot": "12_craft.png"},
-		{"at": 116, "craft_close": true},
-		{"at": 118, "chest": true},
-		{"at": 124, "shot": "13_chest.png"},
-		{"at": 126, "chest_close": true},
-		{"at": 128, "loading": true},
-		{"at": 134, "shot": "14_loading.png"},
-		{"at": 136, "free_loading": true},
-		{"at": 138, "death": true},
-		{"at": 142, "shot": "15_death.png"},
-		{"at": 146, "quit": true},
+		{"at": 88, "biome": "lake"},
+		{"at": 91, "shot": "20_lake.png"},
+		{"at": 93, "biome": "plain"},
+		{"at": 96, "shot": "21_plain.png"},
+		{"at": 98, "biome": "forest"},
+		{"at": 101, "shot": "22_forest.png"},
+		{"at": 103, "biome": "highland"},
+		{"at": 106, "shot": "23_highland.png"},
+		{"at": 108, "biome": "snow"},
+		{"at": 111, "shot": "24_snow.png"},
+		{"at": 113, "biome": "desert"},
+		{"at": 116, "shot": "25_desert.png"},
+		{"at": 118, "biome": "mine"},
+		{"at": 121, "shot": "26_mine.png"},
+		{"at": 124, "biome": "plain"},
+		{"at": 126, "key": KEY_ESCAPE},
+		{"at": 130, "shot": "10_hud.png"},
+		{"at": 134, "key": KEY_J},
+		{"at": 142, "shot": "11_catalog.png"},
+		{"at": 144, "key": KEY_ESCAPE},
+		{"at": 146, "craft": true},
+		{"at": 150, "shot": "12_craft.png"},
+		{"at": 152, "craft_close": true},
+		{"at": 154, "chest": true},
+		{"at": 158, "shot": "13_chest.png"},
+		{"at": 160, "chest_close": true},
+		{"at": 162, "loading": true},
+		{"at": 166, "shot": "14_loading.png"},
+		{"at": 168, "free_loading": true},
+		{"at": 170, "death": true},
+		{"at": 174, "shot": "15_death.png"},
+		{"at": 178, "quit": true},
 	]
 
 func _process(_delta: float) -> bool:
@@ -212,6 +232,28 @@ func _process(_delta: float) -> bool:
 			if pg3 != null and pg3.has_method("set_filter"):
 				pg3.call("set_filter", "prop")
 			print("%s PURGE prop removed=%d" % [TAG, removed])
+		if s.has("report"):
+			var tl0 := _world.get_node_or_null("Tools")
+			print("%s REPORT equipped=%s" % [TAG,
+					String(tl0.get("equipped")) if tl0 != null else "?"])
+		if s.has("cand"):
+			# 真鼠标点「候选名字」：轮换到下一件同类备件。
+			var pgc = (_menu.get("_pages") as Dictionary).get("character", null)
+			if pgc != null:
+				var cb = pgc.get("_cand_btn")
+				if cb is Control:
+					_click_control(cb)
+		if s.has("hotbar"):
+			# 真鼠标点顶部快捷栏某一格：验证命中测试与换手反馈。
+			var pgh = (_menu.get("_pages") as Dictionary).get("character", null)
+			if pgh != null:
+				var cells = pgh.get("_hotbar_cells")
+				var idx := int(s["hotbar"])
+				if cells is Array and idx < (cells as Array).size():
+					_click_control((cells as Array)[idx]["btn"])
+				var tl := _world.get_node_or_null("Tools")
+				print("%s HOTBAR %d equipped=%s" % [TAG, idx,
+						String(tl.get("equipped")) if tl != null else "?"])
 		if s.has("biome"):
 			# B 版：换群落配色 + 顶部 242×38 浮条（1.8 s 后淡出）。
 			var pg5 = (_menu.get("_pages") as Dictionary).get("character", null)
@@ -280,6 +322,21 @@ func _hide_overlay() -> void:
 
 ## 真鼠标点顶部装备带里的某一格（bag / 某护甲位）：画布坐标 → 窗口坐标乘 content_scale。
 ## 装备带固定在顶部、两个模式都不缩放，所以这个坐标在特写/管理态都成立。
+## 真鼠标点任意 Control：画布坐标 → 窗口坐标按 content_scale 折算。
+func _click_control(c: Control) -> void:
+	var canvas_p: Vector2 = c.get_global_rect().get_center()
+	var win := root.size
+	var cs := Vector2(win) / Vector2(root.content_scale_size)
+	var p := canvas_p * cs.x
+	for pressed in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = pressed
+		ev.position = p
+		ev.global_position = p
+		Input.parse_input_event(ev)
+	print("%s CLICK canvas=%s win=%s" % [TAG, canvas_p, p])
+
 func _click_belt(kind: String, slot: String) -> void:
 	var page = (_menu.get("_pages") as Dictionary).get("character", null)
 	if page == null:
@@ -336,8 +393,8 @@ func _seed_items() -> void:
 	if tl == null:
 		tl = get_first_node_in_group(&"tools")
 	if tl != null and tl.has_method("add_tool"):
-		for id in ["straw_hood", "straw_vest", "hide_vest", "straw_wraps", "straw_pads",
-				"straw_bracers", "straw_belt", "stone_axe", "torch",
+		for id in ["straw_hood", "straw_vest", "hide_vest", "iron_vest", "obsidian_vest",
+				"straw_wraps", "straw_pads", "straw_bracers", "straw_belt", "stone_axe", "torch",
 				"straw_shoes", "hide_shoes", "iron_shoes", "obsidian_shoes"]:
 			tl.call("add_tool", id)
 		if tl.has_method("equip"):
