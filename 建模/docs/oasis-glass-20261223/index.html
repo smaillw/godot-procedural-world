@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>绿洲与玻璃原 A/B 验收 · 2026-12-23</title>
+<style>
+  :root {
+    --bg: #14130f;
+    --panel: #1e1c17;
+    --ink: #e8e2d2;
+    --dim: #a49c88;
+    --line: #3a352b;
+    --accent: #c9a227;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 32px 40px 64px;
+    background: var(--bg); color: var(--ink);
+    font-family: "Noto Sans SC", "Source Han Sans SC", system-ui, sans-serif;
+    font-size: 14px; line-height: 1.7;
+  }
+  h1 { font-size: 22px; margin: 0 0 6px; letter-spacing: 1px; }
+  h2 { font-size: 17px; margin: 40px 0 10px; color: var(--accent); }
+  h3 { font-size: 14px; margin: 24px 0 8px; color: var(--dim); font-weight: 500; }
+  .sub { color: var(--dim); margin: 0 0 18px; }
+  .meta {
+    border: 1px solid var(--line); background: var(--panel);
+    padding: 12px 16px; border-radius: 4px; margin: 16px 0 8px;
+    font-family: ui-monospace, "Cascadia Mono", monospace; font-size: 12px;
+    color: var(--dim); white-space: pre-wrap;
+  }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0 4px; }
+  .pair figure { margin: 0; }
+  .pair img { width: 100%; display: block; border: 1px solid var(--line); border-radius: 3px; }
+  figcaption { font-size: 12px; color: var(--dim); padding-top: 4px; }
+  .tag { color: var(--accent); }
+  ul { margin: 6px 0 6px 18px; padding: 0; }
+  li { margin: 3px 0; }
+  code { font-family: ui-monospace, monospace; color: #d9c98d; }
+  table { border-collapse: collapse; margin: 8px 0; font-size: 13px; }
+  th, td { border: 1px solid var(--line); padding: 5px 10px; text-align: left; }
+  th { background: var(--panel); color: var(--dim); font-weight: 500; }
+  .ok { color: #7fbf6a; }
+  .warn { color: #d9915a; }
+</style>
+</head>
+<body>
+
+<h1>绿洲与玻璃原 · 改前 / 改后实机截图</h1>
+<p class="sub">验收对象：<code>feat/oasis-glass-polish</code> @ <code>438edb1</code>（改后）对照 <code>main</code> @ <code>9d1daa5</code>（改前，即该分支父提交）。本轮只出图、不改代码。</p>
+
+<div class="meta">渲染：Godot 4.7.2 stable · Forward+ · Vulkan(llvmpipe 软件光栅) · 1280×720 带窗口
+种子：20261014（默认，两版一致）
+时间/天气：--time=0.5（正午）--weather=clear（都冻结，排除时段与天气变量）
+玩家位置：--player-at 固定（绿洲 2244.9,1667.5 / 玻璃原 2159.7,1899.8）
+机位：探针自建固定相机，俯角 55°/40°/18°，距离 34/20/12 m，FOV 45/45/60
+      （IsoCamera 的遮挡回避会把贴地机位拉到角色脸上，故取景用独立相机；两版同一套参数）
+世界坐标：绿洲心 (2244.9,1652.5) r=12 水面 y=3.00；玻璃原心 (2159.7,1881.8) GLASS_R=13.5</div>
+
+<h2>一、玻璃原：黑玻璃盘</h2>
+<p class="sub">改前是一整块近黑玻璃 + 稀疏亮裂纹；改后是「三段色带 + 每块碎块自己的色阶 + 更密的硬裂纹 + 盘外暖灰过渡带」。</p>
+
+<div class="pair">
+  <figure><img src="before/glass_01_wide.png" alt="改前 玻璃原 全景"><figcaption><span class="tag">改前</span> 01_wide · 俯角 55° / 34 m</figcaption></figure>
+  <figure><img src="after/glass_01_wide.png" alt="改后 玻璃原 全景"><figcaption><span class="tag">改后</span> 01_wide · 俯角 55° / 34 m</figcaption></figure>
+</div>
+
+<div class="pair">
+  <figure><img src="before/glass_02_mid.png" alt="改前 玻璃原 中景"><figcaption><span class="tag">改前</span> 02_mid · 俯角 40° / 20 m</figcaption></figure>
+  <figure><img src="after/glass_02_mid.png" alt="改后 玻璃原 中景"><figcaption><span class="tag">改后</span> 02_mid · 俯角 40° / 20 m</figcaption></figure>
+</div>
+
+<div class="pair">
+  <figure><img src="before/glass_03_low.png" alt="改前 玻璃原 低机位"><figcaption><span class="tag">改前</span> 03_low · 俯角 18° / 12 m</figcaption></figure>
+  <figure><img src="after/glass_03_low.png" alt="改后 玻璃原 低机位"><figcaption><span class="tag">改后</span> 03_low · 俯角 18° / 12 m</figcaption></figure>
+</div>
+
+<h3>改后额外一项：glass_facet_on=1（块面法线诊断开关，默认 0）</h3>
+<div class="pair">
+  <figure><img src="after/glass_03_low.png" alt="facet 0"><figcaption><span class="tag">改后</span> facet_on=0（默认外观）· 03_low</figcaption></figure>
+  <figure><img src="after/glass_04_low_facet1.png" alt="facet 1"><figcaption><span class="tag">改后</span> facet_on=1 · 03_low（同机位）</figcaption></figure>
+</div>
+
+<h3>像素差异热图（改前↔改后，03_low，差值 ×4 放大）</h3>
+<div class="pair">
+  <figure><img src="diff_glass_03_low.png" alt="差异热图"><figcaption>天空/远山完全一致，差异全部落在玻璃盘与盘缘；说明两版几何/机位一致，差异来自着色。</figcaption></figure>
+  <figure><img src="diff_glass_01_wide.png" alt="差异热图 全景"><figcaption>全景同机位的差异分布：盘内整体换色，盘缘过渡带变化最大。</figcaption></figure>
+</div>
+
+<h2>二、绿洲：水面与岸带</h2>
+<p class="sub">改前是两档岸带（湿沙 / 草绿）+ 一整块水色；改后是四档高度带、角向摆动边界、沙洲干沙、浮叶与浅水苇丛。</p>
+
+<div class="pair">
+  <figure><img src="before/oasis_01_wide.png" alt="改前 绿洲 全景"><figcaption><span class="tag">改前</span> oasis_01_wide · 俯角 55° / 34 m</figcaption></figure>
+  <figure><img src="after/oasis_01_wide.png" alt="改后 绿洲 全景"><figcaption><span class="tag">改后</span> oasis_01_wide · 俯角 55° / 34 m</figcaption></figure>
+</div>
+
+<div class="pair">
+  <figure><img src="before/oasis_02_mid.png" alt="改前 绿洲 中景"><figcaption><span class="tag">改前</span> oasis_02_mid · 俯角 40° / 20 m</figcaption></figure>
+  <figure><img src="after/oasis_02_mid.png" alt="改后 绿洲 中景"><figcaption><span class="tag">改后</span> oasis_02_mid · 俯角 40° / 20 m</figcaption></figure>
+</div>
+
+<div class="pair">
+  <figure><img src="before/oasis_03_low.png" alt="改前 绿洲 低机位"><figcaption><span class="tag">改前</span> oasis_03_low · 俯角 18° / 12 m</figcaption></figure>
+  <figure><img src="after/oasis_03_low.png" alt="改后 绿洲 低机位"><figcaption><span class="tag">改后</span> oasis_03_low · 俯角 18° / 12 m</figcaption></figure>
+</div>
+
+<h3>水面局部（同帧 2× 裁切）</h3>
+<div class="pair">
+  <figure><img src="before/oasis_water_crop.png" alt="改前 水面局部"><figcaption><span class="tag">改前</span> 水面色带、岸缘、植被</figcaption></figure>
+  <figure><img src="after/oasis_water_crop.png" alt="改后 水面局部"><figcaption><span class="tag">改后</span> 同区域 2× 裁切</figcaption></figure>
+</div>
+
+<h2>三、改动内容（world_gen.gd，+233 / −44，12 处 hunks）</h2>
+<table>
+  <tr><th>类别</th><th>改了什么</th></tr>
+  <tr><td>玻璃原配色</td><td>玻璃盘从单一近黑改成三段硬色带：中心深蓝黑 <code>(0.008,0.012,0.014)</code> / 中段中性炭黑 <code>(0.013,0.014,0.015)</code> / 盆缘暖褐黑 <code>(0.020,0.017,0.014)</code>，边界跟 9 段多边形走并用低频噪声推弯（±0.12），不做连续渐变。</td></tr>
+  <tr><td>碎块面</td><td>新增 <code>glass_cell_tone()</code>：每个 Voronoi 碎块取自己的色阶（0.80 / 1.00 / 1.15 三档、冷青黑 / 中性炭黑 / 暖褐黑三族）与次裂纹。</td></tr>
+  <tr><td>裂纹</td><td>硬边裂纹阈值 <code>0.014→0.010~0.014</code>，裂纹压到 <code>0.003</code>；新增外侧 1 像素冷灰「断口」<code>(0.060,0.075,0.078)×0.35</code>；第二层裂纹 <code>0.009→0.006~0.010</code>、强度 <code>0.08→0.55</code>；直断层改成冷灰 0.20。<b>旧版是「裂纹提亮」+0.105，新版是「裂纹压黑 + 断口提亮」。</b></td></tr>
+  <tr><td>高光</td><td>玻璃区 <code>ROUGHNESS 0.30→0.55</code>、<code>SPECULAR 0.22→0.08</code>（怕又读成「糊一层亮」）。</td></tr>
+  <tr><td>盘外过渡带</td><td>旧：一圈 <code>1.02~1.82r</code> 统一压到 <code>0.048×0.95</code> 近黑；新：内圈烧焦近黑 <code>1.02~1.24r</code>（0.040×0.95）+ 外圈偏暖灰 <code>1.16~1.84r</code>（0.075×0.55）。<b>这一条是画面里最显眼的差别。</b></td></tr>
+  <tr><td>开关</td><td>新增 <code>glass_facet_on</code>（默认 0）：打开后每块碎块给一个固定法线倾角，玻璃感靠块面明暗读出。</td></tr>
+  <tr><td>死板水面</td><td>水深从连续渐变量化成 3 档（阈值 0.18~0.24 / 0.52~0.58）；自发光 0.18→0.10；加一条水线亮唇；色值换成 <code>#3E6B78</code> 及其 0.62 暗档；<code>base_alpha 0.82→0.78</code>、<code>wave_scale 0.55→0.72</code>、<code>wave_height 0.05→0.035</code>、<code>normal_strength 0.24→0.30</code>。</td></tr>
+  <tr><td>绿洲岸带</td><td>两档（湿沙/草绿）→ 四档：水线湿泥 0~0.55 m、湿沙 0.30~2.10 m、草缘 0.95~4.60 m，宽度与配色都换成色板 <code>mud_wet / mud_dry / md+lo</code>；边界加 3/5/8 阶角向摆动（±9%/4.5%/2.5%），不再是一个正圆；沙洲 0.34r 内改回干沙 <code>pal["hi"]</code>。</td></tr>
+  <tr><td>水盘顶点色</td><td>以前 g/b 恒 0 → 岸带泡沫永远不出现；现在按坡度与水深烘 <code>g</code>/<code>b</code>，浅水唇才有一圈泡沫。</td></tr>
+  <tr><td>绿洲植被</td><td>新增 <code>_build_oasis_water_props()</code>：湖心浮叶 16 次尝试（<code>water/lily_glow</code> 62% / <code>water/duckweed</code> 38%）、浅水苇丛 9 次尝试（2~3 株/丛）、水线草缘 5 丛；沙洲再补 2 丛湿草。全部用每片绿洲独立 rng，不动全局随机流。</td></tr>
+  <tr><td>顺手修 bug</td><td><code>_build_oasis_palm_ring</code> 取 <code>s0.get("wy")</code>（键不存在，永远回落全局水位）改为 <code>s0.get("y")</code>。</td></tr>
+</table>
+
+<h2>四、观察记录（只描述现象，不下结论）</h2>
+<ul>
+  <li><b>玻璃原整体变亮、偏暗橄榄绿</b>：改前盘面接近纯黑（albedo 0.010~0.022），改后多了一层碎块色阶与三段色带，实拍读作暗橄榄/炭灰，不再是「一块黑」。</li>
+  <li><b>盘缘出现明显暖灰带</b>：旧版盘外一圈是近黑（0.048×0.95），新版外圈抬到 0.075×0.55，在 02_mid / 03_low 里读成一大块「浅灰板」，把黑玻璃与沙地的对比削掉了一截。<b>这是两版最显眼的差别。</b></li>
+  <li><b>碎块更碎</b>：第二层裂纹强度 0.08→0.55、阈值收紧，加上每块一个色阶，Voronoi 碎块比改前更密、更容易读出来；裂纹本身从「提亮」改成「压黑 + 1 px 冷灰断口」，低机位下更像玻璃断口，但也更容易被看成描边。</li>
+  <li><b>glass_facet_on=1 与 0 差别很小</b>：同机位两张图在日光正午下几乎看不出区别；交接文档里「直射光会照出 3 倍亮三角面」的说法在这组机位没有复现。</li>
+  <li><b>绿洲水色变化明显、岸带变化有限</b>：水从灰白偏青，水线出现一圈亮唇（泡沫）；岸带四档色确实出现，但这片绿洲是 3.2 m 深的陡壁小盆，四档带子只剩窄窄一圈，俯瞰时几乎被盆壁的等高带着抢掉。</li>
+  <li><b>新增散布几乎读不出</b>：浮叶 / 浅水苇丛 / 水线草缘 / 沙洲湿草都按代码生成了（资产键均在映射表里），但受水深与坡度限制，实拍里只有几个像素大小的亮点，不足以独立成景。</li>
+  <li><b>几何与机位一致</b>：两版同一 seed、同一 --player-at、同一机位；差异热图里天空与远山为 0，差异全部落在盘面/水面与新增散布上，画面差异不是「换了位置」造成的。</li>
+</ul>
+
+<h2>五、SCRIPT ERROR 与日志</h2>
+<table>
+  <tr><th>环节</th><th>改前 main / 9d1daa5</th><th>改后 438edb1</th></tr>
+  <tr><td><code>--headless --import</code></td><td class="ok">SCRIPT ERROR 0</td><td class="ok">SCRIPT ERROR 0</td></tr>
+  <tr><td>普通启动（150 帧）</td><td class="ok">SCRIPT ERROR 0</td><td class="ok">SCRIPT ERROR 0</td></tr>
+  <tr><td>启动 + 建完绿洲/玻璃原所在区块（截图全程）</td><td class="ok">SCRIPT ERROR 0</td><td class="ok">SCRIPT ERROR 0</td></tr>
+</table>
+<p class="sub">非脚本类噪声（两版都有，非本次改动引入）：导入期 10 条 <code>tools/*.tscn Parse Error</code>；运行期 <code>_birch_pruned_mesh</code>（world_gen.gd:7271）抛 4 条 <code>Invalid array format for surface</code>；ALSA 无音频设备 1 条。</p>
+
+</body>
+</html>
