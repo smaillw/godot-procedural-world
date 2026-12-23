@@ -9,6 +9,10 @@ extends Control
 var pal: Dictionary = {}
 var cut := 16.0
 var fill := true
+## 舞台外框这种大件不点方铆，否则一圈都是点，盖过四角花饰。
+var rivets := true
+## 角花饰缩放：面板里要落标题时收小，免得金属线穿过字面。
+var corner_scale := 1.0
 
 var _fill_col := Color(0, 0, 0, 0)
 var _frame := Color(1, 1, 1, 1)
@@ -37,15 +41,17 @@ void fragment() {
 }
 """
 
-func setup(p: Dictionary, c := 16.0, do_fill := true) -> void:
+func setup(p: Dictionary, c := 16.0, do_fill := true, do_rivets := true, cs := 1.0) -> void:
 	pal = p
 	cut = c
 	fill = do_fill
+	rivets = do_rivets
+	corner_scale = cs
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fill_col = pal.get("panel2", Color(0, 0, 0, 0))
 	_frame = pal.get("frame", Color.WHITE)
 	_line = pal.get("frame_line", Color.WHITE)
-	_rivet = Color(pal["frame"].r, pal["frame"].g, pal["frame"].b, 0.85)
+	_rivet = Color(pal["frame"].r, pal["frame"].g, pal["frame"].b, 0.62)
 	_tenon = Color(pal["frame_line"].r, pal["frame_line"].g, pal["frame_line"].b, 0.8)
 	_note = Color(pal["ink"].r, pal["ink"].g, pal["ink"].b, 0.22)
 	_add_tex()
@@ -84,16 +90,24 @@ func _draw() -> void:
 	if fill:
 		draw_colored_polygon(o, _fill_col)
 	draw_polyline(o + PackedVector2Array([o[0]]), _frame, 2.0, true)
+	# 内衬细线：距框 4px 再走一圈同色 8% 的线，面板才有厚度而不是一块色
+	var inset := 4.0
+	var oi := PackedVector2Array([Vector2(cut + inset, inset), Vector2(w - cut - inset, inset),
+		Vector2(w - inset, cut + inset), Vector2(w - inset, h - cut - inset),
+		Vector2(w - cut - inset, h - inset), Vector2(cut + inset, h - inset),
+		Vector2(inset, h - cut - inset), Vector2(inset, cut + inset)])
+	draw_polyline(oi + PackedVector2Array([oi[0]]), Color(_line.r, _line.g, _line.b, 0.28), 1.0, true)
 	# 接缝
 	draw_line(Vector2(cut, 6), Vector2(w - cut, 6), _line, 0.6)
 	draw_line(Vector2(cut, 7), Vector2(w - cut, 7), Color(_line.r, _line.g, _line.b, 0.1), 1.0)
 	draw_line(Vector2(cut, h - 7), Vector2(w - cut, h - 7), _line, 0.6)
 	# 方铆：上沿 y7、下沿 h-11，左右各留 12，间距 46
-	var x := 12.0
-	while x < w - 12.0:
-		draw_rect(Rect2(x, 7, 4, 4), _rivet)
-		draw_rect(Rect2(x, h - 11, 4, 4), _rivet)
-		x += 46.0
+	if rivets:
+		var x := 12.0
+		while x < w - 12.0:
+			draw_rect(Rect2(x, 7, 4, 4), _rivet)
+			draw_rect(Rect2(x, h - 11, 4, 4), _rivet)
+			x += 46.0
 	# 榫接刻痕：左 26%/61%，右 38%/72%，长度不等
 	_tenon_at(5.0, 0.26, 0.016)
 	_tenon_at(5.0, 0.61, 0.009)
@@ -110,14 +124,14 @@ func _tenon_at(x: float, frac: float, span: float) -> void:
 	draw_rect(Rect2(x - 1.0, h * frac, 2.0, h * span), _tenon)
 
 func _corner_main(origin: Vector2, dir: float) -> void:
-	var sx := 14.0 * dir
-	var sy := 14.0 * dir
-	draw_line(origin, origin + Vector2(sx * 2.6, 0), _line, 1.0)
-	draw_line(origin + Vector2(0, 16 * dir), origin + Vector2(24 * dir, 16 * dir), _line, 1.0)
-	draw_line(origin + Vector2(16 * dir, 0), origin + Vector2(16 * dir, 24 * dir), _line, 1.0)
-	draw_line(origin + Vector2(20 * dir, 32 * dir), origin + Vector2(32 * dir, 20 * dir), _line, 1.0)
-	draw_rect(Rect2(origin + Vector2(26 * dir - 3, 26 * dir - 3), Vector2(6, 6)), _note)
+	var k := corner_scale
+	draw_line(origin, origin + Vector2(36.4 * dir * k, 0), _line, 1.0)
+	draw_line(origin + Vector2(0, 16 * dir * k), origin + Vector2(24 * dir * k, 16 * dir * k), _line, 1.0)
+	draw_line(origin + Vector2(16 * dir * k, 0), origin + Vector2(16 * dir * k, 24 * dir * k), _line, 1.0)
+	draw_line(origin + Vector2(20 * dir * k, 32 * dir * k), origin + Vector2(32 * dir * k, 20 * dir * k), _line, 1.0)
+	draw_rect(Rect2(origin + Vector2((26 * dir - 3) * k, (26 * dir - 3) * k), Vector2(6 * k, 6 * k)), _note)
 
 func _corner_short(origin: Vector2, dir: float) -> void:
-	draw_line(origin + Vector2(-14 * dir, 0), origin + Vector2(-4 * dir, 0), _line, 1.0)
-	draw_line(origin + Vector2(0, -14 * dir), origin + Vector2(0, -4 * dir), _line, 1.0)
+	var k := corner_scale
+	draw_line(origin + Vector2(-14 * dir * k, 0), origin + Vector2(-4 * dir * k, 0), _line, 1.0)
+	draw_line(origin + Vector2(0, -14 * dir * k), origin + Vector2(0, -4 * dir * k), _line, 1.0)

@@ -18,8 +18,9 @@ const INDEX := {
 }
 
 ## 正文四档：深底浅米 / 浅底深墨（token 表第 2 节）
+## 浅底 faint 由 #6F655A 压到 #5C5348：原值在 highland 底上只有 2.5:1，13px 读不动。
 const INK_DARK := {"ink": "#E0D6C2", "soft": "#C6B99F", "muted": "#BCAF95", "faint": "#B0A38A"}
-const INK_LIGHT := {"ink": "#272420", "soft": "#4A4238", "muted": "#5B5147", "faint": "#6F655A"}
+const INK_LIGHT := {"ink": "#272420", "soft": "#4A4238", "muted": "#4E463C", "faint": "#5C5348"}
 
 ## 铜线 / 交互 / 警示（token 表第 1 节）
 const FRAME := {"lake": "#94AC67", "plain": "#7CCB48", "forest": "#56BD87",
@@ -27,8 +28,11 @@ const FRAME := {"lake": "#94AC67", "plain": "#7CCB48", "forest": "#56BD87",
 const BRASS := {"dark": "#DCB374", "light": "#835B21"}
 const ALERT := {"dark": "#F07E77", "light": "#B4342C"}
 
-## 四档护甲色（全群落共用，取自 B 版 CSS）
-const TIER := {"straw": "#C9B27A", "hide": "#C09071", "iron": "#94A6B4", "obsidian": "#938FB4"}
+## 四档护甲色：深底取 B 版 CSS 原值；浅底压深一档。
+## 原值只有一套（为深底设计），搬到 beige 上对比度 1.1–1.4:1，等于看不见；
+## 压深后 highland/desert 面板上 3.7–4.3:1、snow 上 6.5:1，13px 能读。
+const TIER_DARK := {"straw": "#C9B27A", "hide": "#C09071", "iron": "#94A6B4", "obsidian": "#938FB4"}
+const TIER_LIGHT := {"straw": "#5E4A1C", "hide": "#63401F", "iron": "#33505E", "obsidian": "#463E64"}
 ## 状态四色（深底亮度；浅底统一压深一档，保证 13px 字可读）
 const STAT_DARK := {"hp": "#E7817E", "hunger": "#EEC478", "thirst": "#86BFEA", "warmth": "#F3A385"}
 const STAT_LIGHT := {"hp": "#A8322C", "hunger": "#8A5A0C", "thirst": "#1F5C99", "warmth": "#A84A18"}
@@ -38,8 +42,8 @@ const TEX := {"lake": "res://assets/ui/tex/tex_lake.png", "plain": "res://assets
 	"forest": "res://assets/ui/tex/tex_forest.png", "highland": "res://assets/ui/tex/tex_highland.png",
 	"snow": "res://assets/ui/tex/tex_snow.png", "desert": "res://assets/ui/tex/tex_desert.png",
 	"mine": "res://assets/ui/tex/tex_mine.png"}
-const TEX_ALPHA := {"lake": 0.06, "plain": 0.07, "forest": 0.065, "highland": 0.065,
-	"snow": 0.075, "desert": 0.06, "mine": 0.07}
+const TEX_ALPHA := {"lake": 0.06, "plain": 0.07, "forest": 0.065, "highland": 0.055,
+	"snow": 0.06, "desert": 0.055, "mine": 0.07}
 
 static func has(id: String) -> bool:
 	return INDEX.has(id)
@@ -81,7 +85,7 @@ static func palette(id: String) -> Dictionary:
 		"frame": Color(String(FRAME[key])),
 		"brass": Color(String(BRASS["dark"] if dark else BRASS["light"])),
 		"alert": Color(String(ALERT["dark"] if dark else ALERT["light"])),
-		"tex": String(TEX[key]), "tex_alpha": float(TEX_ALPHA[key]),
+		"tex": String(TEX[key]),
 	}
 	out["brass_light"] = with_l(out["brass"], l_of(out["brass"]) + 9.0)
 	out["frame_line"] = with_l(out["frame"], clampf(l_of(out["frame"]) + 9.0, 0.0, 100.0))
@@ -93,12 +97,16 @@ static func palette(id: String) -> Dictionary:
 	var stats: Dictionary = STAT_DARK if dark else STAT_LIGHT
 	for k in stats.keys():
 		out["c_" + String(k)] = Color(String(stats[k]))
-	for t in TIER.keys():
-		out["tier_" + String(t)] = Color(String(TIER[t]))
+	var tiers: Dictionary = TIER_DARK if dark else TIER_LIGHT
+	for t in tiers.keys():
+		out["tier_" + String(t)] = Color(String(tiers[t]))
 	out["rule"] = Color(out["ink"], 0.14)
 	out["row_rule"] = Color(out["frame"], 0.38)
 	out["track"] = Color(out["ink"], 0.24)
 	out["hover"] = Color(out["ink"], 0.08)
+	## 选中行的铜色水洗（对应原型 .on 的 --brass-wash 14%）
+	out["wash"] = Color(out["brass"], 0.14)
+	out["brass_edge"] = Color(out["brass"], 0.55)
 	out["dash"] = Color(out["ink"], 0.26)
 	out["bevel"] = Color(1, 1, 1, 0.09)
 	out["bevel_edge"] = Color(0, 0, 0, 0.42)
@@ -106,6 +114,8 @@ static func palette(id: String) -> Dictionary:
 	out["edge16"] = Color(0, 0, 0, 0.26)
 	out["badge_bg"] = Color(0.133, 0.11, 0.07, 0.95) if dark else Color(0.965, 0.941, 0.882, 0.95)
 	out["shadow"] = Color(0, 0, 0, 0.22 if dark else 0.12)
+	## 纹理在浅底上比深底显眼，统一再压一档，别让石片缝抢字
+	out["tex_alpha"] = float(TEX_ALPHA[key]) * (1.0 if dark else 0.85)
 	return out
 
 ## 文字极性：深底给浅米字、浅底给深墨字。页面按这个选图标提亮/压暗。
