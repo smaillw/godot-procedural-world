@@ -9274,6 +9274,10 @@ uniform float glass_detail = 1.0;
 uniform float glass_lod = 0.0;
 // 平方距离早退开关：1 = 开（正式），0 = 退回改动前的逐像素全算（只用于对比测量）。
 uniform float glass_early = 1.0;
+// 块面法线开关（2026-12-21）：默认 0。低多边形块面改由「碎块色阶 + 硬裂纹」
+// 读出；法线倾角在平坦黑玻璃上会被直射光放大成整块亮面（实拍玩家脚下出现
+// 一块 3 倍亮的三角形），因此不参与默认外观，只保留 1.0 供 A/B 诊断。
+uniform float glass_facet_on = 0.0;
 uniform vec3 shore_under : source_color = vec3(0.300, 0.260, 0.190);
 uniform vec3 shore_wet : source_color = vec3(0.239, 0.177, 0.124);
 uniform vec3 shore_dry : source_color = vec3(0.327, 0.239, 0.161);
@@ -10415,6 +10419,34 @@ float glass_shard(vec2 p) {
 		}
 	}
 	return sqrt(d2) - sqrt(d1);
+}
+
+// 2026-12-21 玻璃原块面：返回最近碎块的随机值（0~1），同时带出 F2-F1 边距。
+// 用途是让每个 Voronoi 碎块拥有自己的黑玻璃色阶与法线倾角——低多边形块面靠
+// 「每块一个平面」读出玻璃，而不是靠一层镜面高光糊亮。
+float glass_cell_tone(vec2 p, out float edge) {
+	vec2 ip = floor(p);
+	vec2 fp = fract(p);
+	float d1 = 9.0;
+	float d2 = 9.0;
+	vec2 cid = vec2(0.0);
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			vec2 g = vec2(float(x), float(y));
+			vec2 c = ip + g;
+			vec2 r = g + glass_cell_off(c) - fp;
+			float dd = dot(r, r);
+			if (dd < d1) {
+				d2 = d1;
+				d1 = dd;
+				cid = c;
+			} else if (dd < d2) {
+				d2 = dd;
+			}
+		}
+	}
+	edge = sqrt(d2) - sqrt(d1);
+	return hash12(cid + vec2(2.73, 5.91));
 }
 
 // 位掩码取第 d 位（1/2/4/8/16）：出图时逐层单选，生产默认 31 全开。
@@ -12286,35 +12318,63 @@ void fragment() {
 			glass_k = 1.0 - smoothstep(0.975, 1.0, gn);
 			glass_edge = smoothstep(0.82, 0.985, gn);
 			float grim = smoothstep(0.86, 0.97, gn) * (1.0 - smoothstep(0.99, 1.02, gn));
-			// 玻璃场外一圈烧成灰的裸地：把绿草和仙人掌从玻璃边上推开，
-			// 同时给黑玻璃一个不靠模型也能成立的过渡带。
-			float ash = 1.0 - smoothstep(gr * 1.02, gr * 1.82, gdist);
-			albc = mix(albc, vec3(0.048, 0.043, 0.036), ash * 0.95);
-			// 底色（黑玻璃 + 断层灰）永远画；裂纹只在 detail 开时算，
-			// 关掉裂纹也还是一片黑玻璃，不会连盘一起消失。
-			vec3 glass_col = vec3(0.010, 0.012, 0.014);
-			glass_col = mix(glass_col, vec3(0.018, 0.020, 0.022), grim * 0.16);
-			// 裂纹：两层 Voronoi 碎块 + 一条被噪声打断的直断层。
-			// 只在玻璃盘内算，盘外整块地形不为这 2×9 次哈希买单。
-			if (gn < 1.02 && glass_detail > 0.5) {
+			// 玻璃场外过渡带：内圈烧焦近黑，外圈偏暖灰，避免黑玻璃直接一条硬边切到沙。
+			float ash_in = 1.0 - smoothstep(gr * 1.02, gr * 1.24, gdist);
+			float ash_out = smoothstep(gr * 1.16, gr * 1.30, gdist) \
+				* (1.0 - smoothstep(gr * 1.62, gr * 1.84, gdist));
+			albc = mix(albc, vec3(0.040, 0.036, 0.031), ash_in * 0.95);
+			albc = mix(albc, vec3(0.075, 0.067, 0.055), ash_out * 0.55);
+			// 色块分层（2026-12-21）：玻璃盆不是一整块黑，而是中心深蓝黑、
+			// 中段中性炭黑、盆缘暖褐黑；边界跟着 9 段多边形走，再用低频域扭曲推弯，
+			// 避免读成同心圆。全部是硬档色块，不做连续渐变。
+			float band_n = gn + (glass_vn(wpos.xz * 0.21 + vec2(17.0, 41.0)) - 0.5) * 0.12;
+			float b_core = 1.0 - smoothstep(0.52, 0.58, band_n);
+			float b_rim = smoothstep(0.80, 0.86, band_n);
+			float b_mid = max(1.0 - b_core - b_rim, 0.0);
+			vec3 glass_col = vec3(0.008, 0.012, 0.014) * b_core
+				+ vec3(0.013, 0.014, 0.015) * b_mid
+				+ vec3(0.020, 0.017, 0.014) * b_rim;
+			// 盆缘冷灰唇：一条窄的浅色硬边，读成玻璃断口，不是高光。
+			glass_col = mix(glass_col, vec3(0.052, 0.062, 0.066), grim * 0.55);
+			// 碎块面：主 Voronoi 同时给出块色阶与块面法线。色阶取 D/F/L 的相对
+			// 0.60/1.00/1.60（玻璃本身很暗，用更大比例才读得出块），色相分冷青黑/
+			// 中性炭黑/暖褐黑三族（都从水/石/土族压暗，不新增孤儿色）。
+			float facet = 0.5;
+			if (gn < 1.02) {
 				vec2 gp = wpos.xz + (vec2(glass_vn(wpos.xz * 0.13 + 3.0),
 					glass_vn(wpos.xz * 0.13 + 71.0)) - 0.5) * 1.1;
-				float crack = 0.0;
-				float crack2 = 0.0;
-				if (glass_lod < 1.5) {
-					float shard_a = glass_shard(gp * 0.15);
-					crack = 1.0 - smoothstep(0.0, 0.014, shard_a);
+				float shard_a = glass_cell_tone(gp * 0.15, facet);
+				float ft = facet < 0.34 ? 0.80 : (facet < 0.72 ? 1.00 : 1.15);
+				vec3 fcol = facet < 0.34 ? vec3(0.011, 0.013, 0.014)
+					: (facet < 0.72 ? vec3(0.013, 0.014, 0.015) : vec3(0.015, 0.014, 0.013));
+				glass_col = mix(glass_col, fcol * ft, 0.62);
+				// 硬边裂纹：主碎块边界压到近黑，外侧留 1 像素冷灰「断口」。
+				if (glass_detail > 0.5 && glass_lod < 1.5) {
+					float crack = 1.0 - smoothstep(0.010, 0.014, shard_a);
+					float glint = (1.0 - smoothstep(0.020, 0.026, shard_a)) - crack;
+					glass_col = mix(glass_col, vec3(0.003, 0.004, 0.005), crack * 0.92);
+					glass_col = mix(glass_col, vec3(0.060, 0.075, 0.078),
+						max(glint, 0.0) * 0.35);
 					if (glass_lod < 0.5) {
 						float shard_b = glass_shard(gp * 0.42 + vec2(19.0, 7.0));
-						crack2 = 1.0 - smoothstep(0.0, 0.009, shard_b);
+						float crack2 = 1.0 - smoothstep(0.006, 0.010, shard_b);
+						glass_col = mix(glass_col, vec3(0.004, 0.005, 0.006), crack2 * 0.55);
 					}
+					// 直断层：被噪声打断，但线段本身是硬的。
+					float fault = abs(fract(dot(gp, vec2(0.92, 0.39)) * 0.18
+						+ glass_vn(gp * 0.24 + 13.0) * 0.10) - 0.5);
+					float fk = 1.0 - smoothstep(0.006, 0.012, fault);
+					fk *= smoothstep(0.34, 0.62, glass_vn(gp * 0.30 - 29.0));
+					glass_col = mix(glass_col, vec3(0.070, 0.085, 0.088), fk * 0.20);
 				}
-				float fault = abs(fract(dot(gp, vec2(0.92, 0.39)) * 0.18
-					+ glass_vn(gp * 0.24 + 13.0) * 0.10) - 0.5);
-				float fk = 1.0 - smoothstep(0.0, 0.013, fault);
-				fk *= smoothstep(0.34, 0.62, glass_vn(gp * 0.30 - 29.0));
-				glass_col = mix(glass_col, vec3(0.105, 0.120, 0.126),
-					crack * 0.24 + crack2 * 0.08 + fk * 0.16);
+				// 块面法线：每个碎块一个固定倾角，由光照把块面分开 —— 玻璃感主要
+				// 来自这里，而不是把 SPECULAR 调高。只在盘内改，盘外法线不变。
+				if (glass_facet_on > 0.5) {
+					vec2 tilt = vec2(hash12(vec2(facet, 3.17)),
+						hash12(vec2(facet, 9.71))) - 0.5;
+					nw = normalize(nw + vec3(tilt.x, 0.0, tilt.y) * 0.075);
+					NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
+				}
 			}
 			albc = mix(albc, glass_col, glass_k);
 		}
@@ -12445,10 +12505,10 @@ void fragment() {
 		ROUGHNESS = 1.0;
 	}
 	// 黑玻璃不是水：中性炭黑、低粗糙，靠斜看时的一道天空反光成立。
-	// 高光压到 0.22/粗糙 0.30：低机位掠过时不再把整圈天空反光读成水膜。
+	// 2026-12-21 玻璃感改由碎块面法线 + 色阶承担；高光再压一档，避免又读成「糊一层亮」。
 	float glass_gloss = glass_k * (1.0 - glass_edge);
-	ROUGHNESS = mix(1.0, 0.30, glass_gloss);
-	SPECULAR = mix(0.0, 0.22, glass_gloss);
+	ROUGHNESS = mix(1.0, 0.55, glass_gloss);
+	SPECULAR = mix(0.0, 0.08, glass_gloss);
 	METALLIC = mix(0.0, 0.02, glass_gloss);
 }
 """
@@ -14781,15 +14841,34 @@ func _make_fixed_water_material() -> ShaderMaterial:
 		return _water_fixed_mat
 	var base := _make_water_material()
 	var sh := Shader.new()
-	sh.code = base.shader.code.replace("ALBEDO = alb;", "ALBEDO = alb;\n\tEMISSION = alb * 0.18;").replace("SPECULAR = 0.18;", "SPECULAR = 0.0;").replace("ROUGHNESS = mix(0.40, 0.26, fres);", "ROUGHNESS = 0.85;")
+	# 2026-12-21 死板水面：旧版深浅是一条连续渐变，12 m 的湖面读成一整块青绿色板。
+	# 这里把水深量化成 3 档（浅水唇 / 中段 / 深芯），再压一条很淡的水线亮唇；
+	# 色阶与亮唇都只靠 ALBEDO，不加高光，仍服从「色块分离、低明度对比」。
+	var src := base.shader.code.replace(
+		"vec3 alb = mix(shallow_color, deep_color, dmix * 0.7);",
+		"float q = clamp(dmix * 0.7, 0.0, 1.0);\n" \
+		+ "\tfloat qa = smoothstep(0.18, 0.24, q);\n" \
+		+ "\tfloat qb = smoothstep(0.52, 0.58, q);\n" \
+		+ "\tvec3 alb = mix(shallow_color, mix(shallow_color, deep_color, 0.55), qa);\n" \
+		+ "\talb = mix(alb, deep_color, qb);")
+	src = src.replace("ALBEDO = alb;", "ALBEDO = alb;\n\tEMISSION = alb * 0.10;")
+	src = src.replace(
+		"alb += vec3(0.10, 0.11, 0.09) * flow * dmix;",
+		"alb += vec3(0.10, 0.11, 0.09) * flow * dmix;\n" \
+		+ "\talb += vec3(0.045, 0.060, 0.052) * (1.0 - smoothstep(0.02, 0.085, vdepth)) * (1.0 - dmix);")
+	src = src.replace("SPECULAR = 0.18;", "SPECULAR = 0.0;")
+	src = src.replace("ROUGHNESS = mix(0.40, 0.26, fres);", "ROUGHNESS = 0.85;")
+	sh.code = src
 	var m := ShaderMaterial.new()
 	m.shader = sh
-	m.set_shader_parameter("shallow_color", Color(0.24, 0.50, 0.50))
-	m.set_shader_parameter("deep_color", Color(0.10, 0.28, 0.30))
-	m.set_shader_parameter("base_alpha", 0.82)
-	m.set_shader_parameter("wave_scale", 0.55)
-	m.set_shader_parameter("wave_height", 0.05)
-	m.set_shader_parameter("normal_strength", 0.24)
+	# 色值取 quad 色板的水族：#3E6B78（C_WATER_D）与它的 0.62 暗档，
+	# 比旧版 (0.10,0.28,0.30) 更中性，不再在暖沙里读成一块荧光青。
+	m.set_shader_parameter("shallow_color", Color(0.243, 0.420, 0.471))
+	m.set_shader_parameter("deep_color", Color(0.151, 0.260, 0.292))
+	m.set_shader_parameter("base_alpha", 0.78)
+	m.set_shader_parameter("wave_scale", 0.72)
+	m.set_shader_parameter("wave_height", 0.035)
+	m.set_shader_parameter("normal_strength", 0.30)
 	_water_fixed_mat = m
 	return m
 
@@ -15817,7 +15896,10 @@ func _ground_color(x: float, z: float, h: float, slope_in: float = -1.0) -> Colo
 	col = col.lerp(pal["mud_trans"], 0.72 * t_tr)
 	# 2026-11-23 绿洲岸线：沙原色板会把湖岸压成「沙碗」，这里在
 	# 局部水位之上再盖一圈湿沙→草绿，远看才认得出是绿洲而不是一滩水。
-	# 只改顶点色，不改地形高度/水体形状，仍属于「地形湖」方案。
+	# 2026-12-21 岸线分层重做：旧版只有「湿沙 / 草绿」两档，0.15→0.85 m 的湿带
+	# 不足 1 m 网格，实拍是一条深褐「浴缸圈」+ 一整块灰沙台。现在按高度铺四档
+	# （水线湿泥 → 湿沙 → 潮沙 → 草缘），并用角向谐波把色带边界推弯，避免水线
+	# 读成一个正圆。只改顶点色，不改地形高度/水体形状。
 	var oas := _oasis_at(x, z)
 	if not oas.is_empty():
 		var op: Vector2 = oas["p"]
@@ -15825,13 +15907,32 @@ func _ground_color(x: float, z: float, h: float, slope_in: float = -1.0) -> Colo
 		var oy: float = oas["y"]
 		var od := Vector2(x, z).distance_to(op) / maxf(orr, 0.1)
 		var olift := h - oy
-		var ring := 1.0 - smoothstep(1.02, 1.55, od)
-		var wet_band := 1.0 - smoothstep(0.15, 0.85, olift)
-		var green_band := smoothstep(0.30, 1.35, olift) \
-			* (1.0 - smoothstep(2.8, 4.2, olift))
-		if olift > -0.40:
-			col = col.lerp(Color(0.50, 0.42, 0.28), ring * wet_band * 0.72)
-			col = col.lerp(Color(0.28, 0.45, 0.19), ring * green_band * 0.70)
+		# 角向摆动：只推色带半径，不改水线高度；3/5/8 谐波避开网格倍频。
+		var oang := atan2(z - op.y, x - op.x)
+		var owob := 1.0 + 0.090 * sin(oang * 3.0 + 0.65) \
+			+ 0.045 * sin(oang * 5.0 - 1.20) + 0.025 * sin(oang * 8.0 + 2.25)
+		var oe := od / owob
+		var ring := 1.0 - smoothstep(1.02, 1.86, oe)
+		# 四档高度带：全部用 0.35~0.9 m 的过渡宽度，1 m 网格上不出现锯齿。
+		var wet_k := 1.0 - smoothstep(0.02, 0.55, olift)
+		var damp_k := smoothstep(0.30, 0.90, olift) * (1.0 - smoothstep(1.35, 2.10, olift))
+		var green_k := smoothstep(0.95, 1.85, olift) * (1.0 - smoothstep(3.10, 4.60, olift))
+		if olift > -0.45:
+			# 水线湿泥：只压 0~0.55 m，比旧版 0.85 m 窄，避免整圈读成黑泥。
+			col = col.lerp(pal["mud_wet"], ring * wet_k * 0.88)
+			# 湿沙/潮沙：pal F 的 mud_dry 偏暖，比手写 (0.50,0.42,0.28) 更贴沙原。
+			col = col.lerp(pal["mud_dry"], ring * damp_k * 0.82)
+			# 草缘：湿草压到 pal F 的草甸与洼地之间，宽度 2.2 m，远看是一圈绿。
+			var fringe: Color = pal["md"].lerp(pal["lo"], 0.35)
+			col = col.lerp(fringe, ring * green_k * 0.86)
+		# 沙洲：抬到水面上 0.45 m 的小岛，旧版被湿泥带压成一块黑斑；
+		# 这里在 0.34r 内改回干沙色（pal F 的 hi），外缘留一圈草缘。
+		if oas.has("isle"):
+			var ip: Vector2 = oas["isle"]
+			var id := Vector2(x, z).distance_to(ip) / maxf(orr * 0.34, 0.1)
+			if olift > 0.12:
+				col = col.lerp(pal["hi"], (1.0 - smoothstep(0.55, 1.0, id)) * 0.72)
+
 	# 明暗：只留一层低频
 	var amp: float = lerpf(1.10, 0.97, hn)
 	amp *= 1.0 + _n_big.get_noise_2d(x * 2.2 + 71.0, z * 2.2 - 33.0) * 0.10
@@ -15998,7 +16099,14 @@ func _build_fixed_water_disc(s: Dictionary, parent: Node) -> void:
 			var z := p.y + sin(a) * d
 			verts.append(Vector3(x, wy, z))
 			norms.append(Vector3.UP)
-			cols.append(Color(maxf(wy - ground_h(x, z), 0.0), 0.0, 0.0, 1.0))
+			# 2026-12-21：顶点色 g/b 以前恒为 0，水 shader 的岸带泡沫因此永远不出现。
+			# 现在按地形坡度与水深烘 g/b，浅水唇才会出现一圈不规则的窄泡沫。
+			var dep := maxf(wy - ground_h(x, z), 0.0)
+			var sx := ground_h(x + 1.0, z) - ground_h(x - 1.0, z)
+			var sz := ground_h(x, z + 1.0) - ground_h(x, z - 1.0)
+			var slp := clampf(sqrt(sx * sx + sz * sz) * 0.5, 0.10, 1.0)
+			var wet := 1.0 - smoothstep(0.0, 0.55, dep)
+			cols.append(Color(dep, slp, wet, 1.0))
 	# 中心扇形（2026-11-23 修）：旧三角形是 [0, b, c]，在 XZ 平面上叉积朝下，
 	# 中心扇面成了背面；水材质 cull_disabled 下仍会画，但受光/法线路径与
 	# 外圈正面不同，俯视时池心被读出一块 2 m 的浅色椭圆。改成 [0, c, b]。
@@ -22593,7 +22701,7 @@ func _build_oasis_palm_ring(rect: Rect2) -> void:
 			continue
 		var center: Vector2 = s0["p"]
 		var rad := float(s0.get("r", 12.0))
-		var wy := float(s0.get("wy", WATER_Y))
+		var wy := float(s0.get("y", WATER_Y))
 		var made := 0
 		for i in range(16):
 			if made >= 6:
@@ -22631,7 +22739,7 @@ func _build_oasis_island(isle: Vector2, wy: float) -> void:
 	if _can_place(isle.x, isle.y, 1.25, _tree_pts):
 		_spawn_model("trees/palm", isle.x, _tree_y(isle.x, isle.y, 0.55), isle.y,
 			0.74, true, 0.42, {"biome": "lake"}, false)
-	# 用户口径：绿洲不加岩石；沙洲上只留棕榈与芦苇。
+	# 用户口径：绿洲不加岩石；沙洲上只留棕榈、芦苇与湿草。
 	for k in range(3):
 		var a := 2.15 + float(k) * 1.55
 		var rp := isle + Vector2(cos(a), sin(a)) * 2.30
@@ -22639,6 +22747,18 @@ func _build_oasis_island(isle: Vector2, wy: float) -> void:
 			continue
 		_spawn_model("water/reeds_green", rp.x, ground_h(rp.x, rp.y) - 0.02, rp.y,
 			1.25, false, 0.0)
+	# 沙洲现在被 _ground_color 刷成干沙色，再补两丛低矮湿草，避免读成「一块黑斑」。
+	var gm := _oasis_grass_node_material()
+	for k2 in range(2):
+		var a2 := 0.75 + float(k2) * 2.55
+		var gp := isle + Vector2(cos(a2), sin(a2)) * 1.45
+		if _is_water(gp.x, gp.y):
+			continue
+		var gi := _spawn_model("grass/meadow_lush", gp.x, ground_h(gp.x, gp.y) - 0.02, gp.y,
+			1.45, false, 0.0, {}, true, Color(0.52, 0.72, 0.30, 1.0), 1.0, a2)
+		if gi != null and gm != null:
+			for mi in gi.find_children("*", "MeshInstance3D", true, false):
+				(mi as MeshInstance3D).material_override = gm
 
 # 岩层露头：在岩带显眼处成组摆放，强化地质叙事
 # ================================================================ 岩群地貌（wild2）
@@ -25747,6 +25867,75 @@ func _build_water_plants(rect: Rect2) -> void:
 	rng.seed = back
 	if _cell_lod == 0:
 		_build_oasis_palm_ring(rect)
+		_build_oasis_water_props(rect)
+
+## 绿洲水面与浅水唇的立体感：旧版只有一张水盘 + 岸上芦苇，湖心是纯平面。
+## 这里用既有 quad 件补三层（不新增资产、不动全局 rng）：
+##   * 湖心浮叶：water/lily_glow、water/duckweed，打断水面的均匀色块；
+##   * 浅水苇丛：water/reeds_green（映射 qt_reeds_dry），只站在 0.02~0.40 m 浅水；
+##   * 水线草缘：grass/meadow_lush + 绿洲专用草材质，把「水→泥→沙」的硬边压进草叶里。
+## 用每片绿洲独立 seed，重建区块构图不变，也不改其他资产的落位。
+func _build_oasis_water_props(rect: Rect2) -> void:
+	for s in _terrain_spots:
+		if String(s.get("kind", "")) != "oasis":
+			continue
+		var center: Vector2 = s["p"]
+		var rad := float(s.get("r", 12.0))
+		var wy := float(s.get("y", WATER_Y))
+		var isle: Vector2 = s.get("isle", Vector2(INF, INF))
+		var orng := RandomNumberGenerator.new()
+		orng.seed = int(hash([_region_seed, int(center.x * 10.0), int(center.y * 10.0), 0x0A51]))
+		# 浮叶：离岸 0.30~0.72r，水深 >0.30 m；躲开沙洲。
+		for i in range(16):
+			var a := orng.randf() * TAU
+			var rr := rad * orng.randf_range(0.30, 0.72)
+			var x := center.x + cos(a) * rr
+			var z := center.y + sin(a) * rr
+			if not rect.has_point(Vector2(x, z)):
+				continue
+			if Vector2(x, z).distance_to(isle) < rad * 0.38:
+				continue
+			if _is_water(x, z) and (wy - ground_h(x, z)) > 0.30:
+				var key := "water/lily_glow" if orng.randf() < 0.62 else "water/duckweed"
+				_spawn_model(key, x, wy + 0.03, z, orng.randf_range(0.62, 0.92),
+					false, 0.0, {}, true, Color(0, 0, 0, 0), 1.0, orng.randf() * TAU)
+		# 浅水苇丛：只站在 0.02~0.40 m 浅水，2~3 株一丛。
+		for i in range(9):
+			var a2 := orng.randf() * TAU
+			var rr2 := rad * orng.randf_range(0.80, 0.92)
+			var x2 := center.x + cos(a2) * rr2
+			var z2 := center.y + sin(a2) * rr2
+			if not rect.has_point(Vector2(x2, z2)):
+				continue
+			var dep := wy - ground_h(x2, z2)
+			if dep < 0.02 or dep > 0.40:
+				continue
+			for k in range(orng.randi_range(2, 3)):
+				var rx := x2 + orng.randf_range(-0.32, 0.32)
+				var rz := z2 + orng.randf_range(-0.32, 0.32)
+				if not _is_water(rx, rz):
+					continue
+				_spawn_model("water/reeds_green", rx, wy - 0.05, rz,
+					orng.randf_range(1.20, 1.55), false, 0.0, {}, true,
+					Color(0, 0, 0, 0), 1.0, orng.randf() * TAU)
+		# 水线草缘：站在水线以上 0.02~0.25 m 的湿沙上，只补 5 丛，避免把岸线糊死。
+		var green_mat := _oasis_grass_node_material()
+		for i in range(5):
+			var a3 := orng.randf() * TAU
+			var rr3 := rad * orng.randf_range(0.93, 1.06)
+			var x3 := center.x + cos(a3) * rr3
+			var z3 := center.y + sin(a3) * rr3
+			if not rect.has_point(Vector2(x3, z3)):
+				continue
+			var h3 := ground_h(x3, z3)
+			if h3 < wy + 0.02 or _is_water(x3, z3):
+				continue
+			var gi := _spawn_model("grass/meadow_lush", x3, h3 - 0.02, z3,
+				orng.randf_range(1.35, 1.75), false, 0.0, {}, true,
+				Color(0.52, 0.72, 0.30, 1.0), 1.0, orng.randf() * TAU)
+			if gi != null and green_mat != null:
+				for mi in gi.find_children("*", "MeshInstance3D", true, false):
+					(mi as MeshInstance3D).material_override = green_mat
 
 # 瀑布：南岸台（band 5，y.6）跌进河床（band 6，y0.9），落差 2.5 m# 这是全图唯一一处「有水从高处落下」的落差，也w2_fall 这件资产唯一说得通的位置# 朝向：w2_fall 的崖壁在 glTF +Z、水帘在 -Z（Blender 里崖-z、水帘在 +z# QB.v (x,-z,y) 翻转后调个个），所yaw = PI 让崖壁贴住南岸、水帘朝北落进河
 func _build_fall() -> void:
