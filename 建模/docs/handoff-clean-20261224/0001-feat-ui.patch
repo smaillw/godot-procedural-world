@@ -1,0 +1,866 @@
+From c0f117ac0a5fde7ea94167d431dd0760618e6d6a Mon Sep 17 00:00:00 2001
+From: traeagent <traeagent@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 12:57:07 +0800
+Subject: [PATCH] =?UTF-8?q?feat(ui):=20=E8=A7=92=E8=89=B2=E9=A1=B5?=
+ =?UTF-8?q?=E6=88=90=E5=93=81=E7=89=88=E2=80=94=E2=80=94=E6=B5=85=E5=BA=95?=
+ =?UTF-8?q?=E5=8F=AF=E8=AF=BB=E6=80=A7=E3=80=81=E5=AD=97=E9=87=8D=E4=B8=8E?=
+ =?UTF-8?q?=E6=A0=8F=E5=86=85=E8=8A=82=E5=A5=8F?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+角色页（角色·背包）按实机截图返工后的成品版，只改主题层、字重与栏内节奏，
+8 槽结构、护甲自动穿最高档、食物归道具、字号下限 13px 等红线均未动。
+
+- ui_biome_theme：护甲四档按底色极性拆套，浅底新增一套（3.7–4.6:1）；
+  浅底 muted/faint 压深到 #4E463C / #5C5348；浅底纹理再乘 0.85
+- character_page：FontVariation 仿粗（正文 0.40、36px 数字 0.24）；
+  状态标题与四行、快捷键行、群落浮条、档位 pip、反馈行重排；
+  详情栏四行表上移修掉底注裁字；选中装备行补铜条与水洗；
+  调色淡出快照不再叠层；读档后快捷栏即时刷新；
+  右栏默认改真数据容量概览
+- ui_panel_deco：内衬细线、方铆降到 62%、角花饰可缩放
+  （面板 0.55 / 人物框 0.8），标题不再被金属线穿过
+- 文档：UI_BIOME_TOKENS_20261223.md 增第 9 节实机落版记录
+
+验收：1280×720 与 1024×600 各 24 张截图、SCRIPT ERROR 0 条；
+老档（v2、缺 bag_capacity）读档容量回填 30。
+---
+ .../docs/UI_BIOME_TOKENS_20261223.md"         |  64 +++-
+ .../godot/scripts/ui/character_page.gd"       | 277 ++++++++++++++----
+ .../godot/scripts/ui/ui_biome_theme.gd"       |  26 +-
+ .../godot/scripts/ui/ui_panel_deco.gd"        |  46 ++-
+ 4 files changed, 322 insertions(+), 91 deletions(-)
+
+diff --git "a/\345\273\272\346\250\241/docs/UI_BIOME_TOKENS_20261223.md" "b/\345\273\272\346\250\241/docs/UI_BIOME_TOKENS_20261223.md"
+index 4731583..225774f 100644
+--- "a/\345\273\272\346\250\241/docs/UI_BIOME_TOKENS_20261223.md"
++++ "b/\345\273\272\346\250\241/docs/UI_BIOME_TOKENS_20261223.md"
+@@ -31,8 +31,11 @@
+ |---|---|---|---|
+ | `--ink` | `hsl(--ih --isv --il)` | #272420 | #E0D6C2 |
+ | `--ink-soft` | `--il + idir×14` | #4A4238 | #C6B99F |
+-| `--ink-muted` | `--il + idir×18` | #5B5147 | #BCAF95 |
+-| `--ink-faint` | `--il + idir×24` | #6F655A | #B0A38A |
++| `--ink-muted` | `--il + idir×18` | #4E463C | #BCAF95 |
++| `--ink-faint` | `--il + idir×24` | #5C5348 | #B0A38A |
++
++> 2026-12-23 实机修正：浅底 `muted/faint` 原值 #5B5147 / #6F655A 在 highland 面板（#B9AA97）上只有 2.8:1 / 2.5:1，13px 读不动。
++> 压深到 #4E463C / #5C5348 后为 4.1:1 / 3.4:1；浅底上所有 13px 功能性文字一律用 `muted`，`faint` 只留装饰与快捷键提示。
+ 
+ ## 3. 明度阶梯（相对 `--bl` 的偏移，七套共用）
+ 
+@@ -55,12 +58,13 @@
+ | lake | 细水波横划 | 96×96 px | 6% | `repeat`，起点 0 0；只铺面板内部，置于文字与图标之下 |
+ | plain | 草茎短划 | 96×96 px | 7% | `repeat`，起点 0 0；只铺面板内部，置于文字与图标之下 |
+ | forest | 木纹竖线 + 叶脉短枝 | 96×96 px | 6.5% | `repeat`，起点 0 0；只铺面板内部，置于文字与图标之下 |
+-| highland | 石片拼缝 | 96×96 px | 6.5% | `repeat`，起点 0 0；只铺面板内部，置于文字与图标之下 |
+-| snow | 细雪粒 + 六向冰晶 | 96×96 px | 7.5% | `repeat`，起点 0 0；只铺面板内部，置于文字与图标之下 |
+-| desert | 沙粒横纹（错位短划） | 96×96 px | 6% | `repeat`，起点 0 0；只铺面板内部，置于文字与图标之下 |
++| highland | 石片拼缝 | 96×96 px | 6.5%（实机 5.5%） | `repeat`，起点 0 0；只铺面板内部，置于文字与图标之下 |
++| snow | 细雪粒 + 六向冰晶 | 96×96 px | 7.5%（实机 6%） | `repeat`，起点 0 0；只铺面板内部，置于文字与图标之下 |
++| desert | 沙粒横纹（错位短划） | 96×96 px | 6%（实机 5.5%） | `repeat`，起点 0 0；只铺面板内部，置于文字与图标之下 |
+ | mine | 石纹裂纹 + 碎屑 | 96×96 px | 7% | `repeat`，起点 0 0；只铺面板内部，置于文字与图标之下 |
+ 
+ 纹理为内联 SVG data URI（`--tex`），alpha 直接烘进 SVG 的 stroke-opacity / fill-opacity，换色时不需要改颜色，只需替换 `--tex`。
++实机在浅底三套上再乘 0.85（`ui_biome_theme.gd` 的 `tex_alpha`）：同样的深色笔画落在亮底上更显眼，不压一档会抢字。
+ 
+ ## 5. 结构件尺寸
+ 
+@@ -108,3 +112,53 @@ shared/data.js      原型数据（装备/背包/候选）
+ icons/*.png         30 张道具与装备图标
+ shots/*.png         交付截图（七套整图 + 2 倍特写 + 色卡）
+ ```
++
++## 9. 实机落版记录（2026-12-23，角色页成品版）
++
++这一版按实机截图返工，面板外坐标（24/64、356、720 等）未动，只改栏内节奏与颜色。
++
++### 9.1 护甲四档色（新增浅底一套）
++
++原型只给了一套为深底设计的 `--armor-*`，搬到 beige 上对比度只有 1.1–1.4:1，等于看不见。现按极性拆分：
++
++| 档位 | 深底（原值） | 浅底（新增） | 浅底面板上对比 |
++|---|---|---|---|
++| straw | #C9B27A | #5E4A1C | 3.7:1 |
++| hide | #C09071 | #63401F | 3.9:1 |
++| iron | #94A6B4 | #33505E | 4.3:1 |
++| obsidian | #938FB4 | #463E64 | 4.6:1 |
++
++代码：`TIER_DARK` / `TIER_LIGHT`，`palette()` 按 `dark` 取其中一套。
++
++### 9.2 字体
++
++- 全站无自定义字体，Godot 默认字体只有一档。用 `FontVariation` 在 `ThemeDB.fallback_font` 上做仿粗：正文 `variation_embolden = 0.40`，36px 数字 0.24。
++- 字号仍只用四档 13 / 16 / 20 / 36，下限 13 不变。
++
++### 9.3 栏内节奏（坐标改动）
++
++| 位置 | 旧 | 新 | 原因 |
++|---|---|---|---|
++| 「状态」标题 | 局部 (12, 4) | (28, 12) | 旧值被 2px 上框和左上花饰压住；角花饰在面板内缩到 0.55，标题再让出 28px |
++| 状态四行 | y0 22，行高 44 | y0 34，行高 40 | 给标题让位，四行仍收在刻线 210 之前 |
++| 快捷键行 | (300, 44) | (300, 18)，文案缩短 | 群落浮条下移到 48 后不再盖住 `[J]/[Esc]` |
++| 群落浮条 | (500, 6) | (500, 48) | 原位置压住快捷键行 |
++| 「着装预览 / 自动穿最高档」 | y 64 | y 98 | 让开浮条，同时不与人物框（120）打架 |
++| 档位 pip | y 668 | y 684 | 旧值与「0/7 · 差 0 件」同一基线，看着像压字 |
++| 「差 N 件」独立行 | (572, 660) | 删除 | 与「着装 n / 7」重复 |
++| 反馈行 | (24, 698) | (36, 670)，与左栏脚注同基线互换 | 旧值贴在画布底边，且压住「背包」行 |
++| 左栏脚注 | 局部 606 | 保持 606（舞台 670） | 上一版误移到 666，实际落到面板外 |
++| 详情栏四行表 | y0 118 | y0 116 | 给两条比较条（214 / 230）和底注（248）让出空间 |
++
++### 9.4 修掉的问题
++
++1. 详情栏底注被 2px 边框裁字 → 四行表上移 2px，比较条压到 214/230，底注 248。
++2. 380 ms 配色淡出期间连切群落会叠多层快照 → `_fade_ov` 记上一张，切之前先 `queue_free`。
++3. 读档后快捷栏第 1 格不亮 → `_wire_signals()` 接 tools/inventory 的 `changed`，`refresh()` 每次重连。
++4. 选中装备行只有底色 → 补 2px 铜条 + 14% 铜水洗，与原型 `.on` 对齐。
++5. 右栏空闲时大片留白 → 默认详情改成真数据概览（容量 n/m + 用量条 + 四分类件数），不新增任何字段。
++
++### 9.5 验收数据
++
++- 1280×720 与 1024×600 各 24 张，`SCRIPT ERROR` 0 条。
++- 老档（v2、缺 `bag_capacity`）读档：容量回填 30，装备/材料/道具与 HUD 数值一致。
+diff --git "a/\345\273\272\346\250\241/godot/scripts/ui/character_page.gd" "b/\345\273\272\346\250\241/godot/scripts/ui/character_page.gd"
+index 48b24ca..cf8b013 100644
+--- "a/\345\273\272\346\250\241/godot/scripts/ui/character_page.gd"
++++ "b/\345\273\272\346\250\241/godot/scripts/ui/character_page.gd"
+@@ -40,8 +40,8 @@ const HOTBAR_FALLBACK := ["stone_axe", "iron_axe", "stone_pickaxe", "iron_pickax
+ const LEFT_POS := Vector2(24, 64)
+ const LEFT_W := 300.0
+ const LEFT_H := 632.0
+-const STAT_Y0 := 22.0
+-const STAT_H := 44.0
++const STAT_Y0 := 34.0
++const STAT_H := 40.0
+ const EQ_Y0 := 250.0
+ const EQ_H := 44.0
+ 
+@@ -50,8 +50,7 @@ const CHAR_POS := Vector2(356, 120)
+ const CHAR_SIZE := Vector2(320, 400)
+ const PACK_POS := Vector2(356, 528)
+ const SUM_POS := Vector2(356, 596)
+-const PIP_Y := 668.0
+-const WEAR_POS := Vector2(572, 664)
++const PIP_Y := 684.0
+ 
+ ## 右栏
+ const CHIP_POS := Vector2(720, 96)
+@@ -67,7 +66,11 @@ const BAG_CAP_MAX := BAG_COLS * BAG_ROWS
+ const DETAIL_POS := Vector2(720, 410)
+ const DETAIL_SIZE := Vector2(472, 280)
+ 
+-const FLASH_POS := Vector2(24, 698)
++## 反馈行与左栏脚注共用同一条基线：有反馈时顶掉脚注，2.2 秒后换回来，
++## 不额外占位置，也不会压到「背包」行（左栏原点在 y=64，局部 606 → 舞台 670）。
++const FLASH_POS := Vector2(36, 670)
++## 右下配色开关：与底部反馈行同一条基线，不再压到详情面板底框。
++const LOCK_POS := Vector2(1010, 690)
+ const BASE_BAG_CAPACITY := 20
+ const STAT_MAX := 100.0
+ const WARMTH_MIN := 22.0
+@@ -86,6 +89,12 @@ var _menu: Node
+ var _inventory: Node
+ var _tools: Node
+ var _survival: Node
++## 字重：Godot 默认字体只有一档，13px 落在纹理上会发虚。
++## 用 FontVariation 的仿粗补一档，正文 0.40、36px 数字 0.24（再粗会发肿）。
++var _font_body: FontVariation
++var _font_num: FontVariation
++## 上一次换群落的淡出快照：换得太快时先收掉旧的，否则叠成两层鬼影。
++var _fade_ov: TextureRect = null
+ var _pal := {}
+ var _biome := "plain"
+ ## 调试/截图可以直接锁一套配色；不锁时跟随 survival 的当前群落。
+@@ -129,7 +138,7 @@ var _armor_bonus: Label
+ var _pack_name: Label
+ var _pack_total: Label
+ var _pack_track: Panel
+-var _wear_line: Label
++var _left_note: Label
+ var _pips: Array = []
+ var _stat_low_flags := {}
+ 
+@@ -141,6 +150,24 @@ func setup(menu: Node) -> void:
+ 	_biome = _current_biome()
+ 	_pal = THEME.palette(_biome)
+ 	_build()
++	_wire_signals()
++	refresh()
++
++## 背包 / 工具一有变化就重刷本页：读档后不点任何东西也能看到正确的手持与数量。
++## 只连这两个信号（参数最多 3 个），survival 的 4 参信号由 HUD 负责。
++func _wire_signals() -> void:
++	if _tools != null and _tools.has_signal("changed"):
++		var c1 := Callable(self, "_on_world_changed")
++		if not _tools.is_connected("changed", c1):
++			_tools.connect("changed", c1)
++	if _inventory != null and _inventory.has_signal("changed"):
++		var c2 := Callable(self, "_on_world_changed")
++		if not _inventory.is_connected("changed", c2):
++			_inventory.connect("changed", c2)
++
++func _on_world_changed(_a = null, _b = null, _c = null) -> void:
++	if not is_visible_in_tree() or _pal.is_empty() or _grid == null:
++		return
+ 	refresh()
+ 
+ func _current_biome() -> String:
+@@ -169,6 +196,9 @@ func _switch_to(key: String) -> void:
+ 	_pal = THEME.palette(key)
+ 	_rebuild()
+ 	if snap != null:
++		# 上一张淡出图还没走完就先收掉：380 ms 内连切两次会叠成两层鬼影。
++		if _fade_ov != null and is_instance_valid(_fade_ov):
++			_fade_ov.queue_free()
+ 		var ov := TextureRect.new()
+ 		ov.texture = ImageTexture.create_from_image(snap)
+ 		ov.position = -global_position
+@@ -177,6 +207,7 @@ func _switch_to(key: String) -> void:
+ 		ov.stretch_mode = TextureRect.STRETCH_SCALE
+ 		ov.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ 		add_child(ov)
++		_fade_ov = ov
+ 		var tw := create_tween()
+ 		tw.tween_property(ov, "modulate:a", 0.0, 0.38)
+ 		tw.tween_callback(ov.queue_free)
+@@ -212,6 +243,7 @@ func _build() -> void:
+ 	_build_bg()
+ 	_build_header()
+ 	_build_hotbar()
++	_build_rhythm()
+ 	_build_left()
+ 	_build_middle()
+ 	_build_right()
+@@ -237,20 +269,47 @@ func _build_bg() -> void:
+ 	bg.stretch_mode = TextureRect.STRETCH_SCALE
+ 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ 	add_child(bg)
+-	var top := _panel(self, Vector2(0, 0), Vector2(STAGE.x, 2), _pal["frame"], Color(0, 0, 0, 0), 0)
+-	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-	# 2 px 外框（八角切角与花饰在第三步补）
+-	var frame := _panel(self, Vector2.ZERO, STAGE, Color(0, 0, 0, 0), _pal["frame"], 2)
+-	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	# 纸面颗粒：只给底色一点纤维感，alpha 压得很低，不参与读字
++	UITheme.add_grain(self, Rect2(Vector2.ZERO, STAGE), 0.035)
++	# 外框：八角切角 + 四角不对称花饰；舞台不点方铆，免得一圈全是点
++	var frame: Control = UIPanelDeco.new()
++	frame.position = Vector2.ZERO
++	frame.size = STAGE
++	add_child(frame)
++	(frame as UIPanelDeco).setup(_pal, 22.0, false, false)
+ 
+ func _build_header() -> void:
+ 	_lbl(self, "角色 · 背包", Vector2(24, 12), Vector2(420, 26), FS_EMPH, _pal["ink"])
+ 	_lbl(self, "B 定稿 · 左属性 / 中人物 / 右背包", Vector2(24, 42), Vector2(420, 18),
+ 			FS_TINY, _pal["ink_muted"])
+-	_lbl(self, "[I] 收起角色页  ·  [Tab] 整理背包  ·  [J] 图鉴  ·  [Esc] 关闭",
+-			Vector2(300, 44), Vector2(700, 16), FS_TINY, _pal["ink_faint"])
++	# 快捷键行并到标题这一行，把 44–88 让给群落浮条，否则浮条会盖住最后两个键
++	_lbl(self, "[I] 收起  ·  [Tab] 整理  ·  [J] 图鉴  ·  [Esc] 关闭",
++			Vector2(300, 18), Vector2(440, 16), FS_TINY, _pal["ink_faint"])
+ 	_lbl(self, "快捷栏 1–9", Vector2(752, 8), Vector2(140, 14), FS_TINY, _pal["brass"])
+ 
++## 栏间刻线带（token §6）：左↔中 20px 菱形串、中↔右 12px 三角齿、栏内 8px 菱线。
++## 只画在空白缝里，不动任何面板坐标。
++func _build_rhythm() -> void:
++	var dia: Control = RhythmBand.new()
++	dia.position = Vector2(330, 64)
++	dia.size = Vector2(20, LEFT_H)
++	dia.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	add_child(dia)
++	(dia as RhythmBand).setup("dia", Color(_pal["frame"], 0.30))
++	var teeth: Control = RhythmBand.new()
++	teeth.position = Vector2(702, 120)
++	teeth.size = Vector2(12, 400)
++	teeth.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	add_child(teeth)
++	(teeth as RhythmBand).setup("teeth", Color(_pal["frame"], 0.26))
++	# 栏内行间菱线：左栏状态与装备两段之间
++	var rule: Control = RhythmBand.new()
++	rule.position = Vector2(36, 210)
++	rule.size = Vector2(276, 10)
++	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	add_child(rule)
++	(rule as RhythmBand).setup("rhythm_h", Color(_pal["frame"], 0.34))
++
+ func _build_hotbar() -> void:
+ 	_hotbar = Control.new()
+ 	_hotbar.position = Vector2.ZERO
+@@ -288,8 +347,8 @@ func _build_left() -> void:
+ 	deco.position = Vector2.ZERO
+ 	deco.size = Vector2(LEFT_W, LEFT_H)
+ 	_left.add_child(deco)
+-	(deco as UIPanelDeco).setup(_pal, 12.0, true)
+-	_lbl(_left, "状态", Vector2(12, 4), Vector2(80, 18), FS_TINY, _pal["brass"])
++	(deco as UIPanelDeco).setup(_pal, 12.0, true, true, 0.55)
++	_lbl(_left, "状态", Vector2(28, 12), Vector2(80, 18), FS_TINY, _pal["brass"])
+ 	# 四维状态：44 高一行，图标 18 / 标签 13 / 数值 20 / 底部 2 px 条
+ 	var defs := [
+ 		{"key": "hp", "label": "生命", "kind": UIGlyph.KIND_HEART, "color": _pal["c_hp"]},
+@@ -320,7 +379,7 @@ func _build_left() -> void:
+ 	# 分隔刻线（菱形串在第三步换成贴图）
+ 	_panel(_left, Vector2(12, 210), Vector2(276, 1), _pal["row_rule"], Color(0, 0, 0, 0), 0)
+ 	_lbl(_left, "装备 · 8 位", Vector2(12, 224), Vector2(120, 18), FS_TINY, _pal["brass"])
+-	_lbl(_left, "自动穿最高档", Vector2(156, 226), Vector2(132, 18), FS_TINY, _pal["ink_faint"],
++	_lbl(_left, "自动穿最高档", Vector2(156, 226), Vector2(132, 18), FS_TINY, _dim_color(),
+ 			HORIZONTAL_ALIGNMENT_RIGHT)
+ 	var order := ARMOR_ORDER.duplicate()
+ 	order.append("bag")
+@@ -335,34 +394,39 @@ func _build_left() -> void:
+ 		row.add_theme_stylebox_override("pressed", _box(_pal["slot2"], Color(0, 0, 0, 0), 0, 0))
+ 		row.pressed.connect(_on_eq_pressed.bind(key))
+ 		_left.add_child(row)
+-		_lbl(row, String(SLOT_NAMES[key]), Vector2(0, 13), Vector2(26, 18), FS_TINY, _pal["ink_faint"])
++		_lbl(row, String(SLOT_NAMES[key]), Vector2(0, 13), Vector2(26, 18), FS_TINY,
++				_dim_color())
+ 		var icon := Control.new()
+ 		icon.position = Vector2(28, 8)
+ 		icon.size = Vector2(28, 28)
+ 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ 		row.add_child(icon)
+ 		var nm := _lbl(row, "空置", Vector2(62, 6), Vector2(150, 22), FS_BODY, _pal["ink"])
+-		var val := _lbl(row, "—", Vector2(190, 10), Vector2(100, 18), FS_TINY, _pal["ink_faint"],
++		var val := _lbl(row, "—", Vector2(190, 10), Vector2(100, 18), FS_TINY, _dim_color(),
+ 				HORIZONTAL_ALIGNMENT_RIGHT)
+ 		var bar := _panel(row, Vector2(0, EQ_H - 1), Vector2(LEFT_W, 1),
+ 				_pal["rule"], Color(0, 0, 0, 0), 0)
+ 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-		_eq_rows[key] = {"btn": row, "icon": icon, "name": nm, "val": val, "bar": bar}
++		# 选中：左侧 2px 铜条 + 铜色水洗（对应原型 .on 的 inset 阴影）
++		var selbar := _panel(row, Vector2(0, 0), Vector2(2, EQ_H),
++				Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0)
++		selbar.mouse_filter = Control.MOUSE_FILTER_IGNORE
++		_eq_rows[key] = {"btn": row, "icon": icon, "name": nm, "val": val, "bar": bar, "sel": selbar}
+ 		_panel(row, Vector2(0, 0), Vector2(2, EQ_H), Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0)
+ 		if key == "bag":
+ 			_bag_row = row
+-	_lbl(_left, "护甲不能手动卸下 · 七位同档才吃套装加成", Vector2(12, 606),
+-			Vector2(276, 18), FS_TINY, _pal["ink_faint"])
++	_left_note = _lbl(_left, "护甲不能手动卸下 · 七位同档才吃套装加成", Vector2(12, 606),
++			Vector2(276, 18), FS_TINY, _dim_color())
+ 
+ func _build_middle() -> void:
+ 	_middle = Control.new()
+ 	_middle.size = STAGE
+ 	_middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ 	add_child(_middle)
+-	# 页头地纹带（三角齿在第三步补）
+-	_panel(_middle, Vector2(356, 64), Vector2(320, 34), Color(0, 0, 0, 0), _pal["frame_line"], 0)
+-	_panel(_middle, Vector2(356, 64), Vector2(320, 1), _pal["frame_line"], Color(0, 0, 0, 0), 0)
+-	_panel(_middle, Vector2(356, 97), Vector2(320, 1), _pal["frame_line"], Color(0, 0, 0, 0), 0)
++	# 人物框上方的小标签：只说明这张框是什么，不占数据位
++	_lbl(_middle, "着装预览", Vector2(356, 98), Vector2(160, 18), FS_TINY, _dim_color())
++	_lbl(_middle, "自动穿最高档", Vector2(516, 98), Vector2(160, 18), FS_TINY, _dim_color(),
++			HORIZONTAL_ALIGNMENT_RIGHT)
+ 	# 人物框：受光面渐变 + 2 px 铜框
+ 	var bg := TextureRect.new()
+ 	bg.position = CHAR_POS
+@@ -378,7 +442,12 @@ func _build_middle() -> void:
+ 	cdeco.position = CHAR_POS
+ 	cdeco.size = CHAR_SIZE
+ 	_middle.add_child(cdeco)
+-	(cdeco as UIPanelDeco).setup(_pal, 16.0, false)
++	(cdeco as UIPanelDeco).setup(_pal, 16.0, false, true, 0.8)
++	# 十字导引线：只在框内，压到 8% 墨色，给人物一个立脚点
++	_panel(_middle, Vector2(CHAR_POS.x + 160, CHAR_POS.y + 10), Vector2(1, CHAR_SIZE.y - 20),
++			Color(_pal["ink"], 0.10), Color(0, 0, 0, 0), 0)
++	_panel(_middle, Vector2(CHAR_POS.x + 10, CHAR_POS.y + 200), Vector2(CHAR_SIZE.x - 20, 1),
++			Color(_pal["ink"], 0.10), Color(0, 0, 0, 0), 0)
+ 	_add_character_view(_middle, CHAR_POS, CHAR_SIZE)
+ 	# 行囊
+ 	var pack_icon := Control.new()
+@@ -401,8 +470,7 @@ func _build_middle() -> void:
+ 	var rx := SUM_POS.x + 150.0
+ 	_armor_red = _kv(rx, SUM_POS.y + 0, "减伤", "0%")
+ 	_armor_set = _kv(rx, SUM_POS.y + 22, "套装", "未成套")
+-	_wear_line = _lbl(_middle, "0/7 · 差 7 件", Vector2(WEAR_POS.x, WEAR_POS.y - 4),
+-			Vector2(104, 18), FS_TINY, _pal["ink_muted"])
++	# 差几件已经由「着装 n / 7」表达，不再单起一行，免得和档位 pip 抢同一条基线
+ 	_kv(rx, SUM_POS.y + 44, "着装", "0 / 7", "armor_wear")
+ 	_armor_bonus = _kv(rx, SUM_POS.y + 66, "加成", "—")
+ 	# 七片档位 pip
+@@ -451,14 +519,15 @@ func _build_right() -> void:
+ 	ddeco.position = Vector2.ZERO
+ 	ddeco.size = DETAIL_SIZE
+ 	_detail.add_child(ddeco)
+-	(ddeco as UIPanelDeco).setup(_pal, 16.0, true)
++	(ddeco as UIPanelDeco).setup(_pal, 16.0, true, true, 0.55)
+ 	_detail_body = Control.new()
+ 	_detail_body.size = DETAIL_SIZE
+ 	_detail_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ 	_detail.add_child(_detail_body)
+ 
+ func _build_flash() -> void:
+-	_flash = _lbl(self, "", FLASH_POS, Vector2(640, 18), FS_TINY, _pal["brass"])
++	_flash = _lbl(self, "", FLASH_POS, Vector2(264, 18), FS_TINY, _pal["brass"])
++	_flash.visible = false
+ 	_flash_timer = Timer.new()
+ 	_flash_timer.one_shot = true
+ 	_flash_timer.wait_time = 2.2
+@@ -466,10 +535,10 @@ func _build_flash() -> void:
+ 	add_child(_flash_timer)
+ 	# 锁定配色开关：锁定后不再跟随 survival 的群落，便于截图/对比。
+ 	_lock_btn = Button.new()
+-	_lock_btn.position = Vector2(1010, 694)
++	_lock_btn.position = LOCK_POS
+ 	_lock_btn.size = Vector2(206, 22)
+ 	_lock_btn.focus_mode = Control.FOCUS_NONE
+-	_lock_btn.add_theme_font_size_override("font_size", FS_TINY)
++	_btn_font(_lock_btn, FS_TINY)
+ 	_lock_btn.add_theme_color_override("font_color", _pal["ink_faint"])
+ 	_lock_btn.add_theme_stylebox_override("normal", _box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0))
+ 	_lock_btn.add_theme_stylebox_override("hover", _box(_pal["hover"], Color(0, 0, 0, 0), 0, 0))
+@@ -489,7 +558,7 @@ func _refresh_lock_btn() -> void:
+ 		return
+ 	_lock_btn.text = "配色：已锁定（%s）" % THEME.name_of(_biome) if _biome_locked else "配色：跟随群落"
+ 	_lock_btn.add_theme_color_override("font_color",
+-			_pal["brass"] if _biome_locked else _pal["ink_faint"])
++			_pal["brass"] if _biome_locked else _dim_color())
+ 
+ func _on_cand_pressed(n: int) -> void:
+ 	if n <= 0:
+@@ -499,7 +568,7 @@ func _on_cand_pressed(n: int) -> void:
+ 
+ func _build_toast() -> void:
+ 	_toast = Control.new()
+-	_toast.position = Vector2(500, 6)
++	_toast.position = Vector2(500, 48)
+ 	_toast.size = Vector2(242, 38)
+ 	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ 	_toast.modulate.a = 0.0
+@@ -521,6 +590,7 @@ func refresh() -> void:
+ 	_tools = _menu.get_tools()
+ 	_inventory = _menu.get_inventory()
+ 	_survival = _menu.get_survival()
++	_wire_signals()
+ 	var live := _current_biome()
+ 	if not _biome_locked and live != _biome and THEME.has(live):
+ 		_biome = live
+@@ -650,7 +720,7 @@ func _refresh_left() -> void:
+ 		var btn: Button = row["btn"]
+ 		nm.text = (ItemDB.item_name(id) if id != "" else ("未装备" if key == "bag" else "空置"))
+ 		nm.add_theme_color_override("font_color",
+-				_pal["ink"] if id != "" else _pal["ink_faint"])
++				_pal["ink"] if id != "" else _dim_color())
+ 		if id != "":
+ 			holder.add_child(UIWidgets.icon_node(id, Vector2(28, 28)))
+ 		if key == "bag":
+@@ -661,12 +731,14 @@ func _refresh_left() -> void:
+ 			val.add_theme_color_override("font_color", _tier_color(id))
+ 		else:
+ 			val.text = "—"
+-			val.add_theme_color_override("font_color", _pal["ink_faint"])
++			val.add_theme_color_override("font_color", _dim_color())
+ 		var on: bool = _selected_slot == String(key)
+ 		btn.add_theme_stylebox_override("normal", _box(
+-				_pal["slot2"] if on else Color(0, 0, 0, 0),
+-				_pal["brass"] if on else Color(0, 0, 0, 0), 0, 0))
+-		btn.add_theme_stylebox_override("hover", _box(_pal["slot2"], Color(0, 0, 0, 0), 0, 0))
++				_pal["wash"] if on else Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0))
++		btn.add_theme_stylebox_override("hover", _box(_pal["hover"], Color(0, 0, 0, 0), 0, 0))
++		var selbar: Panel = row["sel"]
++		selbar.add_theme_stylebox_override("panel",
++				_box(_pal["brass"] if on else Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0))
+ 		var bar: Panel = row["bar"]
+ 		bar.add_theme_stylebox_override("panel",
+ 				_box(_pal["brass"] if on else _pal["rule"], Color(0, 0, 0, 0), 0, 0))
+@@ -735,7 +807,6 @@ func _refresh_middle() -> void:
+ 	_armor_set.add_theme_color_override("font_color",
+ 			_pal["brass"] if _is_full_set() else _pal["ink_muted"])
+ 	var worn := _worn_count()
+-	_wear_line.text = "%d/7 · 差 %d 件" % [worn, 7 - worn]
+ 	var bonus := _current_set_bonus()
+ 	_armor_bonus.text = ("+%.1f" % bonus) if bonus > 0.0 else "—"
+ 	_armor_bonus.add_theme_color_override("font_color",
+@@ -767,7 +838,7 @@ func _refresh_filters() -> void:
+ 			child.queue_free()
+ 		b.text = "%s %d" % [String(c["name"]), int(counts.get(id, 0))]
+ 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+-		b.add_theme_font_size_override("font_size", FS_TINY)
++		_btn_font(b, FS_TINY)
+ 		var on := _filter == id
+ 		b.add_theme_color_override("font_color", _pal["brass"] if on else _pal["ink_muted"])
+ 		b.add_theme_stylebox_override("normal",
+@@ -954,16 +1025,34 @@ func _render_detail() -> void:
+ 		_render_placeholder()
+ 
+ func _render_placeholder() -> void:
+-	_lbl(_detail_body, "背包", Vector2(14, 10), Vector2(330, 26), FS_EMPH, _pal["ink"])
+-	_lbl(_detail_body, "点左侧装备行看同类候选 · 点背包格看物品", Vector2(14, 38),
++	_lbl(_detail_body, "背包", Vector2(24, 10), Vector2(320, 26), FS_EMPH, _pal["ink"])
++	_lbl(_detail_body, "点左侧装备行看候选 · 点背包格看物品", Vector2(14, 38),
+ 			Vector2(444, 18), FS_TINY, _pal["ink_muted"])
+ 	_panel(_detail_body, Vector2(14, 62), Vector2(444, 1), _pal["row_rule"], Color(0, 0, 0, 0), 0)
+-	var hint := _lbl(_detail_body,
+-			"选一个装备位 → 看当前穿的那件、同类候选、换了之后的套装与减伤\n"
+-			+ "选一个背包格 → 看类别、持有数量、用途与背包用量\n"
+-			+ "护甲按护甲值自动穿最高那件，不能手动卸下。",
+-			Vector2(14, 76), Vector2(444, 120), FS_TINY, _pal["ink_muted"])
+-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
++	# 上段：容量真值 + 用量条（数据全部来自 inventory，不另算）
++	_lbl(_detail_body, "当前用量", Vector2(14, 72), Vector2(120, 18), FS_TINY, _pal["ink_muted"])
++	var total := _bag_total()
++	var cap := maxi(1, _bag_capacity())
++	_lbl(_detail_body, "%d/%d" % [total, _bag_capacity()], Vector2(14, 88), Vector2(160, 24),
++			FS_EMPH, _pal["ink"])
++	var track := _panel(_detail_body, Vector2(14, 118), Vector2(444, 4), _track_color(),
++			Color(0, 0, 0, 0), 0)
++	_panel(track, Vector2.ZERO, Vector2(444.0 * clampf(float(total) / float(cap), 0.0, 1.0), 4),
++			_pal["brass"], Color(0, 0, 0, 0), 0)
++	# 下段：四分类件数，与顶部筛选同一口径
++	var counts := _filter_counts()
++	var rows := [["全部", "all"], ["装备", "equip"], ["材料", "material"], ["道具", "prop"]]
++	var y := 140.0
++	for r_v in rows:
++		var r: Array = r_v
++		_lbl(_detail_body, String(r[0]), Vector2(14, y), Vector2(120, 18), FS_TINY, _pal["ink_muted"])
++		_lbl(_detail_body, str(int(counts.get(String(r[1]), 0))), Vector2(368, y - 3),
++				Vector2(90, 20), FS_BODY, _pal["ink"], HORIZONTAL_ALIGNMENT_RIGHT)
++		_panel(_detail_body, Vector2(14, y + 21), Vector2(444, 1), _pal["rule"],
++				Color(0, 0, 0, 0), 0)
++		y += 24.0
++	_lbl(_detail_body, "护甲自动穿最高档 · 食物归道具", Vector2(14, 244),
++			Vector2(444, 18), FS_TINY, _dim_color())
+ 
+ func _render_item_detail(id: String) -> void:
+ 	var d := ItemDB.get_item(id)
+@@ -974,7 +1063,7 @@ func _render_item_detail(id: String) -> void:
+ 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ 	_detail_body.add_child(holder)
+ 	holder.add_child(UIWidgets.icon_node(id, Vector2(56, 56)))
+-	_lbl(_detail_body, String(d.get("name", id)), Vector2(14, 10), Vector2(330, 26),
++	_lbl(_detail_body, String(d.get("name", id)), Vector2(24, 10), Vector2(320, 26),
+ 			FS_EMPH, _pal["ink"])
+ 	var held := 0
+ 	if cat == "tool" or cat == "armor":
+@@ -1013,7 +1102,7 @@ func _render_item_detail(id: String) -> void:
+ 		btn.size = Vector2(86, 24)
+ 		btn.text = "卸下" if on else "装备"
+ 		btn.focus_mode = Control.FOCUS_NONE
+-		btn.add_theme_font_size_override("font_size", FS_TINY)
++		_btn_font(btn, FS_TINY)
+ 		btn.add_theme_color_override("font_color", _pal["brass"])
+ 		btn.add_theme_stylebox_override("normal", _box(_pal["hover"], _pal["brass"], 1, 0))
+ 		btn.add_theme_stylebox_override("hover", _box(_pal["slot2"], _pal["brass"], 1, 0))
+@@ -1043,7 +1132,7 @@ func _render_slot_detail(slot: String) -> void:
+ 	if _tools != null and _tools.has_method("armor_piece"):
+ 		cur = String(_tools.call("armor_piece", slot))
+ 	var slot_name := String(SLOT_NAMES.get(slot, slot))
+-	_lbl(_detail_body, "%s部位" % slot_name, Vector2(14, 10), Vector2(330, 26), FS_EMPH, _pal["ink"])
++	_lbl(_detail_body, "%s部位" % slot_name, Vector2(24, 10), Vector2(320, 26), FS_EMPH, _pal["ink"])
+ 	_lbl(_detail_body, "七位护甲之一 · 自动穿最高档 · 同档整套才有加成", Vector2(14, 38),
+ 			Vector2(444, 18), FS_TINY, _pal["ink_muted"])
+ 	_panel(_detail_body, Vector2(14, 62), Vector2(444, 1), _pal["row_rule"], Color(0, 0, 0, 0), 0)
+@@ -1063,7 +1152,7 @@ func _render_slot_detail(slot: String) -> void:
+ 		cb.text = ItemDB.item_name(cand)
+ 		cb.alignment = HORIZONTAL_ALIGNMENT_LEFT
+ 		cb.focus_mode = Control.FOCUS_NONE
+-		cb.add_theme_font_size_override("font_size", FS_BODY)
++		_btn_font(cb, FS_BODY)
+ 		cb.add_theme_color_override("font_color", _pal["ink_soft"])
+ 		cb.add_theme_stylebox_override("normal", _box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0))
+ 		cb.add_theme_stylebox_override("hover", _box(_pal["hover"], Color(0, 0, 0, 0), 0, 0))
+@@ -1095,21 +1184,21 @@ func _render_slot_detail(slot: String) -> void:
+ 	_row3(3, "减伤", "%d%%" % int(round(cur_red * 100.0)),
+ 			("%d%%" % int(round(cand_red * 100.0))) if cand != "" else "—",
+ 			_delta_pct(cand_red - cur_red) if cand != "" else "—")
+-	_panel(_detail_body, Vector2(14, 212), Vector2(444, 1), _pal["rule"], Color(0, 0, 0, 0), 0)
++	_panel(_detail_body, Vector2(14, 208), Vector2(444, 1), _pal["rule"], Color(0, 0, 0, 0), 0)
+ 	var scale := maxf(maxf(cur_v, cand_v), 0.1)
+-	_compare_bar(220, "当前", cur_v, scale, _tier_color(cur) if cur != "" else _pal["ink_faint"])
+-	_compare_bar(238, "候选", cand_v, scale, _tier_color(cand) if cand != "" else _pal["ink_faint"])
++	_compare_bar(214, "当前", cur_v, scale, _tier_color(cur) if cur != "" else _dim_color())
++	_compare_bar(230, "候选", cand_v, scale, _tier_color(cand) if cand != "" else _dim_color())
+ 	var note := _lbl(_detail_body,
+-			"护甲按最高值自动穿着，不能手动卸下；表内取档位最高的一件备件。"
+-			if cand != "" else "这一位还没有可比较的备件；做一件%s位护甲会自动穿上。" % slot_name,
+-			Vector2(14, 254), Vector2(444, 18), FS_TINY, _pal["ink_muted"])
+-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
++			"按护甲值自动穿最高件，不能手动卸下；候选取同部位档位最高的一件。"
++			if cand != "" else "这一位还没有备件；做出更高档会自动换上。",
++			Vector2(14, 248), Vector2(444, 18), FS_TINY, _dim_color())
++	note.autowrap_mode = TextServer.AUTOWRAP_OFF
+ 
+ func _render_bag_detail() -> void:
+ 	var pack := ""
+ 	if _tools != null and _tools.has_method("equipped_backpack"):
+ 		pack = String(_tools.call("equipped_backpack"))
+-	_lbl(_detail_body, "背包部位", Vector2(14, 10), Vector2(330, 26), FS_EMPH, _pal["ink"])
++	_lbl(_detail_body, "背包部位", Vector2(24, 10), Vector2(320, 26), FS_EMPH, _pal["ink"])
+ 	_lbl(_detail_body, "行囊决定背包容量 · 永久升级", Vector2(14, 38), Vector2(444, 18),
+ 			FS_TINY, _pal["ink_muted"])
+ 	_panel(_detail_body, Vector2(14, 62), Vector2(444, 1), _pal["row_rule"], Color(0, 0, 0, 0), 0)
+@@ -1130,7 +1219,7 @@ func _render_bag_detail() -> void:
+ 			Vector2(14, 176), Vector2(444, 40), FS_TINY, _pal["ink_muted"])
+ 
+ func _row3(i: int, label: String, cur: String, cand: String, delta: String) -> void:
+-	var y := 118.0 + float(i) * 23.0
++	var y := 116.0 + float(i) * 23.0
+ 	if i > 0:
+ 		_panel(_detail_body, Vector2(14, y - 4), Vector2(444, 1), _pal["rule"], Color(0, 0, 0, 0), 0)
+ 	_lbl(_detail_body, label, Vector2(14, y), Vector2(74, 18), FS_TINY, _pal["ink_muted"])
+@@ -1281,6 +1370,7 @@ func _lbl(parent: Node, text: String, pos: Vector2, size_px: Vector2, fs: int, c
+ 	l.size = size_px
+ 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ 	l.add_theme_font_size_override("font_size", maxi(FS_TINY, fs))
++	l.add_theme_font_override("font", _ui_font(maxi(FS_TINY, fs)))
+ 	l.add_theme_color_override("font_color", col)
+ 	l.horizontal_alignment = align
+ 	l.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+@@ -1288,6 +1378,26 @@ func _lbl(parent: Node, text: String, pos: Vector2, size_px: Vector2, fs: int, c
+ 	parent.add_child(l)
+ 	return l
+ 
++func _ui_font(fs: int) -> Font:
++	if _font_body == null:
++		_font_body = FontVariation.new()
++		_font_body.base_font = ThemeDB.fallback_font
++		_font_body.variation_embolden = 0.40
++		_font_num = FontVariation.new()
++		_font_num.base_font = ThemeDB.fallback_font
++		_font_num.variation_embolden = 0.24
++	return _font_num if fs >= FS_NUM else _font_body
++
++## 浅底上 faint 只有 3.3:1，凡是 13px 的功能性文字一律改用 muted；
++## 深底保持 faint 的层次，免得次要信息全部提亮抢主线。
++func _dim_color() -> Color:
++	return _pal["ink_faint"] if bool(_pal.get("dark", true)) else _pal["ink_muted"]
++
++## 手工建的 Button 也要吃到同一档字重，否则筛选/按钮会比旁边标签细一圈。
++func _btn_font(b: Button, fs: int) -> void:
++	b.add_theme_font_override("font", _ui_font(fs))
++	b.add_theme_font_size_override("font_size", maxi(FS_TINY, fs))
++
+ func _panel(parent: Node, pos: Vector2, size_px: Vector2, bg: Color, edge: Color,
+ 		width: int) -> Panel:
+ 	var p := Panel.new()
+@@ -1317,12 +1427,18 @@ func _flash_note(text: String) -> void:
+ 	if _flash == null:
+ 		return
+ 	_flash.text = text
++	_flash.visible = text != ""
++	if _left_note != null:
++		_left_note.visible = text == ""
+ 	if _flash_timer != null:
+ 		_flash_timer.start()
+ 
+ func _clear_flash() -> void:
+ 	if _flash != null:
+ 		_flash.text = ""
++		_flash.visible = false
++	if _left_note != null:
++		_left_note.visible = true
+ 
+ func show_biome_toast() -> void:
+ 	if _toast == null:
+@@ -1470,3 +1586,40 @@ func is_bag_open() -> bool:
+ 
+ func _select_bag_item(id: String, _ord := 0) -> void:
+ 	select_item(id)
++
++# ---------------------------------------------------------------- 刻线带
++## 栏间装饰：只吃色值与几何，不承载任何数据；缺色时整条不画。
++class RhythmBand extends Control:
++	var kind := "dia"
++	var tint := Color(1, 1, 1, 0.3)
++
++	func setup(k: String, c: Color) -> void:
++		kind = k
++		tint = c
++		mouse_filter = Control.MOUSE_FILTER_IGNORE
++		queue_redraw()
++
++	func _draw() -> void:
++		if kind == "dia":
++			var cx := size.x * 0.5
++			var y := 4.0
++			while y < size.y - 10.0:
++				draw_line(Vector2(cx, y), Vector2(cx, y + 6.0), tint, 1.0)
++				_diamond(Vector2(cx, y + 10.0), 4.5, tint)
++				y += 24.0
++		elif kind == "teeth":
++			var y := 0.0
++			while y < size.y - 8.0:
++				draw_colored_polygon(PackedVector2Array([Vector2(size.x, y),
++					Vector2(2.0, y + 4.0), Vector2(size.x, y + 8.0)]), tint)
++				y += 12.0
++		else:
++			var cy := size.y * 0.5
++			draw_line(Vector2(0, cy), Vector2(size.x, cy), tint, 1.0)
++			_diamond(Vector2(size.x * 0.5, cy), 3.5, tint)
++			_diamond(Vector2(size.x * 0.5 - 14.0, cy), 2.5, tint)
++			_diamond(Vector2(size.x * 0.5 + 14.0, cy), 2.5, tint)
++
++	func _diamond(c: Vector2, r: float, c2: Color) -> void:
++		draw_colored_polygon(PackedVector2Array([Vector2(c.x, c.y - r), Vector2(c.x + r, c.y),
++			Vector2(c.x, c.y + r), Vector2(c.x - r, c.y)]), c2)
+diff --git "a/\345\273\272\346\250\241/godot/scripts/ui/ui_biome_theme.gd" "b/\345\273\272\346\250\241/godot/scripts/ui/ui_biome_theme.gd"
+index 9c37c35..d407579 100644
+--- "a/\345\273\272\346\250\241/godot/scripts/ui/ui_biome_theme.gd"
++++ "b/\345\273\272\346\250\241/godot/scripts/ui/ui_biome_theme.gd"
+@@ -18,8 +18,9 @@ const INDEX := {
+ }
+ 
+ ## 正文四档：深底浅米 / 浅底深墨（token 表第 2 节）
++## 浅底 faint 由 #6F655A 压到 #5C5348：原值在 highland 底上只有 2.5:1，13px 读不动。
+ const INK_DARK := {"ink": "#E0D6C2", "soft": "#C6B99F", "muted": "#BCAF95", "faint": "#B0A38A"}
+-const INK_LIGHT := {"ink": "#272420", "soft": "#4A4238", "muted": "#5B5147", "faint": "#6F655A"}
++const INK_LIGHT := {"ink": "#272420", "soft": "#4A4238", "muted": "#4E463C", "faint": "#5C5348"}
+ 
+ ## 铜线 / 交互 / 警示（token 表第 1 节）
+ const FRAME := {"lake": "#94AC67", "plain": "#7CCB48", "forest": "#56BD87",
+@@ -27,8 +28,11 @@ const FRAME := {"lake": "#94AC67", "plain": "#7CCB48", "forest": "#56BD87",
+ const BRASS := {"dark": "#DCB374", "light": "#835B21"}
+ const ALERT := {"dark": "#F07E77", "light": "#B4342C"}
+ 
+-## 四档护甲色（全群落共用，取自 B 版 CSS）
+-const TIER := {"straw": "#C9B27A", "hide": "#C09071", "iron": "#94A6B4", "obsidian": "#938FB4"}
++## 四档护甲色：深底取 B 版 CSS 原值；浅底压深一档。
++## 原值只有一套（为深底设计），搬到 beige 上对比度 1.1–1.4:1，等于看不见；
++## 压深后 highland/desert 面板上 3.7–4.3:1、snow 上 6.5:1，13px 能读。
++const TIER_DARK := {"straw": "#C9B27A", "hide": "#C09071", "iron": "#94A6B4", "obsidian": "#938FB4"}
++const TIER_LIGHT := {"straw": "#5E4A1C", "hide": "#63401F", "iron": "#33505E", "obsidian": "#463E64"}
+ ## 状态四色（深底亮度；浅底统一压深一档，保证 13px 字可读）
+ const STAT_DARK := {"hp": "#E7817E", "hunger": "#EEC478", "thirst": "#86BFEA", "warmth": "#F3A385"}
+ const STAT_LIGHT := {"hp": "#A8322C", "hunger": "#8A5A0C", "thirst": "#1F5C99", "warmth": "#A84A18"}
+@@ -38,8 +42,8 @@ const TEX := {"lake": "res://assets/ui/tex/tex_lake.png", "plain": "res://assets
+ 	"forest": "res://assets/ui/tex/tex_forest.png", "highland": "res://assets/ui/tex/tex_highland.png",
+ 	"snow": "res://assets/ui/tex/tex_snow.png", "desert": "res://assets/ui/tex/tex_desert.png",
+ 	"mine": "res://assets/ui/tex/tex_mine.png"}
+-const TEX_ALPHA := {"lake": 0.06, "plain": 0.07, "forest": 0.065, "highland": 0.065,
+-	"snow": 0.075, "desert": 0.06, "mine": 0.07}
++const TEX_ALPHA := {"lake": 0.06, "plain": 0.07, "forest": 0.065, "highland": 0.055,
++	"snow": 0.06, "desert": 0.055, "mine": 0.07}
+ 
+ static func has(id: String) -> bool:
+ 	return INDEX.has(id)
+@@ -81,7 +85,7 @@ static func palette(id: String) -> Dictionary:
+ 		"frame": Color(String(FRAME[key])),
+ 		"brass": Color(String(BRASS["dark"] if dark else BRASS["light"])),
+ 		"alert": Color(String(ALERT["dark"] if dark else ALERT["light"])),
+-		"tex": String(TEX[key]), "tex_alpha": float(TEX_ALPHA[key]),
++		"tex": String(TEX[key]),
+ 	}
+ 	out["brass_light"] = with_l(out["brass"], l_of(out["brass"]) + 9.0)
+ 	out["frame_line"] = with_l(out["frame"], clampf(l_of(out["frame"]) + 9.0, 0.0, 100.0))
+@@ -93,12 +97,16 @@ static func palette(id: String) -> Dictionary:
+ 	var stats: Dictionary = STAT_DARK if dark else STAT_LIGHT
+ 	for k in stats.keys():
+ 		out["c_" + String(k)] = Color(String(stats[k]))
+-	for t in TIER.keys():
+-		out["tier_" + String(t)] = Color(String(TIER[t]))
++	var tiers: Dictionary = TIER_DARK if dark else TIER_LIGHT
++	for t in tiers.keys():
++		out["tier_" + String(t)] = Color(String(tiers[t]))
+ 	out["rule"] = Color(out["ink"], 0.14)
+ 	out["row_rule"] = Color(out["frame"], 0.38)
+ 	out["track"] = Color(out["ink"], 0.24)
+ 	out["hover"] = Color(out["ink"], 0.08)
++	## 选中行的铜色水洗（对应原型 .on 的 --brass-wash 14%）
++	out["wash"] = Color(out["brass"], 0.14)
++	out["brass_edge"] = Color(out["brass"], 0.55)
+ 	out["dash"] = Color(out["ink"], 0.26)
+ 	out["bevel"] = Color(1, 1, 1, 0.09)
+ 	out["bevel_edge"] = Color(0, 0, 0, 0.42)
+@@ -106,6 +114,8 @@ static func palette(id: String) -> Dictionary:
+ 	out["edge16"] = Color(0, 0, 0, 0.26)
+ 	out["badge_bg"] = Color(0.133, 0.11, 0.07, 0.95) if dark else Color(0.965, 0.941, 0.882, 0.95)
+ 	out["shadow"] = Color(0, 0, 0, 0.22 if dark else 0.12)
++	## 纹理在浅底上比深底显眼，统一再压一档，别让石片缝抢字
++	out["tex_alpha"] = float(TEX_ALPHA[key]) * (1.0 if dark else 0.85)
+ 	return out
+ 
+ ## 文字极性：深底给浅米字、浅底给深墨字。页面按这个选图标提亮/压暗。
+diff --git "a/\345\273\272\346\250\241/godot/scripts/ui/ui_panel_deco.gd" "b/\345\273\272\346\250\241/godot/scripts/ui/ui_panel_deco.gd"
+index c3e449d..b53970e 100644
+--- "a/\345\273\272\346\250\241/godot/scripts/ui/ui_panel_deco.gd"
++++ "b/\345\273\272\346\250\241/godot/scripts/ui/ui_panel_deco.gd"
+@@ -9,6 +9,10 @@ extends Control
+ var pal: Dictionary = {}
+ var cut := 16.0
+ var fill := true
++## 舞台外框这种大件不点方铆，否则一圈都是点，盖过四角花饰。
++var rivets := true
++## 角花饰缩放：面板里要落标题时收小，免得金属线穿过字面。
++var corner_scale := 1.0
+ 
+ var _fill_col := Color(0, 0, 0, 0)
+ var _frame := Color(1, 1, 1, 1)
+@@ -37,15 +41,17 @@ void fragment() {
+ }
+ """
+ 
+-func setup(p: Dictionary, c := 16.0, do_fill := true) -> void:
++func setup(p: Dictionary, c := 16.0, do_fill := true, do_rivets := true, cs := 1.0) -> void:
+ 	pal = p
+ 	cut = c
+ 	fill = do_fill
++	rivets = do_rivets
++	corner_scale = cs
+ 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+ 	_fill_col = pal.get("panel2", Color(0, 0, 0, 0))
+ 	_frame = pal.get("frame", Color.WHITE)
+ 	_line = pal.get("frame_line", Color.WHITE)
+-	_rivet = Color(pal["frame"].r, pal["frame"].g, pal["frame"].b, 0.85)
++	_rivet = Color(pal["frame"].r, pal["frame"].g, pal["frame"].b, 0.62)
+ 	_tenon = Color(pal["frame_line"].r, pal["frame_line"].g, pal["frame_line"].b, 0.8)
+ 	_note = Color(pal["ink"].r, pal["ink"].g, pal["ink"].b, 0.22)
+ 	_add_tex()
+@@ -84,16 +90,24 @@ func _draw() -> void:
+ 	if fill:
+ 		draw_colored_polygon(o, _fill_col)
+ 	draw_polyline(o + PackedVector2Array([o[0]]), _frame, 2.0, true)
++	# 内衬细线：距框 4px 再走一圈同色 8% 的线，面板才有厚度而不是一块色
++	var inset := 4.0
++	var oi := PackedVector2Array([Vector2(cut + inset, inset), Vector2(w - cut - inset, inset),
++		Vector2(w - inset, cut + inset), Vector2(w - inset, h - cut - inset),
++		Vector2(w - cut - inset, h - inset), Vector2(cut + inset, h - inset),
++		Vector2(inset, h - cut - inset), Vector2(inset, cut + inset)])
++	draw_polyline(oi + PackedVector2Array([oi[0]]), Color(_line.r, _line.g, _line.b, 0.28), 1.0, true)
+ 	# 接缝
+ 	draw_line(Vector2(cut, 6), Vector2(w - cut, 6), _line, 0.6)
+ 	draw_line(Vector2(cut, 7), Vector2(w - cut, 7), Color(_line.r, _line.g, _line.b, 0.1), 1.0)
+ 	draw_line(Vector2(cut, h - 7), Vector2(w - cut, h - 7), _line, 0.6)
+ 	# 方铆：上沿 y7、下沿 h-11，左右各留 12，间距 46
+-	var x := 12.0
+-	while x < w - 12.0:
+-		draw_rect(Rect2(x, 7, 4, 4), _rivet)
+-		draw_rect(Rect2(x, h - 11, 4, 4), _rivet)
+-		x += 46.0
++	if rivets:
++		var x := 12.0
++		while x < w - 12.0:
++			draw_rect(Rect2(x, 7, 4, 4), _rivet)
++			draw_rect(Rect2(x, h - 11, 4, 4), _rivet)
++			x += 46.0
+ 	# 榫接刻痕：左 26%/61%，右 38%/72%，长度不等
+ 	_tenon_at(5.0, 0.26, 0.016)
+ 	_tenon_at(5.0, 0.61, 0.009)
+@@ -110,14 +124,14 @@ func _tenon_at(x: float, frac: float, span: float) -> void:
+ 	draw_rect(Rect2(x - 1.0, h * frac, 2.0, h * span), _tenon)
+ 
+ func _corner_main(origin: Vector2, dir: float) -> void:
+-	var sx := 14.0 * dir
+-	var sy := 14.0 * dir
+-	draw_line(origin, origin + Vector2(sx * 2.6, 0), _line, 1.0)
+-	draw_line(origin + Vector2(0, 16 * dir), origin + Vector2(24 * dir, 16 * dir), _line, 1.0)
+-	draw_line(origin + Vector2(16 * dir, 0), origin + Vector2(16 * dir, 24 * dir), _line, 1.0)
+-	draw_line(origin + Vector2(20 * dir, 32 * dir), origin + Vector2(32 * dir, 20 * dir), _line, 1.0)
+-	draw_rect(Rect2(origin + Vector2(26 * dir - 3, 26 * dir - 3), Vector2(6, 6)), _note)
++	var k := corner_scale
++	draw_line(origin, origin + Vector2(36.4 * dir * k, 0), _line, 1.0)
++	draw_line(origin + Vector2(0, 16 * dir * k), origin + Vector2(24 * dir * k, 16 * dir * k), _line, 1.0)
++	draw_line(origin + Vector2(16 * dir * k, 0), origin + Vector2(16 * dir * k, 24 * dir * k), _line, 1.0)
++	draw_line(origin + Vector2(20 * dir * k, 32 * dir * k), origin + Vector2(32 * dir * k, 20 * dir * k), _line, 1.0)
++	draw_rect(Rect2(origin + Vector2((26 * dir - 3) * k, (26 * dir - 3) * k), Vector2(6 * k, 6 * k)), _note)
+ 
+ func _corner_short(origin: Vector2, dir: float) -> void:
+-	draw_line(origin + Vector2(-14 * dir, 0), origin + Vector2(-4 * dir, 0), _line, 1.0)
+-	draw_line(origin + Vector2(0, -14 * dir), origin + Vector2(0, -4 * dir), _line, 1.0)
++	var k := corner_scale
++	draw_line(origin + Vector2(-14 * dir * k, 0), origin + Vector2(-4 * dir * k, 0), _line, 1.0)
++	draw_line(origin + Vector2(0, -14 * dir * k), origin + Vector2(0, -4 * dir * k), _line, 1.0)
+-- 
+2.47.3
+
