@@ -26,7 +26,7 @@ import os
 import sys
 
 import bpy
-from mathutils import Quaternion, Vector
+from mathutils import Matrix, Quaternion, Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MOD = os.path.normpath(os.path.join(HERE, ".."))          # 建模
@@ -365,11 +365,23 @@ def scene_bounds(objs):
     return mn, mx
 
 
-def render_icon(objs, path, rel=1.0, roll=0.0):
-    """正交 + 暖主光/冷补光，按投影包围盒把主体压到 FILL*rel（上限 0.90）。"""
+def render_icon(objs, path, rel=1.0, roll=0.0, turn=0.0):
+    """正交 + 暖主光/冷补光，按投影包围盒把主体压到 FILL*rel（上限 0.90）。
+
+    turn：绕模型竖轴（Y）转「朝哪一面给镜头」，相机与灯光都不动 ——
+    所以同批图标的光位仍然一致，只是件本身的正面换了。
+    """
     mn, mx = scene_bounds(objs)
     ctr = (mn + mx) * 0.5
     size = max(mx[i] - mn[i] for i in range(3)) or 1.0
+    if turn:
+        mw = (Matrix.Translation(ctr) @ Quaternion((0.0, 1.0, 0.0), math.radians(turn)).to_matrix().to_4x4()
+              @ Matrix.Translation(-ctr))
+        for o in objs:
+            o.matrix_world = mw @ o.matrix_world
+        bpy.context.view_layer.update()
+        mn, mx = scene_bounds(objs)
+        ctr = (mn + mx) * 0.5
 
     yaw, pitch = math.radians(45.0), math.radians(22.0)
     d = size * 4.0
@@ -466,10 +478,41 @@ REL = {"backpack": 0.94, "big_backpack": 1.00, "clay_pot": 0.96,
        "waterskin": 0.96, "rope": 0.96}
 # 长杆工具在方图里竖着只剩一根线：绕视线轴滚 35°，剪影斜着吃满画幅。
 # 这只是画幅内旋转，3/4 视角（yaw 45 / pitch 22）没变。
-ROLL = {"spear": 35.0, "iron_spear": 35.0, "obsidian_spear": 35.0}
+ROLL = {"spear": 35.0, "iron_spear": 35.0, "obsidian_spear": 35.0, "flint": -20.0}
+# 朝向：绕模型竖轴（Y）转多少度才把「该看的那一面」给镜头（相机/灯光都不动）。
+# wood 的端面年轮朝 ±X，不转只看到两个棕色纸箱；fiber 的绳箍是横板，正对读成横杆。
+TURN = {"wood": 30.0, "flint": 75.0, "fiber": 45.0}
+# 扫参用：--turn / --roll 覆盖本次渲染的全部件（只用于选角度，不进最终参数）
+TURN_OVERRIDE = arg("--turn", "")
+ROLL_OVERRIDE = arg("--roll", "")
+
+# 外部 GLB 源（feet 4 件）：--glb-map <feet_map.json> 时按 item_id 导入 GLB 渲染。
+# 只有显式给 --glb-map 才生效，默认 55 件走建模分支，绝不被这批覆盖。
+# feet 比腿甲（0.97）再小一档：鞋是六部位里最贴地的件。
+FEET_REL = 0.96
+GLB_MAP = {}
+_gm = arg("--glb-map", "")
+if _gm:
+    _gd = arg("--glb-dir", os.path.dirname(os.path.abspath(_gm)))
+    for _it in json.load(open(_gm, encoding="utf-8"))["items"]:
+        GLB_MAP[_it["item_id"]] = os.path.join(_gd, _it["source_glb"])
+
+
+def build_glb_objs(path):
+    """导入外部 GLB 作为图标源：材质/顶点色原样带入，只借用本文件的相机与布光。"""
+    bpy.ops.import_scene.gltf(filepath=path)
+    objs = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+    if not objs:
+        raise RuntimeError("GLB 里没有网格: " + path)
+    # glTF 导入会给物体挂 +90°X 的轴向修正；取景/取景都按 matrix_world 算，无需另纠
+    bpy.context.view_layer.update()
+    return objs, FEET_REL
+
 
 
 def build_objs(key):
+    if key in GLB_MAP:
+        return build_glb_objs(GLB_MAP[key])
     if key in ARMOR_KEYS:
         return armor_objs(key)
     rel = REL.get(key, 1.0)
@@ -490,7 +533,12 @@ def build_objs(key):
 
 
 def main():
-    keys = ONLY if ONLY else (TOOLS + ITEMS_3D + ARMOR_KEYS)
+    if ONLY:
+        keys = ONLY
+    elif GLB_MAP:
+        keys = list(GLB_MAP.keys())
+    else:
+        keys = TOOLS + ITEMS_3D + ARMOR_KEYS
     log = []
     for k in keys:
         reset_scene()
@@ -500,7 +548,8 @@ def main():
             print("[FAIL]", k, exc)
             raise
         info = render_icon(objs, os.path.join(RAWDIR, k + ".png"), rel,
-                           roll=ROLL.get(k, 0.0))
+                           roll=float(ROLL_OVERRIDE) if ROLL_OVERRIDE else ROLL.get(k, 0.0),
+                           turn=float(TURN_OVERRIDE) if TURN_OVERRIDE else TURN.get(k, 0.0))
         info["id"] = k
         info["rel"] = rel
         info["tris"] = int(sum(len(o.data.polygons) * 2 for o in objs))
